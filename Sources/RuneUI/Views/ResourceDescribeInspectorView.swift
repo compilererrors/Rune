@@ -16,9 +16,9 @@ struct ResourceDescribeInspectorPane: View {
     let onExportAndOpen: () -> Void
     let readOnlyResetID: String
     var documentState: ManifestDocumentState = .ready
-    @AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault) private var hidesManagedFields = true
-    @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+    @RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault) private var hidesManagedFields = true
+    @RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
     @State private var isFindPresented = false
     @State private var findQuery = ""

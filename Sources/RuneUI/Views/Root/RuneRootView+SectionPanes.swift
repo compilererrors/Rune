@@ -229,6 +229,7 @@ extension RuneRootView {
                     nameColumnWidth: podNameColumnWidth,
                     canApplyClusterMutations: viewModel.canApplyClusterMutations,
                     isFavorite: viewModel.podFavoriteMatcher(),
+                    rowStateToken: viewModel.state.favoriteResourceIDs,
                     onSelectPod: viewModel.selectPod,
                     onToggleBulkSelection: viewModel.togglePodBulkSelection,
                     onToggleSort: viewModel.togglePodSort,
@@ -281,6 +282,7 @@ extension RuneRootView {
                     isFavorite: { deployment in
                         viewModel.isFavoriteResource(kind: .deployment, namespace: deployment.namespace, name: deployment.name)
                     },
+                    rowStateToken: viewModel.state.favoriteResourceIDs,
                     onSelectDeployment: viewModel.selectDeployment,
                     onToggleSort: viewModel.toggleDeploymentSort,
                     onToggleFavorite: { deployment in
@@ -359,6 +361,7 @@ extension RuneRootView {
                         isFavorite: { service in
                             viewModel.isFavoriteResource(kind: .service, namespace: service.namespace, name: service.name)
                         },
+                        rowStateToken: viewModel.state.favoriteResourceIDs,
                         onSelectService: viewModel.selectService,
                         onToggleSort: viewModel.toggleServiceSort,
                         onToggleFavorite: { service in
@@ -538,6 +541,7 @@ extension RuneRootView {
                 sortAscending: viewModel.operatorResourceSortAscending,
                 showsPrinterColumns: viewModel.showsOperatorPrinterColumnsForCurrentFamily,
                 isFavorite: viewModel.isFavoriteOperatorResource,
+                rowStateToken: viewModel.state.favoriteResourceIDs,
                 onSelectResource: { resource in
                     helmBrowserTab = .operatorResources
                     viewModel.selectOperatorResource(resource)

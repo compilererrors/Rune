@@ -25,7 +25,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
     var editorRestorationRequest: ResourceYAMLEditorRestorationRequest?
     var onEditorEdit: ((String, ResourceYAMLEditorPresentation?) -> Void)?
     var onUndoCommand: (() -> Void)?
-    @AppStorage(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
+    @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeResolvedTheme) private var resolvedTheme
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -1269,10 +1269,18 @@ private final class PlainManifestTextView: NSTextView {
         let fixedWidth = textContainerInset.width * 2 + Self.documentEdgeAllowance.width
         let fixedHeight = textContainerInset.height * 2 + Self.documentEdgeAllowance.height
         let width = previous.width > visible.width + 1
-            ? max(visible.width, ceil((previous.width - fixedWidth) * widthRatio + fixedWidth))
+            ? Self.documentLength(
+                content: (previous.width - fixedWidth) * widthRatio + textContainerInset.width * 2,
+                visible: visible.width,
+                allowance: Self.documentEdgeAllowance.width
+            )
             : visible.width
         let height = previous.height > visible.height + 1
-            ? max(visible.height, ceil((previous.height - fixedHeight) * heightRatio + fixedHeight))
+            ? Self.documentLength(
+                content: (previous.height - fixedHeight) * heightRatio + textContainerInset.height * 2,
+                visible: visible.height,
+                allowance: Self.documentEdgeAllowance.height
+            )
             : visible.height
         let size = NSSize(width: width, height: height)
         // Remember it as this font's size, so the next geometry refresh does
@@ -1315,26 +1323,30 @@ private final class PlainManifestTextView: NSTextView {
             let lineHeight = max(1, layoutManager.defaultLineHeight(for: currentBaseFont))
             let columnWidth = widthOfSingleSpace()
             targetSize = NSSize(
-                width: max(
-                    visibleSize.width,
-                    ceil(CGFloat(metrics.maxLineUTF16Length) * columnWidth + textContainerInset.width * 2 + Self.documentEdgeAllowance.width)
+                width: Self.documentLength(
+                    content: CGFloat(metrics.maxLineUTF16Length) * columnWidth + textContainerInset.width * 2,
+                    visible: visibleSize.width,
+                    allowance: Self.documentEdgeAllowance.width
                 ),
-                height: max(
-                    visibleSize.height,
-                    ceil(CGFloat(max(1, metrics.lineCount)) * lineHeight + textContainerInset.height * 2 + Self.documentEdgeAllowance.height)
+                height: Self.documentLength(
+                    content: CGFloat(max(1, metrics.lineCount)) * lineHeight + textContainerInset.height * 2,
+                    visible: visibleSize.height,
+                    allowance: Self.documentEdgeAllowance.height
                 )
             )
         } else {
             layoutManager.ensureLayout(for: textContainer)
             let usedRect = layoutManager.usedRect(for: textContainer)
             targetSize = NSSize(
-                width: max(
-                    visibleSize.width,
-                    ceil(usedRect.width + textContainerInset.width * 2 + Self.documentEdgeAllowance.width)
+                width: Self.documentLength(
+                    content: usedRect.width + textContainerInset.width * 2,
+                    visible: visibleSize.width,
+                    allowance: Self.documentEdgeAllowance.width
                 ),
-                height: max(
-                    visibleSize.height,
-                    ceil(usedRect.height + textContainerInset.height * 2 + Self.documentEdgeAllowance.height)
+                height: Self.documentLength(
+                    content: usedRect.height + textContainerInset.height * 2,
+                    visible: visibleSize.height,
+                    allowance: Self.documentEdgeAllowance.height
                 )
             )
         }
@@ -1347,6 +1359,16 @@ private final class PlainManifestTextView: NSTextView {
         if abs(frame.width - size.width) > 1 || abs(frame.height - size.height) > 1 {
             frame.size = size
         }
+    }
+
+    /// The document is as large as the visible area, or its content plus a
+    /// margin once the content no longer fits. A margin added to content that
+    /// fits made a scroller appear, which shrank the visible area, after
+    /// which the text view sized itself back down and the scroller went away
+    /// again: every turn started another window layout pass until AppKit
+    /// gave up.
+    private static func documentLength(content: CGFloat, visible: CGFloat, allowance: CGFloat) -> CGFloat {
+        content > visible ? ceil(content + allowance) : visible
     }
 
     private func invalidateDocumentMetrics() {

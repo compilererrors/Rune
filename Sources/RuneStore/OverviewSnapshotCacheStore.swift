@@ -59,6 +59,12 @@ public struct PersistedOverviewSnapshot: Codable, Sendable {
 public protocol OverviewSnapshotCacheStoring: Sendable {
     func loadSnapshot(contextName: String, namespace: String, maxAge: TimeInterval) async -> PersistedOverviewSnapshot?
     func saveSnapshot(_ snapshot: PersistedOverviewSnapshot) async
+    /// Forgets every snapshot, in memory and on disk.
+    func removeAll() async
+}
+
+public extension OverviewSnapshotCacheStoring {
+    func removeAll() async {}
 }
 
 /// Test stub: no persistence.
@@ -110,11 +116,13 @@ public actor JSONOverviewSnapshotCacheStore: OverviewSnapshotCacheStoring {
         guard var entry = entriesByKey[key] else { return nil }
 
         let now = nowProvider()
-        if now.timeIntervalSince(entry.fetchedAt) > maxAge {
+        let age = now.timeIntervalSince(entry.fetchedAt)
+        if age > retentionTTL {
             entriesByKey.removeValue(forKey: key)
             removeSnapshotFile(forKey: key)
             return nil
         }
+        guard age <= maxAge else { return nil }
 
         entry.lastAccessedAt = now
         entriesByKey[key] = entry
@@ -122,9 +130,25 @@ public actor JSONOverviewSnapshotCacheStore: OverviewSnapshotCacheStoring {
         return entry
     }
 
+    /// Clearing the files alone is not enough: the entries held here would
+    /// be served again, and written back, on the next load.
+    public func removeAll() async {
+        entriesByKey.removeAll(keepingCapacity: false)
+        loaded = true
+        try? FileManager.default.removeItem(at: entriesDirectoryURL)
+        try? FileManager.default.removeItem(at: fileURL)
+        if fileURL == Self.defaultCacheFileURL(), let legacy = Self.legacyCachesOverviewFileURL() {
+            try? FileManager.default.removeItem(at: legacy)
+        }
+    }
+
     public func saveSnapshot(_ snapshot: PersistedOverviewSnapshot) async {
         await ensureLoaded()
 
+        let key = Self.key(contextName: snapshot.contextName, namespace: snapshot.namespace)
+        if let current = entriesByKey[key], current.fetchedAt > snapshot.fetchedAt {
+            return
+        }
         let now = nowProvider()
         let normalized = PersistedOverviewSnapshot(
             contextName: snapshot.contextName,
@@ -143,7 +167,7 @@ public actor JSONOverviewSnapshotCacheStore: OverviewSnapshotCacheStoring {
             events: snapshot.events
         )
 
-        entriesByKey[Self.key(contextName: normalized.contextName, namespace: normalized.namespace)] = normalized
+        entriesByKey[key] = normalized
         let removedKeys = prune(reference: now)
         persistSnapshotToDisk(normalized)
         removeSnapshotFiles(forKeys: removedKeys)

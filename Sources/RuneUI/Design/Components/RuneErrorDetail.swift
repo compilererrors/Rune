@@ -30,9 +30,9 @@ enum RuneErrorDetailPolicy {
 struct RuneErrorDetail: View {
     let message: String
 
-    @AppStorage(RuneSettingsKeys.errorDetailsAlwaysExpanded) private var alwaysExpanded = false
-    @AppStorage(RuneSettingsKeys.errorDetailsExpandCount) private var expandCount = 0
-    @AppStorage(RuneSettingsKeys.errorDetailsAlwaysExpandAsked) private var alwaysExpandAsked = false
+    @RuneSetting(RuneSettingsKeys.errorDetailsAlwaysExpanded) private var alwaysExpanded = false
+    @RuneSetting(RuneSettingsKeys.errorDetailsExpandCount) private var expandCount = 0
+    @RuneSetting(RuneSettingsKeys.errorDetailsAlwaysExpandAsked) private var alwaysExpandAsked = false
     @State private var isExpanded = false
     @State private var isAskingToAlwaysExpand = false
 

@@ -1297,7 +1297,7 @@ public struct RunePreferencesView: View {
                     step: 16,
                     placeholder: "128",
                     defaultValue: RuneSettingsKeys.sessionLogCacheEntryLimitDefault,
-                    detail: "Controls how many pod, deployment, and service log reads stay warm for fast switching. Type any larger value for high-memory machines.",
+                    detail: "Controls how many resources keep logs ready for fast switching. The cache keeps up to 64 MiB total and evicts the least recently used entries first.",
                     normalize: RuneSettingsKeys.clampedSessionLogCacheEntryLimit
                 )
 
@@ -1718,7 +1718,8 @@ public struct RunePreferencesView: View {
         Binding<String>(
             get: { rawBinding.wrappedValue },
             set: { newValue in
-                rawBinding.wrappedValue = newValue.filter(\.isNumber)
+                // ASCII digits only: the value is read with `Int`, which takes no others.
+                rawBinding.wrappedValue = newValue.filter { $0.isASCII && $0.isNumber }
             }
         )
     }

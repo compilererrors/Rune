@@ -83,7 +83,11 @@ extension RuneRootView {
 
     var keyboardNavigationContext: RuneRootKeyboardNavigationContext {
         let keyWindow = NSApp.keyWindow
-        let editableTextResponderActive = (keyWindow?.firstResponder as? NSTextView)?.isEditable == true
+        // The shell transcript is not editable but takes typing: every key
+        // goes to the shell, so single-key shortcuts stand aside for it too.
+        let responder = keyWindow?.firstResponder
+        let editableTextResponderActive = (responder as? NSTextView)?.isEditable == true
+            || responder is RuneKeyboardTypingSurface
         return RuneRootKeyboardNavigationContext(
             commandPalettePresented: viewModel.state.isCommandPalettePresented,
             yamlEditorSheetPresented: isYAMLEditorSheetPresented,
@@ -499,7 +503,18 @@ extension RuneRootView {
         guard !keyboardNavigationSuspended else { return false }
         guard textInputFocus == nil else { return false }
         let disallowedModifiers: NSEvent.ModifierFlags = [.function]
-        return event.modifierFlags.isDisjoint(with: disallowedModifiers)
+        return Self.heldModifiers(of: event).isDisjoint(with: disallowedModifiers)
+    }
+
+    /// The modifiers the user held. An arrow key always arrives with the
+    /// function and numeric-pad flags set; they are part of the key, so a
+    /// shortcut such as Command-Shift-Left must not be refused for them.
+    static func heldModifiers(of event: NSEvent) -> NSEvent.ModifierFlags {
+        var flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if (123...126).contains(Int(event.keyCode)) {
+            flags.subtract([.function, .numericPad])
+        }
+        return flags
     }
 
     func shouldHandlePaneArrowNavigation(_ event: NSEvent) -> Bool {
@@ -561,7 +576,7 @@ extension RuneRootView {
         if event.modifierFlags.contains(.shift) {
             modifiers.insert(.shift)
         }
-        if event.modifierFlags.contains(.function) {
+        if Self.heldModifiers(of: event).contains(.function) {
             modifiers.insert(.function)
         }
         return modifiers

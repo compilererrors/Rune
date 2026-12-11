@@ -20,7 +20,7 @@ struct TerminalLogTabBar: View {
     let onToggleFavoriteTab: (String) -> Void
     let onAddTab: () -> Void
     var onMoveTab: ((String, String) -> Void)? = nil
-    @AppStorage(RuneSettingsKeys.tabPinSymbol) private var pinSymbolRaw = RuneTabPinSymbol.pin.rawValue
+    @RuneSetting(RuneSettingsKeys.tabPinSymbol) private var pinSymbolRaw = RuneTabPinSymbol.pin.rawValue
     @Environment(\.runeThemePalette) private var runeThemePalette
 
     private var pinSymbol: RuneTabPinSymbol {

@@ -13,6 +13,7 @@ enum RuneRootViewSource {
         "PodTableLayout.swift",
         "RuneRootKeyboardSupport.swift",
         "RuneRootView.swift",
+        "RuneRootPreferences.swift",
         "RuneRootView+Lifecycle.swift",
         "RuneRootView+WindowScaffold.swift",
         "RuneRootView+LiveDebugScenario.swift",

@@ -168,6 +168,9 @@ enum RuneTextRole: Sendable, Equatable, CaseIterable {
 /// Symbol sizes that are not tied to text: tiles, sheet headers and empty
 /// states. Inline symbols next to text take the text's role instead.
 enum RuneGlyphSize {
+    /// The square a symbol sits in beside or above text, so symbols of
+    /// different shapes leave the text at the same place.
+    static let track: CGFloat = 18
     static let tile: CGFloat = 15
     static let sheetHeader: CGFloat = 17
     static let onboarding: CGFloat = 19

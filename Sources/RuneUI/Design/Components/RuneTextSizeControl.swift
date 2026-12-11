@@ -6,7 +6,7 @@ import RuneCore
 /// by side. One point a step within Settings' limits; ⌘−, ⌘+ and ⌘0 do the
 /// same from the keyboard. Every monospaced view shares the size.
 struct RuneTextSizeControl: View {
-    @AppStorage(RuneSettingsKeys.terminalFontSize) private var size = RuneSettingsKeys.terminalFontSizeDefault
+    @RuneSetting(RuneSettingsKeys.terminalFontSize) private var size = RuneSettingsKeys.terminalFontSizeDefault
 
     var body: some View {
         HStack(spacing: 0) {

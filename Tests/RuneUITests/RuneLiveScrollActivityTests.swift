@@ -98,6 +98,25 @@ final class RuneLiveScrollActivityTests: XCTestCase {
         XCTAssertTrue(activity.isScrolling)
     }
 
+    func testCancelledWaiterReturnsWhileScrollingContinues() async {
+        let activity = RuneLiveScrollActivity()
+        activity.idleDelay = 30
+        activity.noteScrollEvent()
+        defer { activity.endScrolling() }
+        let returned = expectation(description: "cancelled live refresh returned")
+        let started = expectation(description: "live refresh is waiting for scroll idle")
+        let waiter = Task { @MainActor in
+            started.fulfill()
+            await activity.waitUntilIdle()
+            returned.fulfill()
+        }
+
+        await fulfillment(of: [started], timeout: 1)
+        waiter.cancel()
+        await fulfillment(of: [returned], timeout: 1)
+        XCTAssertTrue(activity.isScrolling)
+    }
+
     private func pump(_ view: NSView) {
         for _ in 0..<4 {
             view.layoutSubtreeIfNeeded()

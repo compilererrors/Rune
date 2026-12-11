@@ -267,7 +267,9 @@ struct RuneApplication: App {
         .commands {
             RuneMainWindowCommands()
 
-            CommandMenu("Rune") {
+            // Not "Rune": the application menu already has that name, and a
+            // second menu with it sat between View and Window.
+            CommandMenu("Cluster") {
                 Button("Import Kubeconfig...") {
                     viewModel.importKubeConfig()
                 }
@@ -318,7 +320,9 @@ struct RuneApplication: App {
                 }
             }
 
-            CommandMenu("View") {
+            // These belong in the system's View menu; a `CommandMenu` named
+            // "View" would add a second one beside it.
+            CommandGroup(before: .toolbar) {
                 Button("Back") {
                     viewModel.navigateBack()
                 }
@@ -342,6 +346,8 @@ struct RuneApplication: App {
                     viewModel.toggleDetailPaneVisibility()
                 }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
+
+                Divider()
             }
         }
     }

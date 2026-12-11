@@ -316,7 +316,9 @@ extension RuneRootView {
         InspectorTextSurface(minHeight: 220) {
             InspectorReadOnlyTextView(
                 text: text.isEmpty ? emptyText : text,
-                resetID: "export:\(emptyText):\((text.isEmpty ? emptyText : text).count)"
+                // The UTF-8 length is known without walking the text; counting
+                // characters walked the whole document on every update.
+                resetID: "export:\(emptyText):\((text.isEmpty ? emptyText : text).utf8.count)"
             )
         }
     }

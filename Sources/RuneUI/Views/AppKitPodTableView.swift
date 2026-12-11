@@ -612,6 +612,13 @@ struct RuneAppKitResourceTableSelectionBridge {
     private var highWaterSelectionRevision: UInt64?
     private var highWaterSelectedID: String?
     private var userSelectionIntentGeneration = 0
+    private var lastShownSelectedID: String?
+
+    /// True when the selection now shown is another object than last time.
+    mutating func noteShownSelection(_ id: String?) -> Bool {
+        defer { lastShownSelectedID = id }
+        return id != lastShownSelectedID
+    }
 
     mutating func reset() {
         self = Self()
@@ -929,6 +936,18 @@ func applyBridgedResourceTableSelection<Row>(
         rows.firstIndex(where: { rowID($0) == id })
     }
     applyResourceTableSelection(selectedRow: selectedRow, in: tableView)
+
+    // A selection that came from outside the table (arrow keys in the
+    // content pane, the command palette, history) is brought into view. A
+    // row the user clicked is in view already, and a refresh that keeps the
+    // selection leaves the list where it was scrolled. Before the table has
+    // a size there is nothing to scroll; the next apply tries again.
+    guard tableView.visibleRect.height > 0 else { return }
+    let showsAnotherSelection = bridge.noteShownSelection(selectedID)
+    if showsAnotherSelection, selectedID != pendingID, let selectedRow,
+       !tableView.rows(in: tableView.visibleRect).contains(selectedRow) {
+        tableView.scrollRowToVisible(selectedRow)
+    }
 }
 
 struct RuneAppKitResourceTableRowSnapshot<Value: Hashable>: Hashable {
@@ -1042,9 +1061,12 @@ enum RuneAppKitResourceTableStyle {
         tableView.intercellSpacing = NSSize(width: 0, height: rowGap)
         tableView.allowsMultipleSelection = false
         // User gestures never clear selection (avoids command-click followed by
-        // a state-driven snapback). Published nil/missing IDs still explicitly
-        // clear the table through applyResourceTableSelection.
-        tableView.allowsEmptySelection = false
+        // a state-driven snapback): each list's delegate turns an empty
+        // proposal down. The table itself may be empty, though. With empty
+        // selection disallowed AppKit selects row 0 on its own whenever it
+        // re-validates (adding a column while mounting, `reloadData` for a
+        // new theme), and that reached the app as a click on the first row.
+        tableView.allowsEmptySelection = true
         tableView.allowsColumnResizing = allowsColumnResizing
         tableView.columnAutoresizingStyle = .noColumnAutoresizing
         tableView.selectionHighlightStyle = .none
@@ -1196,6 +1218,11 @@ private enum RuneAppKitResourceTableHost {
         RuneAppKitResourceTableStyle.apply(to: headerView)
         headerView.resizableColumnIdentifiers = resizableColumnIdentifiers
         headerView.onResetColumn = onResetColumn
+        // The only caller of `onColumnResize`: a drag in the header. The
+        // lists must not implement the delegate's `tableViewColumnDidResize`,
+        // which AppKit also sends for resizes of its own (aligning fractional
+        // widths when the table moves to a Retina display). Those would be
+        // stored as widths the user chose, and a stored width stops adapting.
         headerView.onColumnResizeCommitted = { [weak tableView] tableColumn in
             onColumnResize(
                 Notification(
@@ -1603,6 +1630,28 @@ func runeResourceCellInk(_ requested: NSColor, for view: NSView, tintOpacity: Do
     return resolved
 }
 
+/// What a table's displayed rows were built from, so an update that brings
+/// nothing new is recognised without touching the rows. Every list is handed
+/// its rows again on each update of the root view, whatever changed.
+struct RuneAppKitResourceTableInputMemo<Row> {
+    private var rows: [Row]?
+    private var marks: AnyHashable?
+
+    /// True when `candidate` is the very array given last time and
+    /// `candidateMarks`, everything the row state depends on besides the
+    /// rows (bulk selection, favourites), is equal too. Marks are nil when
+    /// the caller cannot say; then nothing counts as unchanged.
+    func matches(rows candidate: [Row], marks candidateMarks: AnyHashable?) -> Bool {
+        guard let candidateMarks, let rows, candidateMarks == marks else { return false }
+        return runeArraysShareStorage(candidate, rows)
+    }
+
+    mutating func remember(rows: [Row], marks: AnyHashable?) {
+        self.rows = rows
+        self.marks = marks
+    }
+}
+
 struct AppKitPodTableView: NSViewRepresentable {
     let pods: [PodSummary]
     let selectedPodID: String?
@@ -1614,6 +1663,12 @@ struct AppKitPodTableView: NSViewRepresentable {
     let nameColumnWidth: CGFloat
     let canApplyClusterMutations: Bool
     let isFavorite: (PodSummary) -> Bool
+    /// What the row marks depend on besides the rows and the bulk selection:
+    /// the favourites. The table gets its rows again on every update of the
+    /// root view, whatever changed. With this token, an update that brings
+    /// the same array, selection and token skips rebuilding and comparing
+    /// every row.
+    var rowStateToken: AnyHashable? = nil
     let onSelectPod: (PodSummary) -> Void
     let onToggleBulkSelection: (PodSummary) -> Void
     let onToggleSort: (PodListSortColumn) -> Void
@@ -1625,7 +1680,7 @@ struct AppKitPodTableView: NSViewRepresentable {
     let onOpenYAML: (PodSummary) -> Void
     let onDelete: (PodSummary) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         RuneRepresentableSizing.filling(proposal)
@@ -1642,7 +1697,7 @@ struct AppKitPodTableView: NSViewRepresentable {
             columns: PodColumn.allCases.map { $0.tableColumn(nameColumnWidth: nameColumnWidth) },
             resizableColumnIdentifiers: Set(PodColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateTableGeometry() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -1693,6 +1748,7 @@ struct AppKitPodTableView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<PodSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<PodSummary>()
         private let tableID = "pods"
 
         init(_ parent: AppKitPodTableView) {
@@ -1718,22 +1774,36 @@ struct AppKitPodTableView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.pods.map { pod in
-                    var cellState: UInt8 = 0
-                    if self.parent.selectedPodIDs.contains(pod.id) { cellState |= 1 }
-                    if self.parent.isFavorite(pod) { cellState |= 2 }
-                    return RuneAppKitResourceTableRowSnapshot(
-                        id: pod.id,
-                        value: pod,
-                        cellState: cellState
+                let parent = self.parent
+                let marks = parent.rowStateToken.map { AnyHashable([$0, AnyHashable(parent.selectedPodIDs)]) }
+                let rows: [RuneAppKitResourceTableRowSnapshot<PodSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.pods, marks: marks) {
+                    // The same rows and marks as last time: nothing to
+                    // rebuild, compare or reload.
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.pods.map { pod in
+                        var cellState: UInt8 = 0
+                        if parent.selectedPodIDs.contains(pod.id) { cellState |= 1 }
+                        if parent.isFavorite(pod) { cellState |= 2 }
+                        return RuneAppKitResourceTableRowSnapshot(
+                            id: pod.id,
+                            value: pod,
+                            cellState: cellState
+                        )
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
                     )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.pods, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
                 refreshPlan.apply(to: tableView)
@@ -1844,6 +1914,7 @@ struct AppKitPodTableView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -1948,7 +2019,7 @@ struct AppKitPodTableView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = PodColumn(rawValue: tableColumn.identifier.rawValue),
@@ -2286,6 +2357,8 @@ struct AppKitDeploymentListView: NSViewRepresentable {
     let sortAscending: Bool
     let canApplyClusterMutations: Bool
     let isFavorite: (DeploymentSummary) -> Bool
+    /// The favourites, as the row marks depend on them. See `AppKitPodTableView.rowStateToken`.
+    var rowStateToken: AnyHashable? = nil
     let onSelectDeployment: (DeploymentSummary) -> Void
     let onToggleSort: (DeploymentListSortColumn) -> Void
     let onToggleFavorite: (DeploymentSummary) -> Void
@@ -2295,7 +2368,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
     let onOpenYAML: (DeploymentSummary) -> Void
     let onDelete: (DeploymentSummary) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         RuneRepresentableSizing.filling(proposal)
@@ -2312,7 +2385,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
             columns: DeploymentColumn.allCases.map { $0.tableColumn() },
             resizableColumnIdentifiers: Set(DeploymentColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateColumnWidths() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -2362,6 +2435,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<DeploymentSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<DeploymentSummary>()
         private let tableID = "deployments"
 
         init(_ parent: AppKitDeploymentListView) {
@@ -2384,19 +2458,31 @@ struct AppKitDeploymentListView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.deployments.map { deployment in
-                    RuneAppKitResourceTableRowSnapshot(
-                        id: deployment.id,
-                        value: deployment,
-                        cellState: self.parent.isFavorite(deployment) ? 1 : 0
+                let parent = self.parent
+                let marks: AnyHashable? = parent.rowStateToken
+                let rows: [RuneAppKitResourceTableRowSnapshot<DeploymentSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.deployments, marks: marks) {
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.deployments.map { deployment in
+                        RuneAppKitResourceTableRowSnapshot(
+                            id: deployment.id,
+                            value: deployment,
+                            cellState: parent.isFavorite(deployment) ? 1 : 0
+                        )
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
                     )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.deployments, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
                 refreshPlan.apply(to: tableView)
@@ -2412,6 +2498,17 @@ struct AppKitDeploymentListView: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
             dequeueResourceTableRow(from: tableView)
+        }
+
+        /// The same judgement as the inspector's header pill, so a deployment
+        /// that is short of replicas stands out in the list.
+        static func readinessColor(_ readiness: WorkloadReadiness) -> NSColor {
+            switch readiness {
+            case .scaledToZero: return .secondaryLabelColor
+            case .ready: return .systemGreen
+            case .partial: return .systemOrange
+            case .unavailable: return .systemRed
+            }
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -2435,7 +2532,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
                     in: tableView,
                     column: tableColumn,
                     text: deployment.replicaText,
-                    color: .systemBlue
+                    color: Self.readinessColor(deployment.readiness)
                 )
             case .favorite:
                 return resourceTableFavoriteCell(
@@ -2454,6 +2551,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -2557,7 +2655,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = DeploymentColumn(rawValue: tableColumn.identifier.rawValue),
@@ -2758,6 +2856,8 @@ struct AppKitServiceListView: NSViewRepresentable {
     let sortAscending: Bool
     let canApplyClusterMutations: Bool
     let isFavorite: (ServiceSummary) -> Bool
+    /// The favourites, as the row marks depend on them. See `AppKitPodTableView.rowStateToken`.
+    var rowStateToken: AnyHashable? = nil
     let onSelectService: (ServiceSummary) -> Void
     let onToggleSort: (ServiceListSortColumn) -> Void
     let onToggleFavorite: (ServiceSummary) -> Void
@@ -2767,7 +2867,7 @@ struct AppKitServiceListView: NSViewRepresentable {
     let onOpenYAML: (ServiceSummary) -> Void
     let onDelete: (ServiceSummary) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         RuneRepresentableSizing.filling(proposal)
@@ -2784,7 +2884,7 @@ struct AppKitServiceListView: NSViewRepresentable {
             columns: ServiceColumn.allCases.map { $0.tableColumn() },
             resizableColumnIdentifiers: Set(ServiceColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateColumnWidths() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -2834,6 +2934,7 @@ struct AppKitServiceListView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<ServiceSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<ServiceSummary>()
         private let tableID = "services"
 
         init(_ parent: AppKitServiceListView) {
@@ -2856,19 +2957,31 @@ struct AppKitServiceListView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.services.map { service in
-                    RuneAppKitResourceTableRowSnapshot(
-                        id: service.id,
-                        value: service,
-                        cellState: self.parent.isFavorite(service) ? 1 : 0
+                let parent = self.parent
+                let marks: AnyHashable? = parent.rowStateToken
+                let rows: [RuneAppKitResourceTableRowSnapshot<ServiceSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.services, marks: marks) {
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.services.map { service in
+                        RuneAppKitResourceTableRowSnapshot(
+                            id: service.id,
+                            value: service,
+                            cellState: parent.isFavorite(service) ? 1 : 0
+                        )
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
                     )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.services, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
                 refreshPlan.apply(to: tableView)
@@ -2938,6 +3051,7 @@ struct AppKitServiceListView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -3041,7 +3155,7 @@ struct AppKitServiceListView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = ServiceColumn(rawValue: tableColumn.identifier.rawValue),
@@ -3252,6 +3366,8 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
     let sortAscending: Bool
     let canApplyClusterMutations: Bool
     let isFavorite: (ClusterResourceSummary) -> Bool
+    /// The favourites, as the row marks depend on them. See `AppKitPodTableView.rowStateToken`.
+    var rowStateToken: AnyHashable? = nil
     let onSelectResource: (ClusterResourceSummary) -> Void
     let onToggleBulkSelection: (ClusterResourceSummary) -> Void
     let onToggleSort: (GenericResourceListSortColumn) -> Void
@@ -3260,7 +3376,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
     let onOpenYAML: (ClusterResourceSummary) -> Void
     let onDelete: (ClusterResourceSummary) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     var resolvedResourceKind: KubeResourceKind? {
         kind ?? resources.first?.kind
@@ -3285,7 +3401,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
             columns: GenericResourceColumn.allCases.map { $0.tableColumn(presentation: columnPresentation) },
             resizableColumnIdentifiers: Set(GenericResourceColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateColumnWidths() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -3336,6 +3452,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<ClusterResourceSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<ClusterResourceSummary>()
         private var tableID: String {
             RuneGenericResourceColumnPresentation.tableID(for: parent.resolvedResourceKind)
         }
@@ -3369,22 +3486,34 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.resources.map { resource in
-                    var cellState: UInt8 = 0
-                    if self.parent.selectedResourceIDs.contains(resource.id) { cellState |= 1 }
-                    if self.parent.isFavorite(resource) { cellState |= 2 }
-                    return RuneAppKitResourceTableRowSnapshot(
-                        id: resource.id,
-                        value: resource,
-                        cellState: cellState
+                let parent = self.parent
+                let marks: AnyHashable? = parent.rowStateToken.map { AnyHashable([$0, AnyHashable(parent.selectedResourceIDs)]) }
+                let rows: [RuneAppKitResourceTableRowSnapshot<ClusterResourceSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.resources, marks: marks) {
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.resources.map { resource in
+                        var cellState: UInt8 = 0
+                        if parent.selectedResourceIDs.contains(resource.id) { cellState |= 1 }
+                        if parent.isFavorite(resource) { cellState |= 2 }
+                        return RuneAppKitResourceTableRowSnapshot(
+                            id: resource.id,
+                            value: resource,
+                            cellState: cellState
+                        )
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
                     )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.resources, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateGenericSortIndicator(on: tableView)
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
@@ -3472,6 +3601,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -3575,7 +3705,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = GenericResourceColumn(rawValue: tableColumn.identifier.rawValue),
@@ -3815,7 +3945,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
     let onSelectRelease: (HelmReleaseSummary) -> Void
     let onToggleSort: (HelmReleaseListSortColumn) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         RuneRepresentableSizing.filling(proposal)
@@ -3832,7 +3962,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
             columns: HelmReleaseColumn.allCases.map { $0.tableColumn() },
             resizableColumnIdentifiers: Set(HelmReleaseColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateColumnWidths() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -3878,6 +4008,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<HelmReleaseSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<HelmReleaseSummary>()
         private let tableID = "helmReleases"
 
         init(_ parent: AppKitHelmReleaseListView) {
@@ -3896,15 +4027,27 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.releases.map {
-                    RuneAppKitResourceTableRowSnapshot(id: $0.id, value: $0)
+                let parent = self.parent
+                let marks: AnyHashable? = AnyHashable(0) // rows carry no marks
+                let rows: [RuneAppKitResourceTableRowSnapshot<HelmReleaseSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.releases, marks: marks) {
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.releases.map {
+                        RuneAppKitResourceTableRowSnapshot(id: $0.id, value: $0)
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
+                    )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.releases, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
                 refreshPlan.apply(to: tableView)
@@ -3988,6 +4131,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -4090,7 +4234,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = HelmReleaseColumn(rawValue: tableColumn.identifier.rawValue),
@@ -4270,7 +4414,7 @@ struct AppKitEventListView: NSViewRepresentable {
     let onSelectEvent: (EventSummary) -> Void
     let onToggleSort: (EventListSortColumn) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         RuneRepresentableSizing.filling(proposal)
@@ -4287,7 +4431,7 @@ struct AppKitEventListView: NSViewRepresentable {
             columns: EventColumn.allCases.map { $0.tableColumn() },
             resizableColumnIdentifiers: Set(EventColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateColumnWidths() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -4333,6 +4477,7 @@ struct AppKitEventListView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<EventSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<EventSummary>()
         private let tableID = "events"
 
         init(_ parent: AppKitEventListView) {
@@ -4351,15 +4496,27 @@ struct AppKitEventListView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.events.map {
-                    RuneAppKitResourceTableRowSnapshot(id: $0.id, value: $0)
+                let parent = self.parent
+                let marks: AnyHashable? = AnyHashable(0) // rows carry no marks
+                let rows: [RuneAppKitResourceTableRowSnapshot<EventSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.events, marks: marks) {
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.events.map {
+                        RuneAppKitResourceTableRowSnapshot(id: $0.id, value: $0)
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
+                    )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.events, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
                 refreshPlan.apply(to: tableView)
@@ -4446,6 +4603,7 @@ struct AppKitEventListView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -4549,7 +4707,7 @@ struct AppKitEventListView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = EventColumn(rawValue: tableColumn.identifier.rawValue),
@@ -4736,13 +4894,15 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
     let sortAscending: Bool
     let showsPrinterColumns: Bool
     let isFavorite: (OperatorResourceSummary) -> Bool
+    /// The favourites, as the row marks depend on them. See `AppKitPodTableView.rowStateToken`.
+    var rowStateToken: AnyHashable? = nil
     let onSelectResource: (OperatorResourceSummary) -> Void
     let onToggleSort: (OperatorResourceListSortColumn) -> Void
     let onToggleFavorite: (OperatorResourceSummary) -> Void
     let onOpenDescribe: (OperatorResourceSummary) -> Void
     let onOpenYAML: (OperatorResourceSummary) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
-    @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         RuneRepresentableSizing.filling(proposal)
@@ -4759,7 +4919,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
             columns: OperatorResourceColumn.allCases.map { $0.tableColumn() },
             resizableColumnIdentifiers: Set(OperatorResourceColumn.allCases.filter(\.isUserResizable).map(\.rawValue)),
             onResetColumn: { [weak coordinator = context.coordinator] in coordinator?.resetColumnWidth($0) },
-            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.tableViewColumnDidResize($0) },
+            onColumnResize: { [weak coordinator = context.coordinator] in coordinator?.commitUserColumnResize($0) },
             onVisibleWidthChanged: { [weak coordinator = context.coordinator] in coordinator?.updateColumnWidths() },
             onContextMenu: { [weak coordinator = context.coordinator] row, tableView in
                 coordinator?.selectRowForContextMenu(row, in: tableView)
@@ -4809,6 +4969,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<OperatorResourceSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var inputMemo = RuneAppKitResourceTableInputMemo<OperatorResourceSummary>()
         private let tableID = "operatorResources"
 
         init(_ parent: AppKitOperatorResourceListView) {
@@ -4831,19 +4992,31 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
                 guard let self,
                       let tableView,
                       generation == self.applyGeneration else { return }
-                let rows = self.parent.resources.map { resource in
-                    RuneAppKitResourceTableRowSnapshot(
-                        id: resource.id,
-                        value: resource,
-                        cellState: self.parent.isFavorite(resource) ? 1 : 0
+                let parent = self.parent
+                let marks: AnyHashable? = parent.rowStateToken
+                let rows: [RuneAppKitResourceTableRowSnapshot<OperatorResourceSummary>]
+                let refreshPlan: RuneAppKitResourceTableRefreshPlan
+                if self.hasAppliedDisplayedRows,
+                   let displayedRows = self.displayedRows,
+                   self.inputMemo.matches(rows: parent.resources, marks: marks) {
+                    rows = displayedRows
+                    refreshPlan = .none
+                } else {
+                    rows = parent.resources.map { resource in
+                        RuneAppKitResourceTableRowSnapshot(
+                            id: resource.id,
+                            value: resource,
+                            cellState: parent.isFavorite(resource) ? 1 : 0
+                        )
+                    }
+                    refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
+                        previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
+                        current: rows
                     )
+                    self.displayedRows = rows
+                    self.hasAppliedDisplayedRows = true
+                    self.inputMemo.remember(rows: parent.resources, marks: marks)
                 }
-                let refreshPlan = RuneAppKitResourceTableRefreshPlan.resolve(
-                    previous: self.hasAppliedDisplayedRows ? self.displayedRows : nil,
-                    current: rows
-                )
-                self.displayedRows = rows
-                self.hasAppliedDisplayedRows = true
                 self.updateColumnWidths(on: tableView)
                 self.isApplyingSelection = true
                 refreshPlan.apply(to: tableView)
@@ -4952,6 +5125,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
             selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
         ) -> IndexSet {
             guard !isApplyingSelection else { return proposedSelectionIndexes }
+            guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }
             if let intent = selectionBridge.noteProposedUserSelection(
                 proposedSelectionIndexes,
                 in: tableView,
@@ -5055,7 +5229,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
             }
         }
 
-        func tableViewColumnDidResize(_ notification: Notification) {
+        func commitUserColumnResize(_ notification: Notification) {
             if isSuppressedSynchronizedResourceColumnResize(notification) { return }
             guard let tableColumn = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                   let column = OperatorResourceColumn(rawValue: tableColumn.identifier.rawValue),
@@ -5332,7 +5506,12 @@ final class RuneAppKitResourceTableView: NSTableView {
         let point = convert(event.locationInWindow, from: nil)
         let row = row(at: point)
         guard row >= 0 else { return nil }
-        return onContextMenu?(row, self)
+        let menu = onContextMenu?(row, self)
+        // Each item says itself whether it applies (Delete is off in
+        // read-only mode and while a list loads). With automatic enabling
+        // AppKit turns every item with a target back on.
+        menu?.autoenablesItems = false
+        return menu
     }
 }
 

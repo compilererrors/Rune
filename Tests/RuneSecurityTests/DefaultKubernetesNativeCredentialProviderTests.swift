@@ -247,6 +247,51 @@ final class DefaultKubernetesNativeCredentialProviderTests: XCTestCase {
         XCTAssertFalse(removedStatus.isConnected)
     }
 
+    /// A 401 for the old token can arrive while its replacement is already
+    /// being fetched. The fetch must finish: cancelling it fails everyone
+    /// waiting, and throws away the answer to a refresh token already spent.
+    func testALateRejectionOfTheOldCredentialDoesNotCancelTheRefreshInFlight() async throws {
+        let clock = SyntheticProviderClock(Date(timeIntervalSince1970: 1_893_456_000))
+        let http = GatedSecondAKSHTTPClient()
+        let provider = DefaultKubernetesNativeCredentialProvider(
+            profileStore: KeychainKubernetesNativeAuthProfileStore(
+                secretStore: LockedMemorySecretStore(),
+                keyPrefix: "synthetic.aks-late-rejection"
+            ),
+            aksHTTPClient: http,
+            now: { clock.now }
+        )
+        let request = aksRequest()
+        try await provider.bindAKSServicePrincipal(
+            to: request,
+            clientSecret: "synthetic-client-secret",
+            displayName: "Synthetic AKS"
+        )
+        let firstResult = try await provider.credential(for: request)
+        let first = try XCTUnwrap(firstResult)
+        let expiry = try XCTUnwrap(first.expiresAt)
+
+        // Close to expiry the next request starts a refresh, which is held here.
+        clock.now = expiry.addingTimeInterval(-30)
+        let pending = Task { try await provider.credential(for: request) }
+        try await http.waitUntilSecondRequestStarts()
+
+        await provider.invalidateCredential(for: request.bindingID, matchingRevision: first.revision)
+        await http.releaseSecondRequest(token: "synthetic-renewed-token")
+
+        let renewedResult = try await pending.value
+        let renewed = try XCTUnwrap(renewedResult)
+        XCTAssertEqual(renewed.bearerToken, "synthetic-renewed-token")
+        XCTAssertNotEqual(renewed.revision, first.revision)
+
+        // Well inside the renewed credential's own lifetime.
+        clock.now = try XCTUnwrap(renewed.expiresAt).addingTimeInterval(-600)
+        let cachedResult = try await provider.credential(for: request)
+        XCTAssertEqual(cachedResult?.revision, renewed.revision)
+        let requestCount = await http.requestCount()
+        XCTAssertEqual(requestCount, 2, "The renewed credential serves the next request; nothing is fetched a third time.")
+    }
+
     func testRebindDuringInFlightRefreshCannotRestoreOldToken() async throws {
         let http = BlockingFirstAKSHTTPClient()
         let provider = DefaultKubernetesNativeCredentialProvider(
@@ -523,6 +568,59 @@ private actor BlockingFirstAKSHTTPClient: AKSServicePrincipalTokenHTTPClient {
             statusCode: 200,
             body: Data("{\"access_token\":\"\(token)\",\"token_type\":\"Bearer\",\"expires_in\":3600}".utf8)
         )
+    }
+}
+
+private actor GatedSecondAKSHTTPClient: AKSServicePrincipalTokenHTTPClient {
+    private var count = 0
+    private var secondContinuation: CheckedContinuation<AKSServicePrincipalTokenHTTPResponse, Never>?
+
+    func send(_ request: AKSServicePrincipalTokenHTTPRequest) async throws -> AKSServicePrincipalTokenHTTPResponse {
+        count += 1
+        if count == 2 {
+            return await withCheckedContinuation { continuation in
+                secondContinuation = continuation
+            }
+        }
+        return response(token: "synthetic-token-\(count)")
+    }
+
+    func waitUntilSecondRequestStarts() async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while secondContinuation == nil {
+            guard ContinuousClock.now < deadline else {
+                throw XCTSkip("Timed out waiting for the second synthetic AKS request")
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    func releaseSecondRequest(token: String) {
+        secondContinuation?.resume(returning: response(token: token))
+        secondContinuation = nil
+    }
+
+    func requestCount() -> Int { count }
+
+    private func response(token: String) -> AKSServicePrincipalTokenHTTPResponse {
+        AKSServicePrincipalTokenHTTPResponse(
+            statusCode: 200,
+            body: Data("{\"access_token\":\"\(token)\",\"token_type\":\"Bearer\",\"expires_in\":3600}".utf8)
+        )
+    }
+}
+
+private final class SyntheticProviderClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Date
+
+    init(_ value: Date) {
+        self.value = value
+    }
+
+    var now: Date {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
 

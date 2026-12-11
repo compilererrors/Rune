@@ -347,7 +347,14 @@ public extension SupportBundleRequest {
         requestMetricGroups: [SupportBundleRequestMetricGroup] = [],
         cloudImportDiagnostic: SupportBundleCloudImportDiagnostic? = nil
     ) -> SupportBundleRequest {
-        let sanitizer = SupportBundleSanitizer(redactedIdentifiers: [state.selectedContext?.name].compactMap { $0 })
+        // The audit log and port-forwards outlive a context switch, so the
+        // names of the other contexts are redacted with the selected one.
+        let sanitizer = SupportBundleSanitizer(
+            redactedIdentifiers: [state.selectedContext?.name].compactMap { $0 },
+            otherContextNames: state.contexts.map(\.name)
+                + state.writeAuditLog.map(\.contextName)
+                + state.portForwardSessions.map(\.contextName)
+        )
         let selectedSecret = selectedResourceKind?.lowercased() == "secret"
 
         return SupportBundleRequest(
@@ -380,11 +387,35 @@ public extension SupportBundleRequest {
         )
     }
 
-    private struct SupportBundleSanitizer {
-        let redactedIdentifiers: [String]
+    internal struct SupportBundleSanitizer {
+        static let selectedContextPlaceholder = "<context-name>"
+        static let otherContextPlaceholder = "<other-context>"
 
+        let redactedIdentifiers: [String]
+        /// Every name to replace with its placeholder, longest first, so a
+        /// name that contains another is replaced whole.
+        private let contextNameReplacements: [(name: String, placeholder: String)]
+
+        init(redactedIdentifiers: [String], otherContextNames: [String] = []) {
+            self.redactedIdentifiers = redactedIdentifiers
+            let selected = Set(redactedIdentifiers.filter { !$0.isEmpty })
+            let others = Set(otherContextNames.filter { !$0.isEmpty }).subtracting(selected)
+            contextNameReplacements = (
+                selected.map { (name: $0, placeholder: Self.selectedContextPlaceholder) }
+                    + others.map { (name: $0, placeholder: Self.otherContextPlaceholder) }
+            ).sorted { ($0.name.count, $0.name) > ($1.name.count, $1.name) }
+        }
+
+        /// A key and its value in the forms they are written in: YAML
+        /// (`token: x`), JSON (`"token" : "x"`), environment and flags
+        /// (`DB_PASSWORD=x`, `--token=x`). The key may be the end of a longer
+        /// name (`DB_PASSWORD`) but never its start (`secretKeyRef:` stays).
         private static let sensitiveAssignmentRegex = try! NSRegularExpression(
-            pattern: #"(?i)\b(client-certificate-data|client-key-data|refresh-token|access-token|id-token|password|token)\s*:\s*[^ \n\r\t,;]+"#
+            pattern: #"(?i)(?<![A-Za-z0-9])(["']?)((?:client-certificate-data|client-key-data|certificate-authority-data|refresh[-_]?token|access[-_]?token|id[-_]?token|client[-_]?secret|secret[-_]?(?:access[-_]?)?key|api[-_]?key|password|passwd|token|secret))\1([ \t]*[:=][ \t]*)(?:(")[^"\n]*"|(')[^'\n]*'|[^\s,;"']+)"#
+        )
+        /// `Authorization: Bearer …` and `Basic …` as they appear in logs.
+        private static let authorizationSchemeRegex = try! NSRegularExpression(
+            pattern: #"(?i)\b(bearer|basic)[ \t]+[A-Za-z0-9._~+/-]{16,}=*"#
         )
         private static let sensitiveArgumentRegex = try! NSRegularExpression(
             pattern: #"(?i)\b(client-certificate-data|client-key-data|refresh-token|access-token|id-token|password|token)\s+[^ \n\r\t,;]+"#
@@ -407,22 +438,58 @@ public extension SupportBundleRequest {
             "certificate-authority"
         ]
 
+        /// A context name identifies a cluster (an EKS name is the ARN with
+        /// the account ID), so none goes into the bundle.
         func sanitizedContextName(_ name: String) -> String {
-            redactedIdentifiers.contains(name) ? "<context-name>" : sanitizedText(name)
+            if redactedIdentifiers.contains(name) { return Self.selectedContextPlaceholder }
+            return name.isEmpty ? name : Self.otherContextPlaceholder
+        }
+
+        func redactingContextNames(in text: String) -> String {
+            var sanitized = text
+            for replacement in contextNameReplacements {
+                sanitized = Self.replacingName(replacement.name, in: sanitized, with: replacement.placeholder)
+            }
+            return sanitized
+        }
+
+        /// Replaces `name` where it is not part of a longer word, so a
+        /// context called `default` or `dev` leaves `defaultMode` and
+        /// `devices` alone. It is still replaced inside a host name or path
+        /// (`api.name.example`), where dots, dashes and slashes surround it.
+        static func replacingName(_ name: String, in text: String, with placeholder: String) -> String {
+            guard !name.isEmpty, text.contains(name) else { return text }
+            var result = ""
+            result.reserveCapacity(text.count)
+            var cursor = text.startIndex
+            while let range = text.range(of: name, range: cursor..<text.endIndex) {
+                let before = range.lowerBound > text.startIndex ? text[text.index(before: range.lowerBound)] : nil
+                let after = range.upperBound < text.endIndex ? text[range.upperBound] : nil
+                let insideWord = (before.map { $0.isLetter || $0.isNumber } ?? false)
+                    || (after.map { $0.isLetter || $0.isNumber } ?? false)
+                result += text[cursor..<range.lowerBound]
+                result += insideWord ? String(text[range]) : placeholder
+                cursor = range.upperBound
+            }
+            result += text[cursor...]
+            return result
         }
 
         func sanitizedText(_ text: String) -> String {
             guard !text.isEmpty else { return text }
 
-            var sanitized = text
-            for identifier in redactedIdentifiers where !identifier.isEmpty {
-                sanitized = sanitized.replacingOccurrences(of: identifier, with: "<context-name>")
-            }
+            var sanitized = redactingContextNames(in: text)
 
             sanitized = Self.sensitiveAssignmentRegex.stringByReplacingMatches(
                 in: sanitized,
                 range: NSRange(sanitized.startIndex..., in: sanitized),
-                withTemplate: "$1: <redacted>"
+                // The value keeps its quotes, so redacted JSON stays JSON.
+                withTemplate: "$1$2$1$3$4$5<redacted>$4$5"
+            )
+            sanitized = Self.authorizationSchemeRegex.stringByReplacingMatches(
+                in: sanitized,
+                range: NSRange(sanitized.startIndex..., in: sanitized),
+                withTemplate: "$1 <redacted>"
             )
             sanitized = Self.sensitiveArgumentRegex.stringByReplacingMatches(
                 in: sanitized,
@@ -661,11 +728,7 @@ public extension SupportBundleRequest {
         }
 
         private func sanitizedMetricAPIPath(_ apiPath: String) -> String {
-            var sanitized = apiPath
-            for identifier in redactedIdentifiers where !identifier.isEmpty {
-                sanitized = sanitized.replacingOccurrences(of: identifier, with: "<context-name>")
-            }
-            return KubernetesAPIPathSanitizer.sanitizedPath(sanitized)
+            KubernetesAPIPathSanitizer.sanitizedPath(redactingContextNames(in: apiPath))
         }
 
         private func sanitizedLine(_ line: String) -> String {
@@ -675,9 +738,10 @@ public extension SupportBundleRequest {
                 return lineWithRedactedPath
             }
 
+            // Quotes come off too: pretty-printed JSON writes `"password" : "x"`.
             let key = lineWithRedactedPath[..<colonIndex]
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "- "))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "- \"'"))
                 .lowercased()
 
             guard sensitiveKeys.contains(key) else {
@@ -695,15 +759,29 @@ public extension SupportBundleRequest {
             result.reserveCapacity(text.count)
             var token = ""
 
+            // A home path with a space in it is cut into several tokens. The
+            // pieces after the first still read as path (`doe/Library/…`), so
+            // they go with it.
+            var continuesHomePath = false
             func flushToken() {
                 guard !token.isEmpty else { return }
-                result += sanitizedPathToken(token)
+                let sanitized = sanitizedPathToken(token)
+                if continuesHomePath, sanitized == token, Self.looksLikePathContinuation(token) {
+                    // Already covered by the placeholder before it.
+                    while let last = result.last, last == " " || last == "\t" {
+                        result.removeLast()
+                    }
+                } else {
+                    result += sanitized
+                    continuesHomePath = sanitized != token && Self.startsHomePath(token)
+                }
                 token.removeAll(keepingCapacity: true)
             }
 
             for character in text {
                 if character.isWhitespace {
                     flushToken()
+                    if character == "\n" { continuesHomePath = false }
                     result.append(character)
                 } else {
                     token.append(character)
@@ -711,6 +789,14 @@ public extension SupportBundleRequest {
             }
             flushToken()
             return result
+        }
+
+        private static func startsHomePath(_ token: String) -> Bool {
+            token.contains("/Users/") || token.contains("/Volumes/") || token.contains("~/")
+        }
+
+        private static func looksLikePathContinuation(_ token: String) -> Bool {
+            token.contains("/") && !token.hasPrefix("-") && !token.contains("=") && !token.contains("://")
         }
 
         private func sanitizedPathToken(_ token: String) -> String {
@@ -728,8 +814,21 @@ public extension SupportBundleRequest {
                 core.removeLast()
             }
 
-            guard core.hasPrefix("/") || core.hasPrefix("~") else { return token }
-            return leading + "<local-path>" + trailing
+            if core.hasPrefix("/") || core.hasPrefix("~") {
+                return leading + "<local-path>" + trailing
+            }
+            // A path can also follow `KEY=`, `--flag=` or `file://` in one token.
+            if let scheme = core.range(of: "file://") {
+                return leading + core[..<scheme.upperBound] + "<local-path>" + trailing
+            }
+            if let equals = core.firstIndex(of: "=") {
+                let value = core[core.index(after: equals)...]
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                if value.hasPrefix("/") || value.hasPrefix("~") {
+                    return leading + core[...equals] + "<local-path>" + trailing
+                }
+            }
+            return token
         }
     }
 }

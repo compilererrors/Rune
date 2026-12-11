@@ -296,14 +296,11 @@ extension RuneRootView {
     /// The replica state is the header pill; the overview starts with the scaler.
     func deploymentInspectorStatus(_ deployment: DeploymentSummary) -> RuneInspectorStatus {
         let tone: RuneBadgeTone
-        if deployment.desiredReplicas == 0 {
-            tone = .neutral
-        } else if deployment.readyReplicas >= deployment.desiredReplicas {
-            tone = .success
-        } else if deployment.readyReplicas > 0 {
-            tone = .warning
-        } else {
-            tone = .danger
+        switch deployment.readiness {
+        case .scaledToZero: tone = .neutral
+        case .ready: tone = .success
+        case .partial: tone = .warning
+        case .unavailable: tone = .danger
         }
         return RuneInspectorStatus(deploymentReplicaStatusText(deployment), tone: tone)
     }
@@ -370,7 +367,7 @@ extension RuneRootView {
     }
 
     var hasAvailableKubernetesContexts: Bool {
-        !viewModel.contextMenuOptions.isEmpty
+        viewModel.hasContextMenuOptions
     }
 
     var manualNamespaceMenuOptions: [String] {
@@ -417,7 +414,7 @@ extension RuneRootView {
     }
 
     func podStatusCount(_ status: String) -> Int {
-        viewModel.state.overviewPods.filter { $0.status.lowercased() == status }.count
+        viewModel.overviewPodStatusCounts[status] ?? 0
     }
 
     func statusColor(for status: String) -> Color {

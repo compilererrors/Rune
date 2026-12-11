@@ -76,6 +76,12 @@ public struct ResourceYAMLEditorRestorationRequest: Equatable, Sendable {
     }
 }
 
+private struct ShownLogHeader {
+    let key: String
+    let header: String
+    let loadedAt: Date
+}
+
 @MainActor
 public final class RuneAppState: ObservableObject {
     private struct ResourceYAMLUndoEntry {
@@ -83,7 +89,8 @@ public final class RuneAppState: ObservableObject {
         let editorPresentation: ResourceYAMLEditorPresentation?
     }
 
-    private let maxSessionLogCacheCharacters = 1_000_000
+    private let maxSessionLogCacheEntryBytes = 1_000_000
+    private let maxSessionLogCacheBytes = 64 * 1024 * 1024
     private var maxSessionLogCacheEntries: Int {
         UserDefaults.standard.runeSessionLogCacheEntryLimit
     }
@@ -348,6 +355,11 @@ public final class RuneAppState: ObservableObject {
     @Published public private(set) var unifiedServiceLogPods: [String] = []
     @Published public private(set) var sessionLogCache: [String: String] = [:]
     private var sessionLogCacheKeysMostRecent: [String] = []
+    /// The header of the log snapshot on screen, with its cache key and the
+    /// time in it. A read that continues the snapshot keeps the header.
+    private var shownPodLogHeader: ShownLogHeader?
+    private var shownUnifiedLogHeader: ShownLogHeader?
+    private var sessionLogCacheBytes = 0
     /// Set when the latest log stream failed (timeout or error). Cleared on successful load or when a new fetch starts.
     @Published public private(set) var lastLogFetchError: String?
     @Published public private(set) var lastLogUpdatedAt: Date?
@@ -379,8 +391,30 @@ public final class RuneAppState: ObservableObject {
     @Published public private(set) var helmHistory: [HelmReleaseRevision] = []
     @Published public private(set) var lastExecResult: PodExecResult?
     @Published public private(set) var writeAuditLog: [WriteAuditEntry] = []
-    @Published public private(set) var terminalSession: PodTerminalSession?
-    @Published public private(set) var terminalSessions: [PodTerminalSession] = []
+    /// The active shell tab, kept in step with `terminalSessions` and
+    /// published the same way.
+    public private(set) var terminalSession: PodTerminalSession? {
+        get { activeTerminalSessionStorage }
+        set {
+            objectWillChange.send()
+            activeTerminalSessionStorage = newValue
+        }
+    }
+    /// The shell tabs, always with their current transcripts. Every change
+    /// publishes the app state except a change to a transcript alone, which
+    /// publishes `terminalTranscripts` (see `storeTerminalTranscript`).
+    public private(set) var terminalSessions: [PodTerminalSession] {
+        get { terminalSessionStorage }
+        set {
+            objectWillChange.send()
+            terminalSessionStorage = newValue
+        }
+    }
+    private var activeTerminalSessionStorage: PodTerminalSession?
+    private var terminalSessionStorage: [PodTerminalSession] = [] {
+        willSet { terminalTranscripts.update(from: newValue) }
+    }
+    public let terminalTranscripts = TerminalTranscripts()
     @Published public private(set) var activeTerminalSessionID: String?
     @Published public private(set) var portForwardSessions: [PortForwardSession] = []
 
@@ -401,6 +435,9 @@ public final class RuneAppState: ObservableObject {
     public init() {}
 
     public func setSources(_ sources: [KubeConfigSource]) {
+        if kubeConfigSources != sources {
+            clearSessionLogCache()
+        }
         kubeConfigSources = sources
     }
 
@@ -433,7 +470,7 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func setSnapshotFreshness(_ freshness: RuneSnapshotFreshness) {
-        snapshotFreshness = freshness
+        assignIfChanged(\.snapshotFreshness, freshness)
     }
 
     public func freshness(for family: RuneResourceListFamily) -> RuneResourceListFreshness {
@@ -444,14 +481,18 @@ public final class RuneAppState: ObservableObject {
         _ families: some Sequence<RuneResourceListFamily>,
         message: String = "Refreshing"
     ) {
+        // Every assignment to a published value redraws the window: the
+        // families are updated in a copy and published once, if anything changed.
+        var updated = resourceListFreshness
         for family in families {
-            let current = freshness(for: family)
-            resourceListFreshness[family] = RuneResourceListFreshness(
+            let current = updated[family] ?? RuneResourceListFreshness()
+            updated[family] = RuneResourceListFreshness(
                 status: .refreshing,
                 updatedAt: current.updatedAt,
                 message: message
             )
         }
+        assignIfChanged(\.resourceListFreshness, updated)
     }
 
     public func markResourceListsLive(
@@ -459,41 +500,53 @@ public final class RuneAppState: ObservableObject {
         updatedAt: Date = Date(),
         message: String = "Live"
     ) {
+        // Every assignment to a published value redraws the window: the
+        // families are updated in a copy and published once, if anything changed.
+        var updated = resourceListFreshness
         for family in families {
-            resourceListFreshness[family] = RuneResourceListFreshness(
+            updated[family] = RuneResourceListFreshness(
                 status: .live,
                 updatedAt: updatedAt,
                 message: message
             )
         }
+        assignIfChanged(\.resourceListFreshness, updated)
     }
 
     public func markResourceListsReconnecting(
         _ families: some Sequence<RuneResourceListFamily>,
         message: String = "Reconnecting"
     ) {
+        // Every assignment to a published value redraws the window: the
+        // families are updated in a copy and published once, if anything changed.
+        var updated = resourceListFreshness
         for family in families {
-            let current = freshness(for: family)
-            resourceListFreshness[family] = RuneResourceListFreshness(
+            let current = updated[family] ?? RuneResourceListFreshness()
+            updated[family] = RuneResourceListFreshness(
                 status: .reconnecting,
                 updatedAt: current.updatedAt,
                 message: message
             )
         }
+        assignIfChanged(\.resourceListFreshness, updated)
     }
 
     public func markResourceListsFailed(
         _ families: some Sequence<RuneResourceListFamily>,
         message: String
     ) {
+        // Every assignment to a published value redraws the window: the
+        // families are updated in a copy and published once, if anything changed.
+        var updated = resourceListFreshness
         for family in families {
-            let current = freshness(for: family)
-            resourceListFreshness[family] = RuneResourceListFreshness(
+            let current = updated[family] ?? RuneResourceListFreshness()
+            updated[family] = RuneResourceListFreshness(
                 status: current.updatedAt == nil ? .failed : .stale,
                 updatedAt: current.updatedAt,
                 message: message
             )
         }
+        assignIfChanged(\.resourceListFreshness, updated)
     }
 
     public func clearResourceListFreshness() {
@@ -574,7 +627,7 @@ public final class RuneAppState: ObservableObject {
             )
         ).sorted()
 
-        self.namespaces = normalized
+        assignIfChanged(\.namespaces, normalized)
     }
 
     private func assignIfChanged<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<RuneAppState, Value>, _ value: Value) {
@@ -702,6 +755,14 @@ public final class RuneAppState: ObservableObject {
             return
         }
         assignSelectionIfChanged(\.selectedPod, pods.first)
+    }
+
+    /// Applies metrics to the same rows while keeping details already fetched for the selected pod.
+    public func setPodsWithMetrics(_ pods: [PodSummary]) {
+        assignIfChanged(\.pods, pods)
+        if let selectedPod, let updated = pods.first(where: { $0.id == selectedPod.id }) {
+            assignSelectionIfChanged(\.selectedPod, updated.mergingInspectorDetail(selectedPod))
+        }
     }
 
     public func setDeployments(_ deployments: [DeploymentSummary]) {
@@ -887,8 +948,8 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func setOverviewClusterUsage(cpuPercent: Int?, memoryPercent: Int?) {
-        overviewClusterCPUPercent = cpuPercent
-        overviewClusterMemoryPercent = memoryPercent
+        assignIfChanged(\.overviewClusterCPUPercent, cpuPercent)
+        assignIfChanged(\.overviewClusterMemoryPercent, memoryPercent)
     }
 
     public func setSelectedPod(_ pod: PodSummary?) {
@@ -1004,7 +1065,7 @@ public final class RuneAppState: ObservableObject {
 
     public func setPodLogs(_ logs: String) {
         podLogs = logs
-        lastLogFetchError = nil
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = Date()
     }
 
@@ -1028,7 +1089,7 @@ public final class RuneAppState: ObservableObject {
             sourceNames: [podName],
             loadedAt: loadedAt
         )
-        lastLogFetchError = nil
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = loadedAt
     }
 
@@ -1042,28 +1103,36 @@ public final class RuneAppState: ObservableObject {
         loadedAt: Date = Date()
     ) {
         let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
-        let segment = formattedLogSegment(
-            logs,
+        let body = Self.logSegmentBody(logs)
+        let headerDate = Self.headerDate(
+            continuing: shownPodLogHeader,
+            shownText: podLogs,
+            key: key,
+            body: body,
+            loadedAt: loadedAt
+        )
+        let header = Self.logSegmentHeader(
             contextName: contextName,
             namespace: namespace,
             kind: .pod,
             resourceName: podName,
             sourceNames: [podName],
-            loadedAt: loadedAt
+            loadedAt: headerDate
         )
-        let bounded = boundedSessionLogCache(segment)
-        updateSessionLogCache(key: key, value: bounded)
+        let segment = header + body
+        shownPodLogHeader = ShownLogHeader(key: key, header: header, loadedAt: headerDate)
+        storeSessionLogSnapshot(segment, key: key)
         // Keep the active snapshot complete. Only the warm, per-resource cache is bounded;
         // otherwise wide JSON lines can make an "All logs" read look like a ~200-line tail.
-        podLogs = segment
-        lastLogFetchError = nil
+        assignIfChanged(\.podLogs, segment)
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = loadedAt
     }
 
     public func setUnifiedServiceLogs(_ logs: String, pods: [String]) {
         unifiedServiceLogs = logs
         unifiedServiceLogPods = pods
-        lastLogFetchError = nil
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = Date()
     }
 
@@ -1091,7 +1160,7 @@ public final class RuneAppState: ObservableObject {
             loadedAt: loadedAt
         )
         unifiedServiceLogPods = pods
-        lastLogFetchError = nil
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = loadedAt
     }
 
@@ -1106,39 +1175,60 @@ public final class RuneAppState: ObservableObject {
         loadedAt: Date = Date()
     ) {
         let key = logCacheKey(contextName: contextName, namespace: namespace, kind: kind, resourceName: resourceName)
-        let segment = formattedLogSegment(
-            logs,
+        let body = Self.logSegmentBody(logs)
+        let headerDate = Self.headerDate(
+            continuing: shownUnifiedLogHeader,
+            shownText: unifiedServiceLogs,
+            key: key,
+            body: body,
+            loadedAt: loadedAt
+        )
+        let header = Self.logSegmentHeader(
             contextName: contextName,
             namespace: namespace,
             kind: kind,
             resourceName: resourceName,
             sourceNames: pods,
-            loadedAt: loadedAt
+            loadedAt: headerDate
         )
-        let bounded = boundedSessionLogCache(segment)
-        updateSessionLogCache(key: key, value: bounded)
-        unifiedServiceLogs = segment
-        unifiedServiceLogPods = pods
-        lastLogFetchError = nil
+        let segment = header + body
+        shownUnifiedLogHeader = ShownLogHeader(key: key, header: header, loadedAt: headerDate)
+        storeSessionLogSnapshot(segment, key: key)
+        assignIfChanged(\.unifiedServiceLogs, segment)
+        assignIfChanged(\.unifiedServiceLogPods, pods)
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = loadedAt
     }
 
     public func clearUnifiedServiceLogs() {
         unifiedServiceLogs = ""
         unifiedServiceLogPods = []
-        lastLogFetchError = nil
+        assignIfChanged(\.lastLogFetchError, nil)
     }
 
     public func setLastLogFetchError(_ message: String?) {
-        lastLogFetchError = message
+        assignIfChanged(\.lastLogFetchError, message)
     }
 
     public func cachedLogs(contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String) -> String {
         let key = logCacheKey(contextName: contextName, namespace: namespace, kind: kind, resourceName: resourceName)
         guard let logs = sessionLogCache[key] else { return "" }
         touchSessionLogCacheKey(key)
-        pruneSessionLogCacheEntriesIfNeeded()
+        let entryLimit = maxSessionLogCacheEntries
+        if sessionLogCache.count > entryLimit {
+            var cache = sessionLogCache
+            pruneSessionLogCache(&cache, entryLimit: entryLimit)
+            sessionLogCache = cache
+        }
         return logs
+    }
+
+    public func clearSessionLogCache() {
+        sessionLogCacheKeysMostRecent.removeAll()
+        sessionLogCacheBytes = 0
+        if !sessionLogCache.isEmpty {
+            sessionLogCache.removeAll()
+        }
     }
 
     public func setResourceYAML(_ yaml: String) {
@@ -1403,53 +1493,44 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func appendTerminalSessionOutput(id: String, text: String) {
-        guard let index = terminalSessions.firstIndex(where: { $0.id == id }), !text.isEmpty else { return }
-        var session = terminalSessions[index]
-        let transcript = TerminalScrollbackRetention.retainingRecentLines(
-            session.transcript + text,
-            maxLines: UserDefaults.standard.runeTerminalScrollbackLineLimit
+        guard let index = terminalSessionStorage.firstIndex(where: { $0.id == id }), !text.isEmpty else { return }
+        storeTerminalTranscript(
+            TerminalScrollbackRetention.retainingRecentLines(
+                terminalSessionStorage[index].transcript + text,
+                maxLines: UserDefaults.standard.runeTerminalScrollbackLineLimit
+            ),
+            at: index
         )
-        session = PodTerminalSession(
-            id: session.id,
-            contextName: session.contextName,
-            namespace: session.namespace,
-            podName: session.podName,
-            containerName: session.containerName,
-            shell: session.shell,
-            transcript: transcript,
-            status: session.status,
-            lastExitCode: session.lastExitCode,
-            lastDiagnostic: session.lastDiagnostic
-        )
-        terminalSessions[index] = session
-        if activeTerminalSessionID == id {
-            terminalSession = session
-        }
     }
 
     public func replaceTerminalSessionTranscript(id: String, text: String) {
-        guard let index = terminalSessions.firstIndex(where: { $0.id == id }) else { return }
-        var session = terminalSessions[index]
-        let transcript = TerminalScrollbackRetention.retainingRecentLines(
-            text,
-            maxLines: UserDefaults.standard.runeTerminalScrollbackLineLimit
+        guard let index = terminalSessionStorage.firstIndex(where: { $0.id == id }) else { return }
+        storeTerminalTranscript(
+            TerminalScrollbackRetention.retainingRecentLines(
+                text,
+                maxLines: UserDefaults.standard.runeTerminalScrollbackLineLimit
+            ),
+            at: index
         )
+    }
+
+    /// Writes a session's transcript. The transcript view is told through
+    /// `terminalTranscripts`. The app state publishes, and so redraws the
+    /// whole window, only when what the rest of the window shows about the
+    /// transcript changes: whether it is empty (Clear) and whether it has
+    /// text to save (Save, the empty tab's label). Shell output changes the
+    /// text up to 30 times a second and those two about once a session.
+    private func storeTerminalTranscript(_ transcript: String, at index: Int) {
+        let session = terminalSessionStorage[index]
         guard session.transcript != transcript else { return }
-        session = PodTerminalSession(
-            id: session.id,
-            contextName: session.contextName,
-            namespace: session.namespace,
-            podName: session.podName,
-            containerName: session.containerName,
-            shell: session.shell,
-            transcript: transcript,
-            status: session.status,
-            lastExitCode: session.lastExitCode,
-            lastDiagnostic: session.lastDiagnostic
-        )
-        terminalSessions[index] = session
-        if activeTerminalSessionID == id {
-            terminalSession = session
+        let updated = session.replacingTranscript(transcript)
+        if session.transcript.isEmpty != transcript.isEmpty
+            || session.hasTranscriptText != updated.hasTranscriptText {
+            objectWillChange.send()
+        }
+        terminalSessionStorage[index] = updated
+        if activeTerminalSessionID == updated.id {
+            activeTerminalSessionStorage = updated
         }
     }
 
@@ -1487,23 +1568,9 @@ public final class RuneAppState: ObservableObject {
 
     public func clearTerminalSessionTranscript() {
         guard let id = activeTerminalSessionID,
-              let index = terminalSessions.firstIndex(where: { $0.id == id })
+              let index = terminalSessionStorage.firstIndex(where: { $0.id == id })
         else { return }
-        var session = terminalSessions[index]
-        session = PodTerminalSession(
-            id: session.id,
-            contextName: session.contextName,
-            namespace: session.namespace,
-            podName: session.podName,
-            containerName: session.containerName,
-            shell: session.shell,
-            transcript: "",
-            status: session.status,
-            lastExitCode: session.lastExitCode,
-            lastDiagnostic: session.lastDiagnostic
-        )
-        terminalSessions[index] = session
-        terminalSession = session
+        storeTerminalTranscript("", at: index)
     }
 
     public func setPortForwardSessions(_ sessions: [PortForwardSession]) {
@@ -1579,7 +1646,7 @@ public final class RuneAppState: ObservableObject {
         helmHistory = []
         isLoadingLogs = false
         isLoadingResourceDetails = false
-        lastLogFetchError = nil
+        assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = nil
         lastResourceDetailsUpdatedAt = nil
         resourceDetailScope = nil
@@ -1609,8 +1676,12 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func clearError() {
-        lastError = nil
-        activeNotice = nil
+        if lastError != nil {
+            lastError = nil
+        }
+        if activeNotice != nil {
+            activeNotice = nil
+        }
     }
 
     public func setErrorMessage(_ message: String?) {
@@ -1704,24 +1775,97 @@ public final class RuneAppState: ObservableObject {
         sourceNames: [String],
         loadedAt: Date
     ) -> String {
+        Self.logSegmentHeader(
+            contextName: contextName,
+            namespace: namespace,
+            kind: kind,
+            resourceName: resourceName,
+            sourceNames: sourceNames,
+            loadedAt: loadedAt
+        ) + Self.logSegmentBody(logs)
+    }
+
+    /// The lines above a read's log lines, ending with a line break.
+    private static func logSegmentHeader(
+        contextName: String,
+        namespace: String,
+        kind: KubeResourceKind,
+        resourceName: String,
+        sourceNames: [String],
+        loadedAt: Date
+    ) -> String {
         let timestamp = ISO8601DateFormatter().string(from: loadedAt)
         let sourceSummary = sourceNames.isEmpty ? "" : "\nSources: \(sourceNames.joined(separator: ", "))"
-        let body = logs.trimmingCharacters(in: .newlines)
         return """
         ────────────────────────────────────────────────────────────
         \(timestamp)  \(kind.singularTypeName)  \(namespace)/\(resourceName)
         Context: \(contextName)\(sourceSummary)
         ────────────────────────────────────────────────────────────
-        \(body.isEmpty ? "[no log lines returned]" : body)
+
         """
+    }
+
+    private static func logSegmentBody(_ logs: String) -> String {
+        let body = logs.trimmingCharacters(in: .newlines)
+        return body.isEmpty ? "[no log lines returned]" : body
+    }
+
+    /// The time a read's header carries. A followed log is read again every
+    /// few seconds, and a header with the time of each read made every one of
+    /// them a new text: the view formatted and laid out the whole log again
+    /// though nothing, or only a few lines at the end, was new. A read that
+    /// continues the snapshot on screen (the same lines, or the same lines
+    /// and more) therefore keeps that snapshot's time, which is then the time
+    /// the run of reads began. Any other read carries its own.
+    private static func headerDate(
+        continuing shown: ShownLogHeader?,
+        shownText: String,
+        key: String,
+        body: String,
+        loadedAt: Date
+    ) -> Date {
+        guard let shown, shown.key == key else { return loadedAt }
+        var shownText = shownText
+        var header = shown.header
+        var body = body
+        let continues = shownText.withUTF8 { shownBytes in
+            header.withUTF8 { headerBytes in
+                body.withUTF8 { bodyBytes in
+                    // What is on screen is still that snapshot: its header, then its lines.
+                    guard shownBytes.count >= headerBytes.count,
+                          memcmp(shownBytes.baseAddress, headerBytes.baseAddress, headerBytes.count) == 0
+                    else { return false }
+                    let shownLineBytes = shownBytes.count - headerBytes.count
+                    guard shownLineBytes > 0, bodyBytes.count >= shownLineBytes,
+                          let shownStart = shownBytes.baseAddress, let bodyStart = bodyBytes.baseAddress
+                    else { return false }
+                    guard memcmp(bodyStart, shownStart + headerBytes.count, shownLineBytes) == 0 else { return false }
+                    // More lines begin on a line of their own.
+                    return bodyBytes.count == shownLineBytes || bodyBytes[shownLineBytes] == 0x0A
+                }
+            }
+        }
+        return continues ? shown.loadedAt : loadedAt
+    }
+
+    /// Keeps the read in the per-resource cache. A read that changed nothing
+    /// only marks its entry as used: the cache is published, and writing it
+    /// again would redraw the window on every poll of a quiet log.
+    private func storeSessionLogSnapshot(_ segment: String, key: String) {
+        let bounded = boundedSessionLogCache(segment)
+        if sessionLogCache[key] == bounded {
+            touchSessionLogCacheKey(key)
+        } else {
+            updateSessionLogCache(key: key, value: bounded)
+        }
     }
 
     private func boundedSessionLogCache(_ text: String) -> String {
         // Measured in UTF-8: counting characters walked the whole log on the
         // main thread on every poll.
         let utf8 = text.utf8
-        guard utf8.count > maxSessionLogCacheCharacters else { return text }
-        var start = utf8.index(utf8.endIndex, offsetBy: -maxSessionLogCacheCharacters)
+        guard utf8.count > maxSessionLogCacheEntryBytes else { return text }
+        var start = utf8.index(utf8.endIndex, offsetBy: -maxSessionLogCacheEntryBytes)
         // Not in the middle of a character.
         while start < utf8.endIndex, utf8[start] & 0xC0 == 0x80 {
             start = utf8.index(after: start)
@@ -1730,9 +1874,12 @@ public final class RuneAppState: ObservableObject {
     }
 
     private func updateSessionLogCache(key: String, value: String) {
-        sessionLogCache[key] = value
+        var cache = sessionLogCache
+        let previous = cache.updateValue(value, forKey: key)
+        sessionLogCacheBytes += value.utf8.count - (previous?.utf8.count ?? 0)
         touchSessionLogCacheKey(key)
-        pruneSessionLogCacheEntriesIfNeeded()
+        pruneSessionLogCache(&cache, entryLimit: maxSessionLogCacheEntries)
+        sessionLogCache = cache
     }
 
     private func touchSessionLogCacheKey(_ key: String) {
@@ -1740,16 +1887,31 @@ public final class RuneAppState: ObservableObject {
         sessionLogCacheKeysMostRecent.insert(key, at: 0)
     }
 
-    private func pruneSessionLogCacheEntriesIfNeeded() {
-        guard sessionLogCacheKeysMostRecent.count > maxSessionLogCacheEntries else { return }
-        let staleKeys = sessionLogCacheKeysMostRecent.dropFirst(maxSessionLogCacheEntries)
-        for key in staleKeys {
-            sessionLogCache.removeValue(forKey: key)
+    private func pruneSessionLogCache(_ cache: inout [String: String], entryLimit: Int) {
+        while cache.count > entryLimit || sessionLogCacheBytes > maxSessionLogCacheBytes {
+            guard let oldestKey = sessionLogCacheKeysMostRecent.popLast() else { break }
+            sessionLogCacheBytes -= cache.removeValue(forKey: oldestKey)?.utf8.count ?? 0
         }
-        sessionLogCacheKeysMostRecent = Array(sessionLogCacheKeysMostRecent.prefix(maxSessionLogCacheEntries))
     }
 
     private func logCacheKey(contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String) -> String {
         "\(contextName)|\(namespace)|\(kind.rawValue)|\(resourceName)"
+    }
+}
+
+private extension PodTerminalSession {
+    func replacingTranscript(_ transcript: String) -> PodTerminalSession {
+        PodTerminalSession(
+            id: id,
+            contextName: contextName,
+            namespace: namespace,
+            podName: podName,
+            containerName: containerName,
+            shell: shell,
+            transcript: transcript,
+            status: status,
+            lastExitCode: lastExitCode,
+            lastDiagnostic: lastDiagnostic
+        )
     }
 }

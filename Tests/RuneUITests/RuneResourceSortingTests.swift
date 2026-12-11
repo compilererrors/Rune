@@ -32,6 +32,30 @@ final class RuneResourceSortingTests: XCTestCase {
         XCTAssertEqual(viewModel.visibleEvents.map(\.reason), ["earlier", "later", "invalid", "missing"])
     }
 
+    /// Capacity is a quantity, not text: 500Mi is less than 1Gi.
+    @MainActor
+    func testPersistentVolumeCapacitySortsBySize() {
+        let viewModel = RuneAppViewModel(state: RuneAppState(), bookmarkManager: .inMemory())
+        let volumes = ["1Gi", "1Ti", "2Gi", "10Gi", "100Gi", "500Mi", "512Mi", "—"].enumerated().map { index, capacity in
+            ClusterResourceSummary(
+                kind: .persistentVolume,
+                name: "volume-\(index)",
+                namespace: nil,
+                primaryText: "Bound",
+                secondaryText: capacity
+            )
+        }
+
+        viewModel.toggleGenericResourceSort(.secondary)
+        let ascending = volumes.sorted(by: viewModel.genericResourceComparator).map(\.secondaryText)
+        XCTAssertEqual(ascending, ["500Mi", "512Mi", "1Gi", "2Gi", "10Gi", "100Gi", "1Ti", "—"])
+
+        viewModel.toggleGenericResourceSort(.secondary)
+        let descending = volumes.sorted(by: viewModel.genericResourceComparator).map(\.secondaryText)
+        XCTAssertEqual(descending.first, "—")
+        XCTAssertEqual(Array(descending.dropFirst()), ["1Ti", "100Gi", "10Gi", "2Gi", "1Gi", "512Mi", "500Mi"])
+    }
+
     @MainActor
     func testResourceComparatorsAreIrreflexiveInBothDirections() {
         let viewModel = RuneAppViewModel(state: RuneAppState(), bookmarkManager: .inMemory())

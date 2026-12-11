@@ -58,7 +58,7 @@ struct InspectorReadOnlyTextView: View {
     var searchIndex: InspectorFindIndex?
     var searchMatchRanges: [NSRange]?
     var searchNavigationRevision = 0
-    @AppStorage(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
+    @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
 
     private var shouldUseLargeTextSurface: Bool {
         usesLargeTextSurface || (allowsAutomaticLargeTextSurface && text.utf8.count > 250_000)

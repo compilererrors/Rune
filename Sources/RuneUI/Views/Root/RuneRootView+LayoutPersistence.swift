@@ -48,6 +48,12 @@ extension RuneRootView {
     }
 
     func advanceLayoutGeneration() {
+        // The generation only feeds the layout probes, which report to tests
+        // and to the layout debugger. Advanced for nobody, it ran the whole
+        // root body a second time on every section or kind switch.
+        guard onLayoutSnapshotChange != nil
+            || RuneRootLayoutDebug.isEnabled
+            || RuneRootLayoutDebug.liveScenarioEnabled else { return }
         layoutGeneration += 1
         layoutProbeFrames = [:]
         lastLayoutSnapshot = nil
@@ -71,8 +77,7 @@ extension RuneRootView {
     func commitPodNameColumnWidth(_ width: CGFloat) {
         let clamped = PodTableLayout.clampedNameColumnWidth(width)
         guard abs(clamped - CGFloat(persistedPodNameColumnWidth)) >= 1 else { return }
-        persistedPodNameColumnWidth = Double(clamped)
-        UserDefaults.standard.set(persistedPodNameColumnWidth, forKey: RuneSettingsKeys.layoutPodNameColumnWidth)
+        preferences.setPodNameColumnWidth(Double(clamped))
     }
 
     var compactDetailIdealWidth: CGFloat {
@@ -116,8 +121,7 @@ extension RuneRootView {
         guard !debugDisableLayoutPersistence else { return }
         let clamped = clampedSidebarWidth(width)
         if abs(clamped - CGFloat(persistedSidebarWidth)) >= 1 {
-            persistedSidebarWidth = Double(clamped)
-            UserDefaults.standard.set(persistedSidebarWidth, forKey: RuneSettingsKeys.layoutSidebarWidth)
+            preferences.setSidebarWidth(Double(clamped))
         }
     }
 
@@ -125,8 +129,7 @@ extension RuneRootView {
         guard !debugDisableLayoutPersistence else { return }
         let clamped = clampedDetailWidth(width, maxWidth: compactDetailMaxWidth)
         if abs(clamped - CGFloat(persistedDetailWidth)) >= 1 {
-            persistedDetailWidth = Double(clamped)
-            UserDefaults.standard.set(persistedDetailWidth, forKey: RuneSettingsKeys.layoutDetailWidth)
+            preferences.setDetailWidth(Double(clamped))
         }
     }
 

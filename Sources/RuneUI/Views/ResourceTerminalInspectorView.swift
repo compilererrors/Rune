@@ -17,7 +17,7 @@ struct TerminalShellPodSelectionPolicy {
         sessions: [PodTerminalSession],
         currentSelectionID: String
     ) -> String {
-        if let current = availablePods.first(where: { $0.id == currentSelectionID }),
+        if let current = availablePods.first(where: { $0.hasID(currentSelectionID) }),
            !hasShellSession(for: current, in: sessions) {
             return current.id
         }
@@ -61,6 +61,8 @@ struct ResourceTerminalWorkspaceView: View {
     let session: PodTerminalSession?
     let sessions: [PodTerminalSession]
     let activeSessionID: String?
+    /// The transcript text, observed by the transcript alone.
+    let transcripts: TerminalTranscripts
     let contextName: String?
     let namespace: String
     let selectedPod: PodSummary?
@@ -104,8 +106,12 @@ struct ResourceTerminalWorkspaceView: View {
     var composingNewShellTab: Binding<Bool>? = nil
     @State private var isPortForwardExpanded = false
     @State private var localComposingNewShellTab = false
-    @AppStorage(RuneSettingsKeys.terminalShellHeight) private var storedShellHeight: Double = 0
+    @RuneSetting(RuneSettingsKeys.terminalShellHeight) private var storedShellHeight: Double = 0
     @State private var shellHeightAtDragStart: CGFloat?
+    /// The height while the grip is dragged. It is saved when the drag ends:
+    /// every saved setting redraws the whole window, and a drag would save
+    /// one per mouse event.
+    @State private var draggedShellHeight: CGFloat?
     @State private var availableHeight: CGFloat = 0
 
     private var isComposingNewShellTab: Bool {
@@ -187,6 +193,7 @@ struct ResourceTerminalWorkspaceView: View {
                     session: visibleShellSession,
                     sessions: scopedSessions,
                     activeSessionID: visibleActiveSessionID,
+                    transcripts: transcripts,
                     isComposingNewSession: isShowingNewShellDraft,
                     selectedPod: shellPod,
                     availablePods: availablePods,
@@ -222,10 +229,19 @@ struct ResourceTerminalWorkspaceView: View {
                     onDragChanged: { translation in
                         let start = shellHeightAtDragStart ?? shellHeight(availableHeight: availableHeight)
                         shellHeightAtDragStart = start
-                        storedShellHeight = Double(clampedShellHeight(start + translation, availableHeight: availableHeight))
+                        draggedShellHeight = clampedShellHeight(start + translation, availableHeight: availableHeight)
                     },
-                    onDragEnded: { shellHeightAtDragStart = nil },
-                    onReset: { storedShellHeight = 0 }
+                    onDragEnded: {
+                        if let draggedShellHeight {
+                            storedShellHeight = Double(draggedShellHeight)
+                        }
+                        draggedShellHeight = nil
+                        shellHeightAtDragStart = nil
+                    },
+                    onReset: {
+                        draggedShellHeight = nil
+                        storedShellHeight = 0
+                    }
                 )
                 .padding(.top, -RuneUILayoutMetrics.inspectorSectionSpacing)
             }
@@ -247,6 +263,9 @@ struct ResourceTerminalWorkspaceView: View {
 
     /// The shell's height: the user's own (from the grip) when set, else automatic.
     private func shellHeight(availableHeight: CGFloat) -> CGFloat {
+        if let draggedShellHeight {
+            return clampedShellHeight(draggedShellHeight, availableHeight: availableHeight)
+        }
         guard storedShellHeight > 0 else {
             return terminalHeight(availableHeight: availableHeight, portForwardExpanded: isPortForwardExpanded)
         }
@@ -267,7 +286,7 @@ struct ResourceTerminalWorkspaceView: View {
     }
 
     private func pod(for id: String) -> PodSummary? {
-        availablePods.first { $0.id == id }
+        availablePods.first { $0.hasID(id) }
     }
 
     private func startShellSession(_ pod: PodSummary, containerName: String?) {
@@ -395,10 +414,10 @@ struct ResourceTerminalDetailsView: View {
     let onFillCommand: (String) -> Void
     var commandHistory: [TerminalCommandHistory.Entry] = []
     var onClearCommandHistory: (() -> Void)? = nil
-    @AppStorage(RuneSettingsKeys.terminalCommonCommandsExpanded) private var isCommonCommandsExpanded = true
-    @AppStorage(RuneSettingsKeys.terminalCommandHistoryExpanded) private var isCommandHistoryExpanded = true
-    @AppStorage(RuneSettingsKeys.terminalCommandHistoryLimit) private var commandHistoryLimit = RuneSettingsKeys.terminalCommandHistoryLimitDefault
-    @AppStorage(RuneSettingsKeys.terminalCommandHistoryEnabled) private var isCommandHistoryEnabled = true
+    @RuneSetting(RuneSettingsKeys.terminalCommonCommandsExpanded) private var isCommonCommandsExpanded = true
+    @RuneSetting(RuneSettingsKeys.terminalCommandHistoryExpanded) private var isCommandHistoryExpanded = true
+    @RuneSetting(RuneSettingsKeys.terminalCommandHistoryLimit) private var commandHistoryLimit = RuneSettingsKeys.terminalCommandHistoryLimitDefault
+    @RuneSetting(RuneSettingsKeys.terminalCommandHistoryEnabled) private var isCommandHistoryEnabled = true
 
     private let commonCommands = [
         "pwd",

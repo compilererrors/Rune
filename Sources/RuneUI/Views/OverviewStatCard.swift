@@ -43,6 +43,7 @@ struct OverviewStatCard: View {
                 HStack {
                     Image(systemName: symbol)
                         .foregroundStyle(tint)
+                        .frame(height: RuneGlyphSize.track, alignment: .center)
                     Spacer()
                     Image(systemName: "arrow.up.right.square")
                         .runeText(.micro)

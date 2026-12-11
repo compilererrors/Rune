@@ -111,6 +111,10 @@ public final class ResourceStore {
         return snapshotsByContextAndNamespace[cacheKey] ?? .empty
     }
 
+    public func updateCachedPods(_ pods: [PodSummary], context: KubeContext, namespace: String) {
+        snapshotsByContextAndNamespace[key(context: context, namespace: namespace)]?.pods = pods
+    }
+
     public func cacheNamespaces(_ namespaces: [String], context: KubeContext) {
         namespacesByContext[contextKey(context)] = namespaces
     }

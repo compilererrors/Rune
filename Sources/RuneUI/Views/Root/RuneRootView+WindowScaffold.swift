@@ -15,6 +15,7 @@ extension RuneRootView {
                         Image(systemName: "chevron.left")
                     }
                     .help("Back (Command-Option-Left Arrow)")
+                    .accessibilityLabel("Back")
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                     .disabled(!viewModel.canNavigateBack)
 
@@ -24,6 +25,7 @@ extension RuneRootView {
                         Image(systemName: "chevron.right")
                     }
                     .help("Forward (Command-Option-Right Arrow)")
+                    .accessibilityLabel("Forward")
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                     .disabled(!viewModel.canNavigateForward)
 
@@ -33,6 +35,7 @@ extension RuneRootView {
                         Image(systemName: "sidebar.left")
                     }
                     .help(viewModel.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+                    .accessibilityLabel(viewModel.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
 
                     Button {
                         viewModel.toggleDetailPaneVisibility()
@@ -40,6 +43,7 @@ extension RuneRootView {
                         Image(systemName: "sidebar.right")
                     }
                     .help(viewModel.isDetailPaneVisible ? "Hide Inspector" : "Show Inspector")
+                    .accessibilityLabel(viewModel.isDetailPaneVisible ? "Hide Inspector" : "Show Inspector")
 
                     Menu {
                         ForEach(viewModel.contextMenuOptions) { context in
@@ -112,6 +116,7 @@ extension RuneRootView {
                         Image(systemName: "arrow.clockwise")
                     }
                     .help("Reload")
+                    .accessibilityLabel("Reload")
                     .keyboardShortcut("r", modifiers: .command)
 
                     Toggle(isOn: $viewModel.isLiveStatusUpdatesEnabled) {
@@ -119,6 +124,7 @@ extension RuneRootView {
                     }
                     .toggleStyle(.button)
                     .help(viewModel.isLiveStatusUpdatesEnabled ? "Live status updates are on" : "Turn on live status updates")
+                    .accessibilityLabel("Live status updates")
 
                     Button {
                         viewModel.presentCommandPalette()
@@ -127,6 +133,7 @@ extension RuneRootView {
                     }
                     .accessibilityIdentifier("rune.command-palette.open")
                     .help("Command Palette")
+                    .accessibilityLabel("Command Palette")
                     .keyboardShortcut("k", modifiers: .command)
 
                     Button {

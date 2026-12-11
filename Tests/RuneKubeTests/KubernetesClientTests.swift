@@ -328,6 +328,7 @@ final class KubernetesClientTests: XCTestCase {
     func testRESTRequestCoalescerKeepsSharedReadAliveForRemainingWaiter() async throws {
         let coalescer = KubernetesRESTRequestCoalescer()
         let counter = RESTRequestCoalescerCounter()
+        let responseGate = RESTRequestCoalescerCancellationProbe()
         let key = KubernetesRESTRequestCoalescingKey(
             method: "GET",
             server: "https://cluster.example.test",
@@ -342,7 +343,7 @@ final class KubernetesClientTests: XCTestCase {
         let first = Task {
             try await coalescer.value(for: key) {
                 let count = await counter.increment()
-                try await Task.sleep(nanoseconds: 40_000_000)
+                await responseGate.waitForRelease()
                 return RESTResponse(body: "body-\(count)", contentType: "application/json")
             }
         }
@@ -355,15 +356,27 @@ final class KubernetesClientTests: XCTestCase {
         let second = Task {
             try await coalescer.value(for: key) {
                 let count = await counter.increment()
-                try await Task.sleep(nanoseconds: 40_000_000)
                 return RESTResponse(body: "body-\(count)", contentType: "application/json")
             }
         }
         try await Task.sleep(nanoseconds: 5_000_000)
 
         first.cancel()
+        let cancellation = expectation(description: "cancelled waiter leaves while the shared read is outstanding")
+        let verifyCancellation = Task {
+            defer { cancellation.fulfill() }
+            do {
+                _ = try await first.value
+                XCTFail("Expected the first waiter to throw")
+            } catch is CancellationError {
+            } catch {
+                XCTFail("Expected CancellationError, got \(error)")
+            }
+        }
+        await fulfillment(of: [cancellation], timeout: 1)
+        await responseGate.release()
         let secondResponse = try await second.value
-        _ = try? await first.value
+        await verifyCancellation.value
         let operationCount = await counter.currentValue()
         XCTAssertEqual(secondResponse.body, "body-1")
         XCTAssertEqual(operationCount, 1)
@@ -1887,6 +1900,8 @@ private actor RESTRequestCoalescerCounter {
 private actor RESTRequestCoalescerCancellationProbe {
     private(set) var started = false
     private(set) var cancelled = false
+    private var response: CheckedContinuation<Void, Never>?
+    private var released = false
 
     func markStarted() {
         started = true
@@ -1894,5 +1909,16 @@ private actor RESTRequestCoalescerCancellationProbe {
 
     func markCancelled() {
         cancelled = true
+    }
+
+    func waitForRelease() async {
+        guard !released else { return }
+        await withCheckedContinuation { response = $0 }
+    }
+
+    func release() {
+        released = true
+        response?.resume()
+        response = nil
     }
 }

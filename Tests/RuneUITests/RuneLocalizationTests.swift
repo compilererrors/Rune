@@ -92,7 +92,7 @@ final class RuneLocalizationTests: XCTestCase {
     func testResourceLogsToolbarReadsInterfaceLanguageFromSettings() throws {
         let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("@AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
+        XCTAssertTrue(source.contains("@RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
         XCTAssertTrue(source.contains("interfaceLanguageRaw: interfaceLanguageRaw"))
         XCTAssertTrue(source.contains(".id(interfaceLanguageRaw)"))
         XCTAssertTrue(source.contains("private var language: RuneLanguage"))
@@ -111,7 +111,7 @@ final class RuneLocalizationTests: XCTestCase {
         let describeSource = try String(contentsOfFile: resourceDescribeInspectorViewPath, encoding: .utf8)
         let manifestPresentationSource = try String(contentsOfFile: resourceManifestPresentationPath, encoding: .utf8)
 
-        XCTAssertTrue(rootSource.contains("@AppStorage(RuneSettingsKeys.interfaceLanguage) var interfaceLanguageRaw"))
+        XCTAssertTrue(rootSource.contains("interfaceLanguageRaw = string(RuneSettingsKeys.interfaceLanguage"))
         XCTAssertTrue(rootSource.contains("func appString(_ key: RuneLocalizedStringKey) -> String"))
         XCTAssertTrue(rootSource.contains("section.localizedTitle(appString)"))
         XCTAssertTrue(rootSource.contains("viewModel.state.selectedSection.localizedTitle(appString)"))
@@ -119,12 +119,12 @@ final class RuneLocalizationTests: XCTestCase {
         XCTAssertTrue(rootSource.contains("$0.localizedTitle(appString)"))
         XCTAssertTrue(rootSource.contains("Button(appString(.applyYAML))"))
 
-        XCTAssertTrue(yamlSource.contains("@AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
+        XCTAssertTrue(yamlSource.contains("@RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
         XCTAssertTrue(yamlSource.contains("modeNote: isInlineEditing ? t(.yamlEditsStayLocal) : nil"))
         XCTAssertTrue(yamlSource.contains("applyTitle: t(.applyYAML)"))
         XCTAssertTrue(yamlSource.contains("Label(t(.hideManaged), systemImage: \"eye.slash\")"))
 
-        XCTAssertTrue(describeSource.contains("@AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
+        XCTAssertTrue(describeSource.contains("@RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
         XCTAssertTrue(describeSource.contains("Label(\"Edit YAML…\", systemImage: \"square.and.pencil\")"))
         XCTAssertFalse(describeSource.contains(".confirmationDialog("))
         XCTAssertTrue(describeSource.contains("applyTitle: t(.apply)"))

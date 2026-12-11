@@ -274,10 +274,15 @@ extension AppKitTripleSplitView {
         override func splitViewDidResizeSubviews(_ notification: Notification) {
             guard !pendingRestore else { return }
             guard !isUpdatingHostedContent || isUserDraggingDivider else { return }
+            // Only a divider drag is the user's choice of widths. A window
+            // resize ends here too: the split view scales every pane with
+            // the window, and taking those frames would rewrite what is saved.
+            guard Self.isPrimaryMouseButtonDown(), view.window?.inLiveResize != true else { return }
 
+            // A hidden pane has no width of its own; it keeps the one it had.
             let acceptedUserResize = widthState.noteUserResize(
-                actualSidebarWidth: sidebarController.view.frame.width,
-                actualDetailWidth: detailController.view.frame.width,
+                actualSidebarWidth: sidebarVisible ? sidebarController.view.frame.width : widthState.desiredSidebarWidth,
+                actualDetailWidth: detailVisible ? detailController.view.frame.width : widthState.desiredDetailWidth,
                 containerWidth: splitView.bounds.width
             )
             guard acceptedUserResize else { return }
@@ -325,7 +330,8 @@ extension AppKitTripleSplitView {
             guard availableWidth > 0 else { return }
 
             let sidebar = targetSidebarWidth(for: availableWidth)
-            let detail = targetDetailWidth(for: availableWidth, sidebarWidth: sidebar)
+            // A hidden sidebar takes no room, so the inspector may use it.
+            let detail = targetDetailWidth(for: availableWidth, sidebarWidth: sidebarVisible ? sidebar : 0)
             if sidebarVisible {
                 sidebarItem.preferredThicknessFraction = sidebar / totalWidth
             }
@@ -368,7 +374,8 @@ extension AppKitTripleSplitView {
                 RuneUILayoutMetrics.splitSidebarMaxWidth,
                 max(
                     RuneUILayoutMetrics.splitSidebarMinWidth,
-                    availableWidth - RuneUILayoutMetrics.splitContentColumnMinWidth - RuneUILayoutMetrics.splitDetailColumnMinWidth
+                    availableWidth - RuneUILayoutMetrics.splitContentColumnMinWidth
+                        - (detailVisible ? RuneUILayoutMetrics.splitDetailColumnMinWidth : 0)
                 )
             )
             return min(requested, maxSidebar)
@@ -390,8 +397,11 @@ extension AppKitTripleSplitView {
         }
 
         private func reportWidthsIfNeeded() {
-            let sidebarWidth = sidebarController.view.frame.width
-            let detailWidth = detailController.view.frame.width
+            // The widths the user dragged to, not the frames as they are by
+            // now: a hidden pane has none, and a window resize may have
+            // scaled the panes since.
+            let sidebarWidth = widthState.desiredSidebarWidth
+            let detailWidth = widthState.desiredDetailWidth
             guard abs(sidebarWidth - (lastReportedSidebarWidth ?? -1)) > 1
                     || abs(detailWidth - (lastReportedDetailWidth ?? -1)) > 1
             else { return }

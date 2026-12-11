@@ -195,6 +195,14 @@ public actor DefaultKubernetesNativeCredentialProvider: KubernetesNativeCredenti
 
     public func invalidateCredential(for bindingID: String, matchingRevision revision: UUID) async {
         guard cache[bindingID]?.value.revision == revision else { return }
+        if inFlight[bindingID] != nil {
+            // Its replacement is already being fetched, so the rejected
+            // credential only has to go. Cancelling the fetch would fail
+            // everyone waiting on it and, for a rotating refresh token,
+            // throw away the answer to a token the issuer has already spent.
+            cache.removeValue(forKey: bindingID)
+            return
+        }
         resetTransientState(for: bindingID)
         forceRefreshBindings.insert(bindingID)
     }

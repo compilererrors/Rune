@@ -1,0 +1,151 @@
+import AppKit
+@testable import RuneUI
+import SwiftUI
+import XCTest
+
+/// The saved sidebar and inspector widths are what the user dragged them
+/// to. Resizing the window, or hiding a pane, must not rewrite them.
+@MainActor
+final class AppKitTripleSplitWindowResizeTests: XCTestCase {
+    private final class Model: ObservableObject {
+        @Published var sidebarWidth: CGFloat
+        @Published var detailWidth: CGFloat
+        @Published var sidebarVisible: Bool
+        var reportedSidebarWidths: [CGFloat] = []
+        var reportedDetailWidths: [CGFloat] = []
+
+        init(sidebarWidth: CGFloat, detailWidth: CGFloat, sidebarVisible: Bool = true) {
+            self.sidebarWidth = sidebarWidth
+            self.detailWidth = detailWidth
+            self.sidebarVisible = sidebarVisible
+        }
+    }
+
+    /// Feeds reported widths back as the requested ones, as the root view
+    /// does through its saved settings.
+    private struct Host: View {
+        @ObservedObject var model: Model
+
+        var body: some View {
+            AppKitTripleSplitView(
+                sidebar: AnyView(Color.clear),
+                content: AnyView(Color.clear),
+                detail: AnyView(Color.clear),
+                sidebarVisible: model.sidebarVisible,
+                detailVisible: true,
+                sidebarWidth: model.sidebarWidth,
+                detailWidth: model.detailWidth,
+                onSidebarWidthChange: { width in
+                    model.reportedSidebarWidths.append(width)
+                    model.sidebarWidth = width
+                },
+                onDetailWidthChange: { width in
+                    model.reportedDetailWidths.append(width)
+                    model.detailWidth = width
+                }
+            )
+        }
+    }
+
+    private var originalMouseState: (() -> Bool)!
+
+    override func setUp() async throws {
+        originalMouseState = AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { false }
+    }
+
+    override func tearDown() async throws {
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = originalMouseState
+    }
+
+    func testResizingTheWindowKeepsTheSavedWidths() async throws {
+        let model = Model(sidebarWidth: 280, detailWidth: 520)
+        let (window, split) = try await mount(model, width: 1500)
+        defer { RuneTestWindow.close(window) }
+        XCTAssertEqual(split.arrangedSubviews[0].frame.width, 280, accuracy: 1.5)
+        XCTAssertEqual(split.arrangedSubviews[2].frame.width, 520, accuracy: 1.5)
+
+        for width in [1200, 1350, 1100, 1500] as [CGFloat] {
+            window.setContentSize(NSSize(width: width, height: 800))
+            try await settle(window)
+        }
+
+        XCTAssertEqual(model.reportedSidebarWidths, [], "A window resize is not a divider drag.")
+        XCTAssertEqual(model.reportedDetailWidths, [])
+        XCTAssertEqual(model.sidebarWidth, 280)
+        XCTAssertEqual(model.detailWidth, 520)
+        XCTAssertEqual(split.arrangedSubviews[0].frame.width, 280, accuracy: 1.5)
+        XCTAssertEqual(split.arrangedSubviews[2].frame.width, 520, accuracy: 1.5)
+    }
+
+    func testDraggingADividerStillSavesItsWidth() async throws {
+        let model = Model(sidebarWidth: 280, detailWidth: 520)
+        let (window, split) = try await mount(model, width: 1500)
+        defer { RuneTestWindow.close(window) }
+
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { true }
+        split.setPosition(340, ofDividerAt: 0)
+        try await settle(window)
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { false }
+        try await settle(window)
+
+        XCTAssertEqual(model.sidebarWidth, 340, accuracy: 1.5)
+        XCTAssertEqual(model.detailWidth, 520, accuracy: 1.5)
+    }
+
+    func testDraggingTheInspectorWhileTheSidebarIsHiddenKeepsTheSidebarWidth() async throws {
+        let model = Model(sidebarWidth: 380, detailWidth: 520, sidebarVisible: false)
+        let (window, split) = try await mount(model, width: 1500)
+        defer { RuneTestWindow.close(window) }
+
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { true }
+        split.setPosition(split.bounds.width - split.dividerThickness - 600, ofDividerAt: 1)
+        try await settle(window)
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { false }
+        try await settle(window)
+
+        XCTAssertEqual(model.detailWidth, 600, accuracy: 1.5)
+        XCTAssertEqual(model.sidebarWidth, 380, "A hidden pane has no width to save.")
+    }
+
+    func testTheInspectorMayUseTheSpaceAHiddenSidebarFrees() async throws {
+        let model = Model(sidebarWidth: 380, detailWidth: 600, sidebarVisible: false)
+        let (window, split) = try await mount(model, width: 1100)
+        defer { RuneTestWindow.close(window) }
+
+        XCTAssertEqual(split.arrangedSubviews[2].frame.width, 600, accuracy: 1.5)
+    }
+
+    private func mount(_ model: Model, width: CGFloat) async throws -> (NSWindow, NSSplitView) {
+        let host = NSHostingController(rootView: Host(model: model))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 800),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentViewController = host
+        window.setContentSize(NSSize(width: width, height: 800))
+        window.makeKeyAndOrderFront(nil)
+        try await settle(window)
+        let split = try XCTUnwrap(firstSplitView(in: host.view))
+        return (window, split)
+    }
+
+    private func settle(_ window: NSWindow) async throws {
+        for _ in 0..<6 {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(nanoseconds: 60_000_000)
+        }
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private func firstSplitView(in view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView, split.arrangedSubviews.count == 3 { return split }
+        for subview in view.subviews {
+            if let split = firstSplitView(in: subview) { return split }
+        }
+        return nil
+    }
+}

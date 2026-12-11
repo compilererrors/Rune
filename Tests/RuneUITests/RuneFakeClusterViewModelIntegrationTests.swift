@@ -90,6 +90,138 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         XCTAssertEqual(harness.state.overviewCronJobsCount, 1)
         XCTAssertEqual(harness.state.overviewNodesCount, 3)
         XCTAssertEqual(harness.state.overviewEvents.count, 2)
+        XCTAssertEqual(harness.state.snapshotFreshness.status, .live)
+        XCTAssertNil(harness.state.lastError)
+    }
+
+    func testOverviewFinishesWhileClusterUsageIsWaiting() async throws {
+        let metricsPath = "/apis/metrics.k8s.io/v1beta1/nodes"
+        let fixture = RuneFakeK8sFixture(delayedResponseTargets: [metricsPath: 900_000_000])
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+
+        try await harness.viewModel.reloadContexts()
+        XCTAssertFalse(harness.state.isLoading)
+        XCTAssertFalse(harness.state.overviewPods.isEmpty)
+        XCTAssertEqual(harness.state.snapshotFreshness.status, .live)
+        let usageTask = try XCTUnwrap(harness.viewModel.clusterUsageRefreshTask)
+        await usageTask.value
+        XCTAssertTrue(harness.server.requestLines().contains { $0.contains("GET \(metricsPath) ") })
+        XCTAssertNil(harness.viewModel.clusterUsageRefreshTask)
+    }
+
+    func testResourceListFinishesWhileInspectorIsWaiting() async throws {
+        let (inspectorGate, releaseInspector) = AsyncStream<Void>.makeStream()
+        var inspectorStarted = false
+        let harness = try await makeHarness(resourceManifestLoad: { _, _, _, _, _ in
+            inspectorStarted = true
+            for await _ in inspectorGate {}
+            return ("kind: Deployment", "Synthetic deployment details")
+        })
+        defer { harness.cleanup() }
+        defer { releaseInspector.finish() }
+
+        try await harness.viewModel.reloadContexts()
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .deployment
+        harness.viewModel.refreshCurrentView(debounced: false)
+
+        try await waitUntil {
+            inspectorStarted && !harness.state.isLoading
+        }
+        XCTAssertFalse(harness.state.deployments.isEmpty)
+        XCTAssertTrue(harness.state.isLoadingResourceDetails)
+
+        releaseInspector.finish()
+        try await waitUntil { !harness.state.isLoadingResourceDetails }
+        XCTAssertEqual(harness.state.resourceDescribe, "Synthetic deployment details")
+    }
+
+    func testPodLogsPublishAndReloadWhileManifestIsWaiting() async throws {
+        let (manifestGate, releaseManifest) = AsyncStream<Void>.makeStream()
+        var manifestStarted = false
+        let harness = try await makeHarness(resourceManifestLoad: { _, _, _, _, _ in
+            manifestStarted = true
+            for await _ in manifestGate {}
+            return ("kind: Pod", "Synthetic pod details")
+        })
+        defer { harness.cleanup() }
+        defer { releaseManifest.finish() }
+
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        try await harness.viewModel.reloadContexts()
+        try await waitUntil {
+            manifestStarted && harness.state.podLogs.contains("synthetic REST fake log")
+                && !harness.state.isLoadingLogs
+        }
+        XCTAssertTrue(harness.state.isLoadingResourceDetails)
+
+        let visibleText = harness.state.podLogs
+        harness.viewModel.reloadLogsForSelection()
+        XCTAssertEqual(harness.state.podLogs, visibleText)
+        try await waitUntil { !harness.state.isLoadingLogs }
+        XCTAssertTrue(harness.state.isLoadingResourceDetails)
+        XCTAssertFalse(harness.viewModel.resourceDetailsTask?.isCancelled ?? true)
+
+        releaseManifest.finish()
+        try await waitUntil { !harness.state.isLoadingResourceDetails }
+        XCTAssertEqual(harness.state.resourceDescribe, "Synthetic pod details")
+    }
+
+    func testPodRowsFinishWhilePodMetricsAreWaiting() async throws {
+        let metricsPath = "/apis/metrics.k8s.io/v1beta1/namespaces/alpha-zone/pods"
+        let fixture = RuneFakeK8sFixture(delayedResponseTargets: [metricsPath: 900_000_000])
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        try await harness.viewModel.reloadContexts()
+
+        XCTAssertFalse(harness.state.isLoading)
+        XCTAssertEqual(harness.state.pods.count, 2)
+        XCTAssertEqual(harness.state.freshness(for: .pods).status, .live)
+        XCTAssertTrue(harness.state.pods.allSatisfy { $0.cpuUsage == nil })
+        let selectedID = try XCTUnwrap(harness.state.selectedPod?.id)
+        let metricsTask = try XCTUnwrap(harness.viewModel.podMetricsRefreshTask)
+        await metricsTask.value
+
+        XCTAssertTrue(harness.state.pods.allSatisfy { $0.cpuUsage != nil && $0.memoryUsage != nil })
+        XCTAssertEqual(harness.state.selectedPod?.id, selectedID)
+        XCTAssertNotNil(harness.state.selectedPod?.cpuUsage)
+        let context = try XCTUnwrap(harness.state.selectedContext)
+        XCTAssertEqual(harness.store.snapshot(context: context, namespace: "alpha-zone").pods, harness.state.pods)
+        XCTAssertEqual(harness.server.requestLines().filter { $0.hasPrefix("GET /api/v1/namespaces/alpha-zone/pods ") }.count, 1)
+    }
+
+    func testDelayedPodMetricsCannotReplaceRowsAfterNamespaceSwitch() async throws {
+        let metricsPath = "/apis/metrics.k8s.io/v1beta1/namespaces/alpha-zone/pods"
+        let fixture = RuneFakeK8sFixture(delayedResponseTargets: [metricsPath: 900_000_000])
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        try await harness.viewModel.reloadContexts()
+        try await waitUntil {
+            harness.server.requestLines().contains { $0.hasPrefix("GET \(metricsPath) ") }
+        }
+        let obsoleteTask = try XCTUnwrap(harness.viewModel.podMetricsRefreshTask)
+
+        harness.viewModel.setNamespace("bravo-zone")
+        try await waitUntil {
+            !harness.state.isLoading
+                && harness.state.pods.first?.namespace == "bravo-zone"
+                && harness.state.pods.first?.cpuUsage != nil
+        }
+        await obsoleteTask.value
+
+        XCTAssertTrue(obsoleteTask.isCancelled)
+        XCTAssertTrue(harness.state.pods.allSatisfy { $0.namespace == "bravo-zone" })
+        let context = try XCTUnwrap(harness.state.selectedContext)
+        let previousPods = harness.store.snapshot(context: context, namespace: "alpha-zone").pods
+        XCTAssertTrue(previousPods.allSatisfy { $0.cpuUsage == nil })
         XCTAssertNil(harness.state.lastError)
     }
 
@@ -273,6 +405,69 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
             harness.server.requestLines().filter { $0.contains("watch=1") }.count,
             watchCountAfterDisable
         )
+    }
+
+    /// Describe and the inspector's summary both need the pod as JSON. They
+    /// ask at the same moment and share one read; YAML is its own read.
+    func testSelectingAPodReadsItOnceForDescribeAndTheInspectorSummary() async throws {
+        let harness = try await makeHarness()
+        defer { harness.cleanup() }
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        try await harness.viewModel.reloadContexts()
+        try await waitUntil(timeout: 6) {
+            !harness.state.isLoading && !harness.state.isLoadingResourceDetails && harness.state.pods.count == 2
+        }
+        let pod = try XCTUnwrap(harness.state.pods.first { $0.name == "orbit-lens-6f58d7d89b-hx9q2" })
+        harness.server.resetRequestLines()
+
+        harness.viewModel.selectPod(pod)
+        try await waitUntil(timeout: 6) {
+            !harness.state.isLoadingResourceDetails
+                && harness.state.resourceYAML.contains(pod.name)
+                && harness.state.resourceDescribe.contains(pod.name)
+        }
+
+        let podReads = harness.server.requestLines().filter {
+            $0.hasPrefix("GET /api/v1/namespaces/alpha-zone/pods/\(pod.name) ")
+        }
+        XCTAssertEqual(podReads.count, 2, "\(podReads)")
+    }
+
+    /// Going to another kind and back shows the list already in memory
+    /// without a reload. The watch must follow to the kind on screen, and
+    /// the list is read once more for what changed while nothing watched it.
+    func testLiveResourceWatchFollowsAKindSwitchBackToAListAlreadyLoaded() async throws {
+        let harness = try await makeHarness()
+        defer { harness.cleanup() }
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        try await harness.viewModel.reloadContexts()
+        harness.viewModel.isLiveStatusUpdatesEnabled = true
+        defer { harness.viewModel.isLiveStatusUpdatesEnabled = false }
+        func requests(_ resource: String, watch: Bool) -> Int {
+            harness.server.requestLines().filter { line in
+                // The list itself, with or without a query, not one object in it.
+                let isList = line.contains("/namespaces/alpha-zone/\(resource)?")
+                    || line.contains("/namespaces/alpha-zone/\(resource) ")
+                return isList && line.contains("watch=1") == watch
+            }.count
+        }
+        try await waitUntil(timeout: 6) { requests("pods", watch: true) >= 1 && !harness.state.pods.isEmpty }
+
+        harness.viewModel.setWorkloadKind(.deployment)
+        try await waitUntil(timeout: 6) {
+            requests("deployments", watch: true) >= 1 && !harness.state.deployments.isEmpty
+        }
+        XCTAssertFalse(harness.state.pods.isEmpty, "The pod list is still in memory, so going back needs no reload.")
+        // As after more than the few seconds in which a list just read is not read again.
+        harness.viewModel.expireOverviewWarmthForTesting()
+        harness.server.resetRequestLines()
+
+        harness.viewModel.setWorkloadKind(.pod)
+
+        try await waitUntil(timeout: 6) { requests("pods", watch: true) >= 1 }
+        try await waitUntil(timeout: 6) { requests("pods", watch: false) >= 1 }
     }
 
     func testLiveResourceWatchStartsOverWhenItsResourceVersionIsGone() async throws {
@@ -1559,6 +1754,7 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         defer { harness.cleanup() }
 
         try await harness.viewModel.reloadContexts()
+        await harness.viewModel.clusterUsageRefreshTask?.value
         let podsBefore = harness.state.pods.map(\.name)
         let deploymentsBefore = harness.state.deployments.map(\.name)
         let servicesBefore = harness.state.services.map(\.name)
@@ -1613,7 +1809,8 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         kubeClient: KubernetesClient = KubernetesClient(),
         exporter: FileExporting = NoopFileExporter(),
         configuredExporter: ConfiguredExporting = NoopConfiguredExporter(),
-        overviewSnapshotPersistence: any OverviewSnapshotCacheStoring = NoopOverviewSnapshotCacheStore()
+        overviewSnapshotPersistence: any OverviewSnapshotCacheStoring = NoopOverviewSnapshotCacheStore(),
+        resourceManifestLoad: ResourceManifestLoading? = nil
     ) async throws -> Harness {
         let server = try await RuneFakeK8sRESTServer.start(fixture: fixture)
         let kubeconfig = try writeKubeconfig(server.kubeconfigYAML())
@@ -1628,7 +1825,8 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
             exporter: exporter,
             configuredExporter: configuredExporter,
             overviewSnapshotPersistence: overviewSnapshotPersistence,
-            namespaceListPersistence: NoopNamespaceListPersistenceStore()
+            namespaceListPersistence: NoopNamespaceListPersistenceStore(),
+            resourceManifestLoad: resourceManifestLoad
         )
         return Harness(
             server: server,

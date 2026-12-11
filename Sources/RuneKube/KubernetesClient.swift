@@ -208,16 +208,28 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         context: KubeContext,
         namespace: String
     ) async throws -> [PodSummary] {
-        let env = try kubeconfigEnvironment(from: sources)
-        let raw = try await restClient.collection(
-            environment: env,
-            contextName: context.name,
-            resource: "pods",
+        let pods = try await listPodStatuses(from: sources, context: context, namespace: namespace)
+        return (try? await enrichPodsWithMetrics(
+            from: sources,
+            context: context,
             namespace: namespace,
-            timeout: slowNamespacedJSONListTimeout
+            merging: pods
+        )) ?? pods
+    }
+
+    public func enrichPodsWithMetrics(
+        from sources: [KubeConfigSource],
+        context: KubeContext,
+        namespace: String,
+        merging pods: [PodSummary]
+    ) async throws -> [PodSummary] {
+        guard !pods.isEmpty else { return pods }
+        let environment = try kubeconfigEnvironment(from: sources)
+        let metrics = try await podMetricsByNameViaREST(
+            environment: environment,
+            context: context,
+            namespace: namespace
         )
-        let pods = try parser.parsePodsListJSON(namespace: namespace, from: raw.trimmingCharacters(in: .whitespacesAndNewlines))
-        let metrics = (try? await podMetricsByNameViaREST(environment: env, context: context, namespace: namespace)) ?? [:]
         return mergePodNameMetrics(pods, metrics)
     }
 
@@ -269,13 +281,16 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         podName: String
     ) async throws -> PodSummary {
         let env = try kubeconfigEnvironment(from: sources)
+        // The same request, timeout included, as the describe read of this
+        // pod: the two are made at the same moment when a pod is selected,
+        // and identical requests in flight share one response.
         let raw = try await restClient.resourceJSON(
             environment: env,
             contextName: context.name,
             kind: .pod,
             namespace: namespace,
             name: podName,
-            timeout: slowNamespacedJSONListTimeout
+            timeout: commandTimeout
         )
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return try parser.parseSinglePodJSON(namespace: namespace, from: trimmed)
@@ -294,29 +309,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             namespace: namespace,
             timeout: slowNamespacedJSONListTimeout
         )
-        let pods = try parser.parsePodsListJSON(namespace: namespace, from: raw.trimmingCharacters(in: .whitespacesAndNewlines))
-        return pods.map { pod in
-            PodSummary(
-                name: pod.name,
-                namespace: pod.namespace,
-                status: pod.status,
-                statusReason: pod.statusReason,
-                totalRestarts: pod.totalRestarts,
-                ageDescription: pod.ageDescription,
-                podIP: pod.podIP,
-                hostIP: pod.hostIP,
-                nodeName: pod.nodeName,
-                qosClass: pod.qosClass,
-                containersReady: pod.containersReady,
-                containerNamesLine: pod.containerNamesLine,
-                initContainerNamesLine: pod.initContainerNamesLine,
-                ephemeralContainerNamesLine: pod.ephemeralContainerNamesLine,
-                labels: pod.labels,
-                containerImagesLine: pod.containerImagesLine,
-                ownerReferencesLine: pod.ownerReferencesLine,
-                defaultContainerName: pod.defaultContainerName
-            )
-        }
+        return try parser.parsePodsListJSON(namespace: namespace, from: raw.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     public func listPodsAllNamespaces(

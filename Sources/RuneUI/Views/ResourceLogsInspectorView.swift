@@ -1659,8 +1659,8 @@ private struct ResourceLogsInspectorPaneCore: View {
     let logText: String
     let readOnlyResetID: String
     let actions: ResourceLogsPaneActions
-    @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+    @RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
     @Environment(\.runeSurfaceTabs) private var surfaceTabs
     /// Insights (structured fields, repeated lines) sit in a slim line at the
@@ -2092,6 +2092,23 @@ struct UnifiedResourceLogsInspectorPane: View {
     }
 }
 
+/// What the log surface shows. Lines already read stay on screen whatever
+/// happens next: more are being fetched, a list refreshes, or a read fails.
+/// A failed read then says so above the lines instead of replacing them.
+enum ResourceLogsOutputPresentation: Equatable {
+    case loading
+    case error(String)
+    case empty
+    case document(error: String?)
+
+    static func resolve(hasLines: Bool, isLoading: Bool, errorMessage: String?) -> ResourceLogsOutputPresentation {
+        if hasLines { return .document(error: errorMessage) }
+        if isLoading { return .loading }
+        if let errorMessage { return .error(errorMessage) }
+        return .empty
+    }
+}
+
 struct ResourceLogsOutputSurface: View {
     let isLoadingLogs: Bool
     let isLoadingResources: Bool
@@ -2113,41 +2130,59 @@ struct ResourceLogsOutputSurface: View {
             minHeight: ResourceLogsLayoutMetrics.outputMinimumHeight(for: presentationStyle)
         ) {
             Group {
-                if isLoadingLogs || isLoadingResources {
+                // Following a log reloads it every few seconds, and a list
+                // refresh sets the resources flag. Swapping the document for
+                // a placeholder or an error each time blinked and lost the
+                // scroll position.
+                switch ResourceLogsOutputPresentation.resolve(
+                    hasLines: !logText.allSatisfy(\.isWhitespace),
+                    isLoading: isLoadingLogs || isLoadingResources,
+                    errorMessage: errorMessage
+                ) {
+                case .loading:
                     ResourceLogsLoadingPlaceholder()
-                } else if let errorMessage {
-                    ResourceLogsErrorView(message: errorMessage, onReload: onReload)
-                } else if logText.allSatisfy(\.isWhitespace) {
+                case let .error(message):
+                    ResourceLogsErrorView(message: message, onReload: onReload)
+                case .empty:
                     ResourceLogsEmptyPlaceholder(title: emptyTitle, message: emptyMessage)
-                } else {
-                    let outputResetID = "\(readOnlyResetID):logs"
-                    let usesLargeTextSurface =
-                        ResourceLogsDeferredRenderingPolicy.shouldDeferOutputMount(for: logText)
-                    InspectorReadOnlyTextView(
-                        text: logText,
-                        resetID: outputResetID,
-                        resetScrollOnExternalChange: false,
-                        contentStyle: .ansiLogs,
-                        usesLargeTextSurface: usesLargeTextSurface,
-                        allowsAutomaticLargeTextSurface: false,
-                        largeTextIndex: renderSearchResult?.textIndex,
-                        largeTextScrollTargetLine: navigationSearchResult?.matchLineNumber(selectedIndex: selectedSearchMatchIndex),
-                        largeTextScrollTargetRevision: navigationSearchResult?.largeTextNavigationRevision(
-                            selectedIndex: selectedSearchMatchIndex,
-                            sequence: searchNavigationSequence
-                        ),
-                        largeTextScrollsOnTargetLineChange: false,
-                        largeTextShowsLineNumbers: false,
-                        searchQuery: navigationSearchResult?.query ?? "",
-                        searchMatchCase: navigationSearchResult?.matchCase ?? false,
-                        selectedSearchMatchIndex: selectedSearchMatchIndex,
-                        searchMatchRanges: navigationSearchResult?.matchRanges ?? [],
-                        searchNavigationRevision: searchNavigationSequence
-                    )
+                case let .document(error):
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let error {
+                            ResourceLogsFailedReadNotice(message: error, onReload: onReload)
+                        }
+                        document
+                    }
                 }
             }
         }
         .layoutPriority(presentationStyle == .terminalCompact ? 1 : 0)
+    }
+
+    private var document: some View {
+        let outputResetID = "\(readOnlyResetID):logs"
+        let usesLargeTextSurface =
+            ResourceLogsDeferredRenderingPolicy.shouldDeferOutputMount(for: logText)
+        return InspectorReadOnlyTextView(
+            text: logText,
+            resetID: outputResetID,
+            resetScrollOnExternalChange: false,
+            contentStyle: .ansiLogs,
+            usesLargeTextSurface: usesLargeTextSurface,
+            allowsAutomaticLargeTextSurface: false,
+            largeTextIndex: renderSearchResult?.textIndex,
+            largeTextScrollTargetLine: navigationSearchResult?.matchLineNumber(selectedIndex: selectedSearchMatchIndex),
+            largeTextScrollTargetRevision: navigationSearchResult?.largeTextNavigationRevision(
+                selectedIndex: selectedSearchMatchIndex,
+                sequence: searchNavigationSequence
+            ),
+            largeTextScrollsOnTargetLineChange: false,
+            largeTextShowsLineNumbers: false,
+            searchQuery: navigationSearchResult?.query ?? "",
+            searchMatchCase: navigationSearchResult?.matchCase ?? false,
+            selectedSearchMatchIndex: selectedSearchMatchIndex,
+            searchMatchRanges: navigationSearchResult?.matchRanges ?? [],
+            searchNavigationRevision: searchNavigationSequence
+        )
     }
 }
 
@@ -2629,6 +2664,26 @@ private struct ResourceLogsErrorView: View {
                 perform: onReload
             )
         )
+    }
+}
+
+/// A read failed while lines were on screen. They stay, and this says above
+/// them what the cluster answered, word for word and selectable.
+private struct ResourceLogsFailedReadNotice: View {
+    let message: String
+    let onReload: () -> Void
+
+    var body: some View {
+        RuneContentStateView(
+            .retryableError(title: "Could not refresh logs", message: message),
+            variant: .inline,
+            action: RuneContentStateAction(
+                "Retry",
+                systemImage: "arrow.clockwise",
+                perform: onReload
+            )
+        )
+        .padding(.horizontal, RuneUILayoutMetrics.inspectorDocumentHorizontalInset)
     }
 }
 

@@ -71,6 +71,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                     session: session,
                     sessions: [session],
                     activeSessionID: session.id,
+                    transcripts: TerminalTranscripts(sessions: [session]),
                     contextName: "benchmark",
                     namespace: "default",
                     selectedPod: pods[0],
@@ -150,6 +151,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             session: session,
             sessions: [session],
             activeSessionID: session.id,
+            transcripts: TerminalTranscripts(sessions: [session]),
             isComposingNewSession: false,
             selectedPod: pod,
             availablePods: [pod],
@@ -236,6 +238,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                 session: session,
                 sessions: [session],
                 activeSessionID: session.id,
+                transcripts: TerminalTranscripts(sessions: [session]),
                 isComposingNewSession: false,
                 selectedPod: pod,
                 availablePods: [pod],
@@ -330,6 +333,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                 session: session,
                 sessions: [session],
                 activeSessionID: session.id,
+                transcripts: TerminalTranscripts(sessions: [session]),
                 isComposingNewSession: false,
                 selectedPod: pod,
                 availablePods: [pod],
@@ -420,6 +424,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                 session: session,
                 sessions: [session],
                 activeSessionID: session.id,
+                transcripts: TerminalTranscripts(sessions: [session]),
                 isComposingNewSession: false,
                 selectedPod: pod,
                 availablePods: [pod],
@@ -661,7 +666,9 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
         XCTAssertTrue(rootViewSource.contains("func terminalLogPodOptions() -> [PodSummary]"))
         XCTAssertFalse(rootViewSource.contains(".filter { $0.namespace == namespace }"))
-        XCTAssertTrue(rootViewSource.contains("let namespaceOrder = lhs.namespace.localizedCaseInsensitiveCompare(rhs.namespace)"))
+        // The view model keeps the options (all namespaces, ordered by
+        // namespace and name); TerminalPodLookupTests covers the order.
+        XCTAssertTrue(rootViewSource.contains("viewModel.terminalLogPodOptions"))
         XCTAssertTrue(rootViewSource.contains("var terminalInitialLogPod: PodSummary?"))
         XCTAssertTrue(rootViewSource.contains("terminalLogTabState.activePod(in: viewModel.state.pods, fallback: terminalInitialLogPod)"))
         XCTAssertTrue(rootViewSource.contains("terminalLogTabState.reconcile(availablePods: viewModel.state.pods, fallbackPod: terminalInitialLogPod)"))
@@ -669,7 +676,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(rootViewSource.contains("fallbackPod: terminalInitialLogPod"))
         XCTAssertFalse(rootViewSource.contains("fallbackPod: terminalInspectorPod"))
         XCTAssertTrue(rootViewSource.contains("func terminalLogPodSelectionBinding(currentPod: PodSummary, podOptions: [PodSummary]) -> Binding<String>"))
-        XCTAssertTrue(rootViewSource.contains("if availableIDs.contains(terminalLogTabState.selectedPodID)"))
+        XCTAssertTrue(rootViewSource.contains("if podOptions.contains(where: { $0.hasID(selectedID) })"))
         XCTAssertTrue(rootViewSource.contains("terminalLogTabState.selectedPodID = pod.id"))
         XCTAssertTrue(rootViewSource.contains(".onChange(of: terminalShellPodID) { _, _ in\n            refreshTerminalInspectorForShellPodChangeIfNeeded()"))
         XCTAssertTrue(rootViewSource.contains("func refreshTerminalInspectorForShellPodChangeIfNeeded()"))
@@ -682,10 +689,10 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(rootViewSource.contains("viewModel.toggleFavoriteResource(kind: .pod"))
         XCTAssertTrue(rootViewSource.contains("viewModel.focusTerminalPodInspector(pod, reloadLogs: true)"))
 
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let terminalFocusBlock = try functionBlock(
             named: "public func focusTerminalPodInspector",
-            endingBefore: "private func selectPod",
+            endingBefore: "func selectPod",
             in: viewModelSource
         )
         XCTAssertTrue(terminalFocusBlock.contains("selectedLogContainer = reloadLogs ? defaultLogContainerName(for: pod) : \"\""))
@@ -777,7 +784,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testStartupUsesStableLaunchExperienceOverHydratingRootView() throws {
         let rootSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(rootSource.contains("var shouldShowLaunchExperience"))
         XCTAssertTrue(rootSource.contains("viewModel.isLaunchExperienceVisible"))
@@ -800,7 +807,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         )
         XCTAssertFalse(launchBlock.contains("Text(\"Rune\")"))
 
-        XCTAssertTrue(viewModelSource.contains("@Published public private(set) var isLaunchExperienceVisible = true"))
+        XCTAssertTrue(viewModelSource.contains("@Published public internal(set) var isLaunchExperienceVisible = true"))
         XCTAssertTrue(viewModelSource.contains("launchExperienceMinimumNanoseconds: UInt64 = 240_000_000"))
         XCTAssertTrue(viewModelSource.contains("finishLaunchExperience()"))
         XCTAssertLessThan(
@@ -818,7 +825,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             .deletingLastPathComponent()
         let appPath = repoRoot.appendingPathComponent("Sources/RuneApp/RuneApp.swift").path
         let appSource = try String(contentsOfFile: appPath, encoding: .utf8)
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(appSource.contains("Button(\"Reset Demo Cluster\")"))
         XCTAssertTrue(appSource.contains("viewModel.resetDemoCluster()"))
@@ -840,7 +847,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let sessionControlSource = try String(contentsOfFile: terminalSessionControlRowPath, encoding: .utf8)
         let podSelectorSource = try String(contentsOfFile: terminalPodSelectorRowPath, encoding: .utf8)
         let favoritePodPickerSource = try String(contentsOfFile: favoritePodPickerPath, encoding: .utf8)
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(shellSource.contains("private var primaryActionTitle"))
         XCTAssertTrue(shellSource.contains("return \"Disconnect\""))
@@ -927,7 +934,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(favoritePodPickerSource.contains("onToggleFavoritePod(pod)"))
         XCTAssertFalse(favoritePodPickerSource.contains("Picker(title, selection: $selection)"))
         XCTAssertTrue(favoritePodPickerSource.contains("FavoritePodPickerPresentation.selectedPod(in: pods, selection: selection)"))
-        XCTAssertTrue(favoritePodPickerSource.contains("pods.first { $0.id == selection }"))
+        XCTAssertTrue(favoritePodPickerSource.contains("pods.first { $0.hasID(selection) }"))
         XCTAssertTrue(favoritePodPickerSource.contains("FavoritePodPickerPresentation.selectedFavoriteIcon("))
         XCTAssertTrue(favoritePodPickerSource.contains("static func selectedFavoriteIcon("))
         XCTAssertTrue(favoritePodPickerSource.contains("let lhsFavorite = isFavoritePod(lhs)"))
@@ -1184,7 +1191,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             endingBefore: "var rbacDetails: some View {",
             in: source
         )
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let relationshipSource = try String(contentsOfFile: resourceRelationshipViewsPath, encoding: .utf8)
         let rolloutHistorySource = try String(contentsOfFile: deploymentRolloutHistoryViewPath, encoding: .utf8)
 
@@ -1683,7 +1690,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let shellSource = try String(contentsOfFile: terminalShellPanelViewPath, encoding: .utf8)
         let workspaceSource = try String(contentsOfFile: resourceTerminalInspectorViewPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(shellSource.contains("private final class TerminalPromptTextView: NSTextView"))
         XCTAssertTrue(shellSource.contains("override func keyDown(with event: NSEvent)"))
@@ -1710,7 +1717,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let shellSource = try String(contentsOfFile: terminalShellPanelViewPath, encoding: .utf8)
         let workspaceSource = try String(contentsOfFile: resourceTerminalInspectorViewPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let kubeClientSource = try String(contentsOfFile: kubernetesClientPath, encoding: .utf8)
 
         let grid = TerminalTranscriptSurface.terminalGridSize(
@@ -1812,7 +1819,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testTerminalAndPortForwardLifetimeStopsBackingSessions() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let kubeClientSource = try String(contentsOfFile: kubernetesClientPath, encoding: .utf8)
 
         XCTAssertTrue(viewModelSource.contains("public func closeTerminalSession(id: String)"))
@@ -2028,7 +2035,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(themeSource.contains("RuneAppearanceTheme.allCases.map(\\.resolvedTheme) + userThemes()"))
         XCTAssertTrue(preferencesSource.contains(".runeAppearanceTheme(selectedAppearanceTheme)"))
 
-        XCTAssertTrue(rootSource.contains("@AppStorage(RuneSettingsKeys.appearanceTheme)"))
+        XCTAssertTrue(rootSource.contains("appearanceThemeRaw = string(RuneSettingsKeys.appearanceTheme"))
         XCTAssertTrue(rootSource.contains(".runeAppearanceTheme(activeAppearanceTheme)"))
 
         XCTAssertTrue(themeSource.contains("RuneThemePaletteEnvironmentKey"))
@@ -2124,7 +2131,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let preferencesSource = try String(contentsOfFile: runePreferencesViewPath, encoding: .utf8)
         let settingsSource = try String(contentsOfFile: runeSettingsKeysPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let kubeClientSource = try String(contentsOfFile: kubernetesClientPath, encoding: .utf8)
         let restClientSource = try String(contentsOfFile: kubernetesRESTClientPath, encoding: .utf8)
 
@@ -2169,8 +2176,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(settingsSource.contains("runeHideManagedFieldsByDefault"))
         XCTAssertTrue(preferencesSource.contains("@AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault)"))
         XCTAssertTrue(preferencesSource.contains("settingsString(.settingsHideManagedFieldsByDefault)"))
-        XCTAssertTrue(describeSource.contains("@AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault)"))
-        XCTAssertTrue(yamlSource.contains("@AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault)"))
+        XCTAssertTrue(describeSource.contains("@RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault)"))
+        XCTAssertTrue(yamlSource.contains("@RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault)"))
     }
 
     func testPreferencesExposeSimpleModeForLightweightInterface() throws {
@@ -2179,7 +2186,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let describeSource = try String(contentsOfFile: resourceDescribeInspectorViewPath, encoding: .utf8)
         let yamlSource = try String(contentsOfFile: resourceYAMLInspectorViewPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let compactRootSource = rootViewSource.filter { !$0.isWhitespace }
 
         XCTAssertTrue(settingsSource.contains("simpleMode"))
@@ -2189,13 +2196,14 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(preferencesSource.contains("settingsString(.settingsSimpleMode)"))
         XCTAssertTrue(preferencesSource.contains("settingsString(.settingsSimpleModeManagedFieldsNote)"))
         XCTAssertTrue(preferencesSource.contains("if simpleMode"))
-        XCTAssertTrue(describeSource.contains("@AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
+        XCTAssertTrue(describeSource.contains("@RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
         XCTAssertTrue(describeSource.contains("let effectiveHidesManagedFields = simpleMode || hidesManagedFields"))
         XCTAssertTrue(describeSource.contains("if !simpleMode"))
-        XCTAssertTrue(yamlSource.contains("@AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
+        XCTAssertTrue(yamlSource.contains("@RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
         XCTAssertTrue(yamlSource.contains("let effectiveHidesManagedFields = simpleMode || hidesManagedFields"))
         XCTAssertTrue(yamlSource.contains("!simpleMode && filteredYAML.removedBlockCount > 0"))
-        XCTAssertTrue(rootViewSource.contains("@AppStorage(RuneSettingsKeys.simpleMode) var simpleMode = false"))
+        XCTAssertTrue(rootViewSource.contains("simpleMode = bool(RuneSettingsKeys.simpleMode, fallback.simpleMode)"))
+        XCTAssertTrue(rootViewSource.contains("var simpleMode = false"))
         XCTAssertTrue(compactRootSource.contains("if!simpleMode{OverviewClusterSignalsPanelView("))
         XCTAssertTrue(compactRootSource.contains("if!simpleMode{OverviewRecentEventsPanelView("))
         XCTAssertTrue(compactRootSource.contains("case.events:returnOverviewCardPresentation("))
@@ -2234,8 +2242,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(settingsSource.contains("runeShowHoverTooltips"))
         XCTAssertTrue(preferencesSource.contains("@AppStorage(RuneSettingsKeys.showHoverTooltips)"))
         XCTAssertTrue(preferencesSource.contains("settingsString(.settingsShowHoverTooltips)"))
-        XCTAssertTrue(rootViewSource.contains("@AppStorage(RuneSettingsKeys.showHoverTooltips)"))
-        XCTAssertTrue(clusterSignalsSource.contains("@AppStorage(RuneSettingsKeys.showHoverTooltips)"))
+        XCTAssertTrue(rootViewSource.contains("showHoverTooltips = bool(RuneSettingsKeys.showHoverTooltips"))
+        XCTAssertTrue(clusterSignalsSource.contains("@RuneSetting(RuneSettingsKeys.showHoverTooltips)"))
         XCTAssertTrue(rootViewSource.contains(".runeHelp("))
         XCTAssertTrue(clusterSignalsSource.contains(".runeHelp("))
     }
@@ -2251,7 +2259,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(preferencesSource.contains("settingsString(.settingsShowResourceTableScrollEdgeGlow)"))
         XCTAssertEqual(
             tableSource.components(
-                separatedBy: "@AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow)"
+                separatedBy: "@RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow)"
             ).count - 1,
             7
         )
@@ -2267,7 +2275,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let preferencesSource = try String(contentsOfFile: runePreferencesViewPath, encoding: .utf8)
         let logsSource = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(preferencesSource.contains("@AppStorage(RuneSettingsKeys.exportFolderDisplayName) private var exportFolderDisplayName"))
         XCTAssertTrue(preferencesSource.contains("@AppStorage(RuneSettingsKeys.exportTextOpenerBundleIdentifier) private var exportTextOpenerBundleIdentifier"))
@@ -2335,7 +2343,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let preferencesSource = try String(contentsOfFile: runePreferencesViewPath, encoding: .utf8)
         let settingsSource = try String(contentsOfFile: runeSettingsKeysPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(settingsSource.contains("saveLastAppState"))
         XCTAssertTrue(settingsSource.contains("runeSaveLastAppState"))
@@ -2344,7 +2352,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(preferencesSource.contains("@AppStorage(RuneSettingsKeys.saveLastAppState)"))
         XCTAssertTrue(preferencesSource.contains("Save last app state"))
         XCTAssertTrue(preferencesSource.contains("Search text, log output, YAML drafts, transcripts, and commands are not saved."))
-        XCTAssertTrue(rootViewSource.contains("@AppStorage(RuneSettingsKeys.saveLastAppState)"))
+        XCTAssertTrue(rootViewSource.contains("saveLastAppState = bool(RuneSettingsKeys.saveLastAppState"))
         XCTAssertTrue(rootViewSource.contains("restoreTerminalWorkspaceStateIfNeeded()"))
         XCTAssertTrue(rootViewSource.contains("persistTerminalWorkspaceStateIfNeeded()"))
         XCTAssertFalse(rootViewSource.contains("JSONTerminalWorkspaceStateStore()"))
@@ -2372,7 +2380,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let textViewSource = try String(contentsOfFile: appKitManifestTextViewPath, encoding: .utf8)
         let shellSource = try String(contentsOfFile: terminalShellPanelViewPath, encoding: .utf8)
 
-        XCTAssertTrue(rootViewSource.contains("@AppStorage(RuneSettingsKeys.terminalFontSize) var configuredAppFontSize"))
+        XCTAssertTrue(rootViewSource.contains("var configuredAppFontSize: Double { preferences.values.terminalFontSize }"))
+        XCTAssertTrue(rootViewSource.contains("terminalFontSize = double(RuneSettingsKeys.terminalFontSize"))
         XCTAssertTrue(rootViewSource.contains(".runeInterfaceTypography("))
         XCTAssertTrue(rootViewSource.contains("configuredFontSize: configuredAppFontSize"))
         XCTAssertTrue(rootViewSource.contains(".runeInterfaceFont(weight: .medium)"))
@@ -2382,10 +2391,10 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(preferencesSource.contains("struct RuneSettingsMenuLabel: View"))
         XCTAssertTrue(preferencesSource.contains(".runeInterfaceFont(weight: .medium)"))
         XCTAssertFalse(preferencesSource.contains(".dynamicTypeSize(preferencesDynamicTypeSize)"))
-        XCTAssertTrue(textViewSource.contains("@AppStorage(RuneSettingsKeys.terminalFontSize)"))
+        XCTAssertTrue(textViewSource.contains("@RuneSetting(RuneSettingsKeys.terminalFontSize)"))
         XCTAssertTrue(textViewSource.contains("fontSize: clampedFontSize"))
         XCTAssertTrue(textViewSource.contains("NSFont.monospacedSystemFont(ofSize: configuredFontSize"))
-        XCTAssertTrue(shellSource.contains("@AppStorage(RuneSettingsKeys.terminalFontSize)"))
+        XCTAssertTrue(shellSource.contains("@RuneSetting(RuneSettingsKeys.terminalFontSize)"))
         XCTAssertTrue(shellSource.contains("fontSize: terminalFontSize"))
     }
 
@@ -2444,7 +2453,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertFalse(deploymentOverview.contains("inspectorInsetCard"))
         XCTAssertFalse(deploymentOverview.contains(".runeInsetCard()"))
 
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         XCTAssertTrue(viewModelSource.contains("public func saveDeploymentPodLogsZip()"))
         XCTAssertTrue(viewModelSource.contains("let pods = try await self.kubeClient.podsForDeployment"))
         XCTAssertTrue(viewModelSource.contains("baseName = \"deployment-\\(deployment.name)-pod-logs\""))
@@ -2505,7 +2514,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         let settingsSource = try String(contentsOfFile: runeSettingsKeysPath, encoding: .utf8)
 
         XCTAssertTrue(settingsSource.contains("layoutPodNameColumnWidth"))
-        XCTAssertTrue(rootViewSource.contains("@AppStorage(RuneSettingsKeys.layoutPodNameColumnWidth)"))
+        XCTAssertTrue(rootViewSource.contains("podNameColumnWidth = double(RuneSettingsKeys.layoutPodNameColumnWidth"))
+        XCTAssertTrue(rootViewSource.contains("defaults.set(width, forKey: RuneSettingsKeys.layoutPodNameColumnWidth)"))
         XCTAssertTrue(rootViewSource.contains("podNameColumnWidth"))
         XCTAssertFalse(rootViewSource.contains("setLivePodNameColumnWidth"))
         XCTAssertFalse(rootViewSource.contains("podNameColumnResizeTranslation"))
@@ -2540,7 +2550,11 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(appKitPodTableSource.contains("RuneUILayoutMetrics.compactGlyphCornerRadius"))
         XCTAssertTrue(appKitPodTableSource.contains("tableTheme.rowFill"))
         XCTAssertTrue(appKitPodTableSource.contains("selectedRowFill: nativeSelectedRowFill"))
-        XCTAssertTrue(appKitPodTableSource.contains("tableViewColumnDidResize"))
+        XCTAssertTrue(appKitPodTableSource.contains("func commitUserColumnResize(_ notification: Notification)"))
+        XCTAssertFalse(
+            appKitPodTableSource.contains("func tableViewColumnDidResize"),
+            "AppKit also sends that delegate callback for its own resizes; only the header's drag commit may store a width."
+        )
         XCTAssertTrue(appKitPodTableSource.contains("DispatchQueue.main.asyncAfter(deadline: .now() + 0.18"))
         XCTAssertTrue(appKitPodTableSource.contains("column.resizingMask = isUserResizable ? .userResizingMask : []"))
         XCTAssertTrue(appKitPodTableSource.contains("column.sortDescriptorPrototype = NSSortDescriptor(key: sortColumn.rawValue, ascending: true)"))
@@ -2564,7 +2578,11 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(appKitPodTableSource.contains("headerView.resizableColumnIdentifiers = resizableColumnIdentifiers"))
         XCTAssertEqual(appKitPodTableSource.components(separatedBy: "resizableColumnIdentifiers: Set(").count - 1, 7)
         XCTAssertTrue(appKitPodTableSource.contains("column.resizingMask = isUserResizable ? .userResizingMask : []"))
-        XCTAssertTrue(appKitPodTableSource.contains("tableViewColumnDidResize"))
+        XCTAssertTrue(appKitPodTableSource.contains("func commitUserColumnResize(_ notification: Notification)"))
+        XCTAssertFalse(
+            appKitPodTableSource.contains("func tableViewColumnDidResize"),
+            "AppKit also sends that delegate callback for its own resizes; only the header's drag commit may store a width."
+        )
         XCTAssertTrue(appKitPodTableSource.contains("RuneAppKitColumnWidthStore.shared.setWidth"))
         XCTAssertTrue(appKitPodTableSource.contains("RuneAppKitColumnWidthStore.shared.removeWidth"))
         XCTAssertTrue(appKitPodTableSource.contains("isUserResizable"))
@@ -2607,7 +2625,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testSplitPaneVisibilityIsRestoredFromDefaults() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let settingsSource = try String(contentsOfFile: runeSettingsKeysPath, encoding: .utf8)
 
         XCTAssertTrue(settingsSource.contains("layoutSidebarVisible"))
@@ -3041,7 +3059,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testTerminalSectionRefreshLoadsPodsForShellAndPortForwardSelectors() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         guard let terminalCase = viewModelSource.range(of: "case .terminal:"),
               let helmCase = viewModelSource.range(of: "case .helm:", range: terminalCase.upperBound..<viewModelSource.endIndex)
@@ -3087,7 +3105,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testSidebarExposesAddClusterProviderFlow() throws {
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let importReviewPanelSource = try String(contentsOfFile: kubeConfigImportReviewPanelPath, encoding: .utf8)
         let importReviewSheetSource = try String(contentsOfFile: kubeConfigImportReviewSheetPath, encoding: .utf8)
         let contextSidebarRowSource = try String(contentsOfFile: contextSidebarRowPath, encoding: .utf8)
@@ -3350,7 +3368,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(rootViewSource.contains("minikube start"))
         XCTAssertTrue(rootViewSource.contains("minikube stop"))
         XCTAssertTrue(viewModelSource.contains("func addDefaultKubeConfig()"))
-        XCTAssertTrue(viewModelSource.contains("func syncKubeConfigSourcesFromDiscovery(reason: String)"))
+        XCTAssertTrue(viewModelSource.contains("func syncKubeConfigSourcesFromDiscovery(\n        reason: String,"))
         XCTAssertTrue(viewModelSource.contains("func runCloudKubeConfigImport"))
         XCTAssertTrue(viewModelSource.contains("func clearCloudKubeConfigImportStatus()"))
         XCTAssertTrue(viewModelSource.contains("isRunningCloudKubeConfigImport"))
@@ -3499,7 +3517,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             endingBefore: "func authDoctorCheckRow",
             in: rootViewSource
         )
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(requestMetricsBlock.contains("Text(\"API Attempts\")"))
         XCTAssertTrue(requestMetricsBlock.contains("summary.requestCountText"))
@@ -3527,7 +3545,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testAuthDoctorStaysReadOnlyAndDoesNotRunMutatingActions() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let authDoctorBlock = try functionBlock(
             named: "public func runAuthDoctor()",
             endingBefore: "public func loadDemoCluster()",
@@ -3566,7 +3584,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             in: rootViewSource
         )
         let simulatorSource = try String(contentsOfFile: rbacCanISimulatorPanelPath, encoding: .utf8)
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let simulatorActionBlock = try functionBlock(
             named: "public func runRBACCanISimulator()",
             endingBefore: "private func currentRBACCanIRequest()",
@@ -3605,25 +3623,25 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testLogReloadErrorsStayInLogInspectorInsteadOfGlobalErrorBanner() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         guard let reloadStart = viewModelSource.range(of: "private func startLogsReloadForSelection"),
-              let saveLogsStart = viewModelSource.range(of: "public func saveCurrentLogs", range: reloadStart.upperBound..<viewModelSource.endIndex) else {
+              let saveLogsStart = viewModelSource.range(of: "func cancelPendingLogReload", range: reloadStart.upperBound..<viewModelSource.endIndex) else {
             XCTFail("Could not locate log reload implementation in RuneAppViewModel.swift")
             return
         }
 
         let reloadBlock = String(viewModelSource[reloadStart.lowerBound..<saveLogsStart.lowerBound])
         XCTAssertTrue(reloadBlock.contains("state.setLastLogFetchError"))
-        XCTAssertTrue(reloadBlock.contains("state.clearError()"))
+        XCTAssertFalse(reloadBlock.contains("state.clearError()"))
         XCTAssertFalse(reloadBlock.contains("state.setError(error)"))
     }
 
     func testCancelledSnapshotWorkDoesNotSurfaceAsGlobalPartialLoadError() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         let scheduleBlock = try functionBlock(
-            named: "private func scheduleRefreshCurrentView",
+            named: "func scheduleRefreshCurrentView",
             endingBefore: "private func performRefreshCurrentView",
             in: viewModelSource
         )
@@ -3647,13 +3665,17 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertLessThan(namespaceFailure.lowerBound, manualNamespaceMode.lowerBound)
         XCTAssertFalse(viewModelSource.contains("warnings.append(\"namespaces: \\(error.localizedDescription)\")"))
 
-        XCTAssertTrue(viewModelSource.contains("private nonisolated static func isBenignCancellationError"))
-        XCTAssertTrue(viewModelSource.contains("normalized.contains(\"cancelled\") || normalized.contains(\"canceled\")"))
+        XCTAssertTrue(viewModelSource.contains("nonisolated static func isBenignCancellationError"))
+        XCTAssertTrue(viewModelSource.contains("[\"cancelled\", \"canceled\", \"the action was cancelled.\"].contains(normalized)"))
+        XCTAssertFalse(
+            viewModelSource.contains("normalized.contains(\"cancelled\") || normalized.contains(\"canceled\")"),
+            "A server message that only contains the word is an error to show, not a cancellation."
+        )
     }
 
     func testNamespaceMenuExposesManualNamespaceAffordance() throws {
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(viewModelSource.contains("public var manualNamespaceOptions"))
         XCTAssertTrue(viewModelSource.contains("currentContextManualNamespaces()"))
@@ -3663,9 +3685,9 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testHelmDetailsDiscardStaleLoadsBeforeWritingGlobalErrors() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let helmDetailsBlock = try functionBlock(
-            named: "private func loadHelmDetailsForCurrentSelectionAsync() async",
+            named: "func loadHelmDetailsForCurrentSelectionAsync() async",
             endingBefore: "private func isCurrentHelmDetailsRequest",
             in: viewModelSource
         )
@@ -3679,7 +3701,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testLogsExposeTailModeAndSessionCache() throws {
         let logsViewSource = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let stateSource = try String(contentsOfFile: runeAppStatePath, encoding: .utf8)
 
         XCTAssertTrue(logsViewSource.contains("private var tailControl: some View"))
@@ -3781,7 +3803,11 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertFalse(appKitPodTableSource.contains("let tableWidth = RuneAppKitResourceTableStyle.renderedTableWidth(in: tableView)\n            if abs(tableView.frame.width - tableWidth) >= 1"))
         XCTAssertTrue(appKitPodTableSource.contains("applyImmediateResourceContextMenuSelection"))
         XCTAssertTrue(appKitPodTableSource.contains("coordinator?.selectRowForContextMenu(row, in: tableView)"))
-        XCTAssertTrue(appKitPodTableSource.contains("return onContextMenu?(row, self)"))
+        XCTAssertTrue(appKitPodTableSource.contains("let menu = onContextMenu?(row, self)"))
+        XCTAssertTrue(
+            appKitPodTableSource.contains("menu?.autoenablesItems = false"),
+            "With automatic enabling AppKit turns Delete back on in read-only mode."
+        )
         XCTAssertTrue(appKitPodTableSource.contains("DispatchQueue.main.async { [weak self]"))
         XCTAssertTrue(appKitPodTableSource.contains("RuneAppKitResourceListScrollView"))
         XCTAssertTrue(appKitPodTableSource.contains("onVisibleWidthChanged"))
@@ -3876,7 +3902,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testGenericResourceBulkSelectionExposesQuickCompareAction() throws {
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(rootViewSource.contains("Label(\"Compare Selected\", systemImage: \"rectangle.split.2x1\")"))
         XCTAssertTrue(rootViewSource.contains("Label(\"Actions\", systemImage: \"ellipsis.circle\")"))
@@ -3914,7 +3940,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(rootViewSource.contains("onOpenGitOpsRollup: viewModel.openOverviewGitOpsRollup"))
         XCTAssertTrue(recentEventsSource.contains("Recent Events shows raw Kubernetes Event objects"))
         XCTAssertTrue(recentEventsSource.contains("overviewEventRowHelp("))
-        XCTAssertTrue(recentEventsSource.contains("@AppStorage(RuneSettingsKeys.showHoverTooltips)"))
+        XCTAssertTrue(recentEventsSource.contains("@RuneSetting(RuneSettingsKeys.showHoverTooltips)"))
         XCTAssertTrue(recentEventsSource.contains(".runeHelp(overviewRecentEventsHelp, enabled: showHoverTooltips)"))
         XCTAssertTrue(recentEventsSource.contains(".runeHelp(overviewEventRowHelp(event), enabled: showHoverTooltips)"))
     }
@@ -3967,7 +3993,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(settingsSource.contains("skipClusterOnTabNavigationFromSections: false"))
         XCTAssertTrue(preferencesSource.contains("@AppStorage(RuneSettingsKeys.skipClusterOnTabNavigationFromSections)"))
         XCTAssertTrue(preferencesSource.contains("Skip Cluster on Tab navigation from Sections"))
-        XCTAssertTrue(rootViewSource.contains("@AppStorage(RuneSettingsKeys.skipClusterOnTabNavigationFromSections)"))
+        XCTAssertTrue(rootViewSource.contains("skipClusterOnTabNavigationFromSections = bool("))
         XCTAssertTrue(rootViewSource.contains("RuneRootKeyboardPaneNavigation.availablePanes("))
         XCTAssertTrue(tabHandlingBlock.contains("RuneRootKeyboardWindowScope.owns("))
         XCTAssertTrue(tabHandlingBlock.contains("workspaceWindowReference.windowNumber"))
@@ -4429,7 +4455,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testContextMenuDeleteOnlyArmsConfirmationWithoutSelectingOrReloading() throws {
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
 
         XCTAssertTrue(viewModelSource.contains("func requestDeleteResource(kind: KubeResourceKind, name: String)"))
         XCTAssertTrue(rootViewSource.contains("viewModel.requestDeleteResource(kind: .pod, name: pod.name)"))
@@ -4443,7 +4469,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testWriteRefreshDoesNotDuplicateInspectorDetailsLoad() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let confirmBlock = try functionBlock(
             named: "public func confirmPendingWriteAction()",
             endingBefore: "private func auditDetails",
@@ -4456,16 +4482,16 @@ final class RuneSidebarChromeContractTests: XCTestCase {
     }
 
     func testProductionDestructiveWriteHasSecondConfirmationGate() throws {
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let confirmBlock = try functionBlock(
             named: "public func confirmPendingWriteAction()",
             endingBefore: "private func auditDetails",
             in: viewModelSource
         )
 
-        XCTAssertTrue(viewModelSource.contains("public private(set) var pendingProductionDestructiveConfirmation"))
+        XCTAssertTrue(viewModelSource.contains("public internal(set) var pendingProductionDestructiveConfirmation"))
         XCTAssertTrue(viewModelSource.contains("Destructive production actions require a second confirmation"))
-        XCTAssertTrue(viewModelSource.contains("private struct PendingWriteScopeSnapshot"))
+        XCTAssertTrue(viewModelSource.contains("struct PendingWriteScopeSnapshot"))
         XCTAssertTrue(viewModelSource.contains("let kubeConfigSources: [KubeConfigSource]"))
         XCTAssertTrue(viewModelSource.contains("let namespace: String"))
         XCTAssertTrue(viewModelSource.contains("let isProduction: Bool"))
@@ -4504,7 +4530,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testContextMenuExposesManualProductionMarking() throws {
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let stateSource = try String(contentsOfFile: runeAppStatePath, encoding: .utf8)
         let preferencesSource = try String(contentsOfFile: contextPreferencesStorePath, encoding: .utf8)
 
@@ -4522,10 +4548,10 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
     func testCustomResourceBrowserUsesPaginationAndPinnedColumns() throws {
         let rootViewSource = try RuneRootViewSource.text()
-        let viewModelSource = try String(contentsOfFile: runeAppViewModelPath, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let kubeClientSource = try String(contentsOfFile: kubernetesClientPath, encoding: .utf8)
 
-        XCTAssertTrue(viewModelSource.contains("private static let operatorResourcePageSize = 40"))
+        XCTAssertTrue(viewModelSource.contains("static let operatorResourcePageSize = 40"))
         XCTAssertTrue(viewModelSource.contains("OperatorResourceFocus"))
         XCTAssertTrue(viewModelSource.contains("public func setOperatorResourceFocus(_ focus: OperatorResourceFocus)"))
         XCTAssertTrue(viewModelSource.contains("public static func isGitOpsOperatorResource"))
@@ -4820,15 +4846,6 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             guard let textView = scrollView.documentView as? NSTextView else { return false }
             return textView.string.contains("wide terminal line")
         }
-    }
-
-    private var runeAppViewModelPath: String {
-        let testFile = URL(fileURLWithPath: #filePath)
-        let repoRoot = testFile
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        return repoRoot.appendingPathComponent("Sources/RuneUI/ViewModels/RuneAppViewModel.swift").path
     }
 
     private var kubeConfigPickerPath: String {

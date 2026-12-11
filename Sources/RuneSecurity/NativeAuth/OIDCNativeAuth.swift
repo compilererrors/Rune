@@ -514,9 +514,10 @@ public struct OIDCNativeAuthClient: Sendable {
             }
             throw OIDCNativeAuthError.unsupportedTokenEndpointAuthentication
         }
-        if !supported.isEmpty, !supported.contains("none") {
-            throw OIDCNativeAuthError.unsupportedTokenEndpointAuthentication
-        }
+        // Without a secret this is a public client: the client ID goes in
+        // the body, as kubectl sends it. Issuers that accept public clients
+        // often leave `none` out of the methods they advertise, so the list
+        // is not a reason to refuse before asking.
         return .none
     }
 

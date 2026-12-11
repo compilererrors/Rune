@@ -739,6 +739,11 @@ final class RuneRootViewLayoutRegressionTests: XCTestCase {
         let splitView = try XCTUnwrap(firstThreePaneVerticalSplitView(in: container))
         let targetSidebarWidth: CGFloat = 340
         let targetDetailWidth: CGFloat = 500
+        // A divider moves under the pointer with the mouse button down;
+        // nothing else counts as the user's choice of widths.
+        let originalMouseState = AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { true }
+        defer { AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = originalMouseState }
         splitView.setPosition(targetSidebarWidth, ofDividerAt: 0)
         splitView.setPosition(
             splitView.bounds.width - splitView.dividerThickness - targetDetailWidth,

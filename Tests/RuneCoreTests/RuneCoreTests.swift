@@ -245,6 +245,34 @@ final class RuneCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testSessionLogCacheBoundsTotalBytesAndLeavesActiveSnapshotComplete() {
+        let defaults = UserDefaults.standard
+        let oldValue = defaults.object(forKey: RuneSettingsKeys.sessionLogCacheEntryLimit)
+        defer { defaults.set(oldValue, forKey: RuneSettingsKeys.sessionLogCacheEntryLimit) }
+        defaults.runeSessionLogCacheEntryLimit = RuneSettingsKeys.sessionLogCacheEntryLimitDefault
+        let state = RuneAppState()
+        let body = "start-sentinel\n" + String(repeating: "λ", count: 505_000)
+
+        for index in 0..<70 {
+            if index == 66 {
+                _ = state.cachedLogs(contextName: "synthetic", namespace: "sample", kind: .pod, resourceName: "pod-0")
+            }
+            state.replacePodLogRead(body, contextName: "synthetic", namespace: "sample", podName: "pod-\(index)")
+        }
+
+        let cacheBytes = state.sessionLogCache.values.reduce(0) { $0 + $1.utf8.count }
+        XCTAssertLessThanOrEqual(cacheBytes, 64 * 1024 * 1024)
+        XCTAssertFalse(state.cachedLogs(contextName: "synthetic", namespace: "sample", kind: .pod, resourceName: "pod-0").isEmpty)
+        XCTAssertTrue(state.cachedLogs(contextName: "synthetic", namespace: "sample", kind: .pod, resourceName: "pod-1").isEmpty)
+        XCTAssertTrue(state.podLogs.contains("start-sentinel"))
+
+        state.setSources([KubeConfigSource(url: URL(fileURLWithPath: "/synthetic/kubeconfig.yaml"))])
+        XCTAssertTrue(state.sessionLogCache.isEmpty)
+        state.replacePodLogRead("new-read", contextName: "synthetic", namespace: "sample", podName: "pod-0")
+        XCTAssertEqual(state.sessionLogCache.count, 1)
+    }
+
+    @MainActor
     func testSessionLogCacheEvictsLeastRecentlyUsedResourceEntries() {
         let defaults = UserDefaults.standard
         let oldValue = defaults.object(forKey: RuneSettingsKeys.sessionLogCacheEntryLimit)

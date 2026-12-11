@@ -104,6 +104,18 @@ public struct OverviewGitOpsRollupItem: Identifiable, Hashable, Sendable {
     }
 }
 
+/// The Overview's insights for one set of lists, each worked out the first
+/// time it is asked for.
+struct OverviewInsightsMemo {
+    let projector: OverviewInsightsProjector
+    /// Certificate signals depend on the time, so they are looked at again each minute.
+    let minute: Int
+    var unhealthy: [OverviewSignalItem]?
+    var incidents: [OverviewSignalItem]?
+    var dependencies: [OverviewDependencyItem]?
+    var gitOpsRollups: [OverviewGitOpsRollupItem]?
+}
+
 public struct OverviewInsightsProjector: Sendable {
     public let pods: [PodSummary]
     public let deployments: [DeploymentSummary]
@@ -143,6 +155,21 @@ public struct OverviewInsightsProjector: Sendable {
         self.now = now
     }
 
+    /// Whether `other` was made from the very same lists. Their contents are
+    /// not compared, so this costs the same for ten rows and ten thousand.
+    func sharesInputs(with other: OverviewInsightsProjector) -> Bool {
+        runeArraysShareStorage(pods, other.pods)
+            && runeArraysShareStorage(deployments, other.deployments)
+            && runeArraysShareStorage(services, other.services)
+            && runeArraysShareStorage(ingresses, other.ingresses)
+            && runeArraysShareStorage(persistentVolumeClaims, other.persistentVolumeClaims)
+            && runeArraysShareStorage(persistentVolumes, other.persistentVolumes)
+            && runeArraysShareStorage(events, other.events)
+            && runeArraysShareStorage(jobs, other.jobs)
+            && runeArraysShareStorage(nodes, other.nodes)
+            && runeArraysShareStorage(operatorResources, other.operatorResources)
+    }
+
     public func unhealthyItems(limit: Int = 8) -> [OverviewSignalItem] {
         var critical: [OverviewSignalItem] = []
         var warning: [OverviewSignalItem] = []
@@ -156,21 +183,34 @@ public struct OverviewInsightsProjector: Sendable {
             }
         }
 
+        /// An item that would not be kept is not put together at all.
+        func hasRoom(for severity: OverviewSignalSeverity) -> Bool {
+            switch severity {
+            case .critical: return critical.count < limit
+            case .warning, .info: return warning.count < limit
+            }
+        }
+
         for pod in pods {
+            // Critical items come first in the result, so a full set of them is the result.
+            if critical.count >= limit { return critical }
             let status = pod.displayStatus.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = status.lowercased()
             let isSuccessfulTerminalPod = Self.successfulTerminalPodStatuses.contains(normalized)
             let readyWarning = isSuccessfulTerminalPod ? nil : pod.containersReady.flatMap { Self.readinessWarning($0) }
-            if !["running"].contains(normalized) && !isSuccessfulTerminalPod {
-                append(OverviewSignalItem(
-                    id: "pod-status|\(pod.id)|\(status)",
-                    title: pod.name,
-                    detail: "Pod \(status.isEmpty ? "has unknown status" : "is \(status)")",
-                    badge: "Pod",
-                    severity: Self.isCriticalPodStatus(normalized) ? .critical : .warning,
-                    target: OverviewResourceReference(kind: .pod, namespace: pod.namespace, name: pod.name)
-                ))
-            } else if let readyWarning {
+            if normalized != "running" && !isSuccessfulTerminalPod {
+                let severity: OverviewSignalSeverity = Self.isCriticalPodStatus(normalized) ? .critical : .warning
+                if hasRoom(for: severity) {
+                    append(OverviewSignalItem(
+                        id: "pod-status|\(pod.id)|\(status)",
+                        title: pod.name,
+                        detail: "Pod \(status.isEmpty ? "has unknown status" : "is \(status)")",
+                        badge: "Pod",
+                        severity: severity,
+                        target: OverviewResourceReference(kind: .pod, namespace: pod.namespace, name: pod.name)
+                    ))
+                }
+            } else if let readyWarning, hasRoom(for: .warning) {
                 append(OverviewSignalItem(
                     id: "pod-ready|\(pod.id)|\(readyWarning)",
                     title: pod.name,
@@ -181,7 +221,8 @@ public struct OverviewInsightsProjector: Sendable {
                 ))
             }
 
-            if !isSuccessfulTerminalPod, pod.totalRestarts >= Self.restartSignalThreshold {
+            if !isSuccessfulTerminalPod, pod.totalRestarts >= Self.restartSignalThreshold,
+               hasRoom(for: pod.totalRestarts >= 5 ? .critical : .warning) {
                 append(OverviewSignalItem(
                     id: "pod-restarts|\(pod.id)|\(pod.totalRestarts)",
                     title: pod.name,
@@ -194,6 +235,7 @@ public struct OverviewInsightsProjector: Sendable {
         }
 
         for deployment in deployments where deployment.desiredReplicas > deployment.readyReplicas {
+            if critical.count >= limit { return critical }
             append(OverviewSignalItem(
                 id: "deployment-ready|\(deployment.id)|\(deployment.readyReplicas)-\(deployment.desiredReplicas)",
                 title: deployment.name,
@@ -241,6 +283,9 @@ public struct OverviewInsightsProjector: Sendable {
         }
 
         for event in events where event.type.caseInsensitiveCompare("Warning") == .orderedSame {
+            // Every item here is a warning: once they fill the list, the rest
+            // of the events cannot change it.
+            if warning.count >= limit { break }
             append(OverviewSignalItem(
                 id: "timeline-event|\(event.id)",
                 title: event.reason + " • " + event.objectName,

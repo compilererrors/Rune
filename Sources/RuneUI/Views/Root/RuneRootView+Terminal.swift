@@ -10,6 +10,7 @@ extension RuneRootView {
             session: viewModel.state.terminalSession,
             sessions: viewModel.state.terminalSessions,
             activeSessionID: viewModel.state.activeTerminalSessionID,
+            transcripts: viewModel.state.terminalTranscripts,
             contextName: viewModel.state.selectedContext?.name,
             namespace: viewModel.state.selectedNamespace,
             selectedPod: viewModel.state.selectedPod,
@@ -70,7 +71,7 @@ extension RuneRootView {
         )
         .id("terminal")
         .onAppear(perform: reconcileTerminalPodSelections)
-        .onChange(of: viewModel.state.pods.map(\.id)) { _, _ in
+        .onChange(of: viewModel.podIDs) { _, _ in
             reconcileTerminalPodSelections()
         }
         .onChange(of: viewModel.state.selectedPod?.id) { _, _ in
@@ -79,16 +80,15 @@ extension RuneRootView {
     }
 
     func reconcileTerminalPodSelections() {
-        let availableIDs = Set(viewModel.state.pods.map(\.id))
         let fallbackID = viewModel.state.selectedPod?.id ?? viewModel.state.pods.first?.id ?? ""
 
-        if terminalShellPodID.isEmpty || !availableIDs.contains(terminalShellPodID) {
+        if viewModel.pod(withID: terminalShellPodID) == nil {
             terminalShellPodID = fallbackID
         }
-        if terminalPortForwardPodID.isEmpty || !availableIDs.contains(terminalPortForwardPodID) {
+        if viewModel.pod(withID: terminalPortForwardPodID) == nil {
             terminalPortForwardPodID = fallbackID
         }
-        if terminalLogTabState.selectedPodID.isEmpty || !availableIDs.contains(terminalLogTabState.selectedPodID) {
+        if viewModel.pod(withID: terminalLogTabState.selectedPodID) == nil {
             terminalLogTabState.selectedPodID = fallbackID
         }
         reconcileTerminalLogTabs()
@@ -166,7 +166,7 @@ extension RuneRootView {
     }
 
     var terminalInspectorPod: PodSummary? {
-        viewModel.state.pods.first { $0.id == terminalShellPodID }
+        viewModel.pod(withID: terminalShellPodID)
             ?? viewModel.state.selectedPod
             ?? viewModel.state.pods.first
     }
@@ -176,7 +176,7 @@ extension RuneRootView {
     }
 
     var terminalInitialLogPod: PodSummary? {
-        viewModel.state.pods.first { $0.id == terminalLogTabState.selectedPodID }
+        viewModel.pod(withID: terminalLogTabState.selectedPodID)
             ?? viewModel.state.selectedPod
             ?? viewModel.state.pods.first
     }
@@ -275,32 +275,21 @@ extension RuneRootView {
     }
 
     func terminalLogPodOptions() -> [PodSummary] {
-        viewModel.state.pods
-            .sorted { lhs, rhs in
-                let lhsFavorite = isFavoritePod(lhs)
-                let rhsFavorite = isFavoritePod(rhs)
-                if lhsFavorite != rhsFavorite {
-                    return lhsFavorite && !rhsFavorite
-                }
-                let namespaceOrder = lhs.namespace.localizedCaseInsensitiveCompare(rhs.namespace)
-                if namespaceOrder != .orderedSame {
-                    return namespaceOrder == .orderedAscending
-                }
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-            }
+        viewModel.terminalLogPodOptions
     }
 
     func terminalLogPodSelectionBinding(currentPod: PodSummary, podOptions: [PodSummary]) -> Binding<String> {
         Binding(
             get: {
-                let availableIDs = Set(podOptions.map(\.id))
-                if availableIDs.contains(terminalLogTabState.selectedPodID) {
-                    return terminalLogTabState.selectedPodID
+                // Read several times in one update of the picker.
+                let selectedID = terminalLogTabState.selectedPodID
+                if podOptions.contains(where: { $0.hasID(selectedID) }) {
+                    return selectedID
                 }
                 return currentPod.id
             },
             set: { podID in
-                guard let pod = podOptions.first(where: { $0.id == podID }) else { return }
+                guard let pod = podOptions.first(where: { $0.hasID(podID) }) else { return }
                 terminalLogTabState.selectedPodID = pod.id
                 updateActiveTerminalLogTab(to: pod)
                 viewModel.focusTerminalPodInspector(pod, reloadLogs: true)
@@ -309,7 +298,7 @@ extension RuneRootView {
     }
 
     var terminalLogTabPresentations: [TerminalLogTabPresentation] {
-        terminalLogTabState.presentations(pods: viewModel.state.pods, isFavorite: isFavoritePod)
+        terminalLogTabState.presentations(podsByID: viewModel.podsByID, isFavorite: isFavoritePod)
     }
 
     func ensureTerminalLogTabs(for pod: PodSummary) {
@@ -484,7 +473,7 @@ extension RuneRootView {
 
     func toggleFavoriteTerminalLogTab(_ id: String) {
         guard let tab = terminalLogTabState.tabs.first(where: { $0.id == id }) else { return }
-        if let pod = viewModel.state.pods.first(where: { $0.id == tab.podID }) {
+        if let pod = viewModel.pod(withID: tab.podID) {
             toggleFavoritePod(pod)
         } else {
             viewModel.toggleFavoriteResource(kind: .pod, namespace: tab.namespace, name: tab.podName)
@@ -493,7 +482,7 @@ extension RuneRootView {
     }
 
     func isPinnedTerminalLogTab(_ tab: TerminalPodLogTab) -> Bool {
-        viewModel.state.pods.first(where: { $0.id == tab.podID }).map(isFavoritePod) ?? false
+        viewModel.pod(withID: tab.podID).map(isFavoritePod) ?? false
     }
 
     func moveTerminalLogTab(_ id: String, onto targetID: String) {

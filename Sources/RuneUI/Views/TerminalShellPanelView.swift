@@ -13,9 +13,14 @@ enum TerminalShellConnectPolicy {
 }
 
 struct TerminalShellPanelView: View {
+    /// The tab shown, as of the window's last update. Its transcript can be
+    /// older than the screen: the text is read from `transcripts`. What the
+    /// panel shows about it (empty, anything to save) is current, since the
+    /// app state publishes when that changes.
     let session: PodTerminalSession?
     let sessions: [PodTerminalSession]
     let activeSessionID: String?
+    let transcripts: TerminalTranscripts
     let isComposingNewSession: Bool
     let selectedPod: PodSummary?
     let availablePods: [PodSummary]
@@ -44,7 +49,7 @@ struct TerminalShellPanelView: View {
     let onToggleFavoritePod: (PodSummary) -> Void
     var onOpenSelectedPodLogs: ((PodSummary) -> Void)? = nil
     var autoConnects = false
-    @AppStorage(RuneSettingsKeys.terminalFontSize) private var storedTerminalFontSize = RuneSettingsKeys.terminalFontSizeDefault
+    @RuneSetting(RuneSettingsKeys.terminalFontSize) private var storedTerminalFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeThemePalette) private var runeThemePalette
     @Environment(\.colorScheme) private var colorScheme
     @State private var isInputFocused = false
@@ -105,13 +110,11 @@ struct TerminalShellPanelView: View {
 
     private var canSaveActiveTranscript: Bool {
         guard let session else { return false }
-        return !session.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return session.hasTranscriptText
     }
 
     private var canSaveAllTranscripts: Bool {
-        sessions.contains {
-            !$0.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+        sessions.contains(where: \.hasTranscriptText)
     }
 
     private var primaryActionTitle: String {
@@ -153,7 +156,7 @@ struct TerminalShellPanelView: View {
     }
 
     private var hasTranscript: Bool {
-        session?.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        session?.hasTranscriptText == true
     }
 
     private var showsConnectPrompt: Bool {
@@ -253,10 +256,11 @@ struct TerminalShellPanelView: View {
                     }
                 )
             } content: {
-            TerminalTranscriptSurface(
-                text: session?.transcript.isEmpty == false ? session?.transcript ?? "" : (showsConnectPrompt ? "" : transcriptPlaceholder),
+            TerminalLiveTranscriptSurface(
+                transcripts: transcripts,
+                sessionID: session?.id,
+                placeholder: showsConnectPrompt ? "" : transcriptPlaceholder,
                 height: transcriptHeight,
-                resetID: "terminal:\(session?.id ?? "empty")",
                 fontSize: terminalFontSize,
                 onPasteText: pasteIntoPrompt,
                 onInputSequence: onSendControlSequence,
@@ -698,6 +702,34 @@ struct TerminalShellPanelView: View {
         }
     }
 
+}
+
+/// The visible tab's transcript. It observes the transcripts itself, so
+/// shell output updates this view and nothing around it: a flush does not
+/// publish the app state, whose every publish redraws the whole window.
+struct TerminalLiveTranscriptSurface: View {
+    @ObservedObject var transcripts: TerminalTranscripts
+    let sessionID: String?
+    /// Shown while the tab has no text.
+    let placeholder: String
+    let height: CGFloat
+    let fontSize: CGFloat
+    let onPasteText: (String) -> Void
+    let onInputSequence: (String) -> Void
+    let onResizeGrid: (Int, Int) -> Void
+
+    var body: some View {
+        let text = transcripts.text(forSessionID: sessionID)
+        TerminalTranscriptSurface(
+            text: text.isEmpty ? placeholder : text,
+            height: height,
+            resetID: "terminal:\(sessionID ?? "empty")",
+            fontSize: fontSize,
+            onPasteText: onPasteText,
+            onInputSequence: onInputSequence,
+            onResizeGrid: onResizeGrid
+        )
+    }
 }
 
 struct TerminalMultilinePasteNotice: View {

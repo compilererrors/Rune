@@ -540,6 +540,53 @@ final class RuneTerminalWorkloadTests: XCTestCase {
         XCTAssertTrue(viewModel.state.terminalSessions.first?.transcript.hasSuffix("chunk 199\n") ?? false)
     }
 
+    /// What one flush of shell output costs on the main thread with the
+    /// whole window up: the flush, the update it causes and drawing the
+    /// transcript. A shell that prints is flushed up to 30 times a second;
+    /// when a flush published the app state, each one ran the whole root view.
+    func testShellOutputFlushWithTheWindowUpKPI() async throws {
+        for podCount in [4, 5_000] {
+            let harness = try await makeHarness(sessionCount: 1, transcriptLines: 200, settleSeconds: podCount > 100 ? 3 : 1.5, podCount: podCount)
+            let transcript = try XCTUnwrap(shellTranscriptTextView(in: harness.window))
+            var publishes = 0
+            let observation = harness.viewModel.objectWillChange.sink { publishes += 1 }
+            let flushes = 30
+            var samples: [Double] = []
+            for step in 0..<flushes {
+                let marker = "flush-marker-\(step)"
+                harness.viewModel.enqueueTerminalSessionOutput(id: "shell-0", text: "\(marker)\r\n$ ")
+                let cpuStart = Self.mainThreadCPUSeconds()
+                harness.viewModel.flushTerminalSessionOutput()
+                let deadline = Date().addingTimeInterval(5)
+                while !transcript.string.contains(marker), Date() < deadline {
+                    try await Task.sleep(nanoseconds: 1_000_000)
+                }
+                harness.window.displayIfNeeded()
+                samples.append(Self.mainThreadCPUSeconds() - cpuStart)
+                XCTAssertTrue(transcript.string.contains(marker), "flush \(step) reached the screen")
+                try await Task.sleep(nanoseconds: 40_000_000)
+            }
+            observation.cancel()
+            RuneTestWindow.close(harness.window)
+            RuneBenchmarkRecord.emit("terminal_output_flush_window_up_\(podCount)_pods", samplesSeconds: samples)
+            let median = samples.sorted()[samples.count / 2] * 1000
+            print("KPI shell output flush with the window up, \(podCount) pods: median", String(format: "%.2f", median), "ms main-thread CPU,", publishes, "view model publishes for", flushes, "flushes")
+            XCTAssertEqual(publishes, 0, "\(podCount) pods: \(publishes) view model publishes for \(flushes) flushes")
+            // About 2 ms in debug at a load of 10 to 18; 17 to 20 ms when each
+            // flush published the app state and ran the root view.
+            #if DEBUG
+            let limit = 8.0
+            #else
+            let limit = 4.0
+            #endif
+            XCTAssertLessThan(median, limit, "\(podCount) pods: a flush costs \(median) ms of main-thread CPU")
+        }
+    }
+
+    private static func mainThreadCPUSeconds() -> Double {
+        Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000_000
+    }
+
     /// The saved workspace holds tabs, not transcripts, so output must not
     /// write it to disk.
     func testOutputDoesNotRewriteTheSavedWorkspace() async throws {

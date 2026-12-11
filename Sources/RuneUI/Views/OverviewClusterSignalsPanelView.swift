@@ -17,7 +17,7 @@ struct OverviewClusterSignalsPanelView: View {
     let onOpenSignal: (OverviewSignalItem) -> Void
     let onOpenGitOpsRollup: (OverviewGitOpsRollupItem) -> Void
     let onOpenDependency: (OverviewDependencyItem) -> Void
-    @AppStorage(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
+    @RuneSetting(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
     @Environment(\.runeThemePalette) private var runeThemePalette
 
     private var activeCount: Int {

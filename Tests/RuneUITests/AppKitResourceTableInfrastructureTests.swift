@@ -132,7 +132,7 @@ final class AppKitResourceTableInfrastructureTests: XCTestCase {
     }
 
     @MainActor
-    func testResourceTableDisallowsUserClearingButPublishedNilStillClears() {
+    func testResourceTableMayBeEmptySoAppKitNeverSelectsARowItselfAndPublishedNilStillClears() {
         let rows = ["resource-alpha", "resource-beta"]
         let dataSource = ResourceTableTestDataSource(rowCount: rows.count)
         let tableView = RuneAppKitResourceTableView(
@@ -143,9 +143,9 @@ final class AppKitResourceTableInfrastructureTests: XCTestCase {
         RuneAppKitResourceTableStyle.apply(to: tableView, allowsColumnResizing: false)
         tableView.noteNumberOfRowsChanged()
 
-        XCTAssertFalse(
+        XCTAssertTrue(
             tableView.allowsEmptySelection,
-            "Command-click must not create a transient empty selection that state immediately snaps back."
+            "With empty selection disallowed AppKit selects row 0 by itself on mount and reload; each list's delegate refuses a user's empty selection instead (ResourceTableMountSelectionTests)."
         )
 
         applyResourceTableSelection(
@@ -1164,7 +1164,12 @@ final class AppKitResourceTableInfrastructureTests: XCTestCase {
         XCTAssertTrue(source.contains("override func selectRowIndexes(_ indexes: IndexSet, byExtendingSelection extend: Bool)"))
         XCTAssertTrue(source.contains("override func deselectAll(_ sender: Any?)"))
         XCTAssertTrue(source.contains("allowsMultipleSelection = false"))
-        XCTAssertTrue(source.contains("allowsEmptySelection = false"))
+        XCTAssertTrue(source.contains("allowsEmptySelection = true"))
+        XCTAssertEqual(
+            source.components(separatedBy: "guard !proposedSelectionIndexes.isEmpty else { return tableView.selectedRowIndexes }").count - 1,
+            7,
+            "Every list refuses a user's empty selection itself, since the table may be empty."
+        )
         XCTAssertTrue(source.contains("selectionHighlightStyle = .none"))
         XCTAssertTrue(source.contains("action: #selector(toggleBulkSelection(_:))"))
         XCTAssertEqual(

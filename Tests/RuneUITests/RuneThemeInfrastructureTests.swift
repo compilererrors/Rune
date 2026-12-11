@@ -49,8 +49,11 @@ final class RuneThemeInfrastructureTests: XCTestCase {
         XCTAssertTrue(glass.contains("@Environment(\\.runeResolvedTheme) private var resolvedTheme"))
         XCTAssertTrue(manifest.contains("@Environment(\\.runeResolvedTheme) private var resolvedTheme"))
         XCTAssertFalse(source.contains("@AppStorage(RuneSettingsKeys.appearanceTheme)"))
+        XCTAssertFalse(source.contains("@RuneSetting(RuneSettingsKeys.appearanceTheme)"))
         XCTAssertFalse(glass.contains("@AppStorage(RuneSettingsKeys.appearanceTheme)"))
+        XCTAssertFalse(glass.contains("@RuneSetting(RuneSettingsKeys.appearanceTheme)"))
         XCTAssertFalse(manifest.contains("@AppStorage(RuneSettingsKeys.appearanceTheme)"))
+        XCTAssertFalse(manifest.contains("@RuneSetting(RuneSettingsKeys.appearanceTheme)"))
     }
 
     func testDefinitionOnlyDesignAPIsAreRemoved() throws {

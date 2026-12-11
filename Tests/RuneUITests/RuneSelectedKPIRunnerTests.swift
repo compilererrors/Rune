@@ -44,7 +44,17 @@ final class RuneSelectedKPIRunnerTests: XCTestCase {
             "RuneDocumentFlowKPITests/testLogFollowAppendKPI",
             "RuneDocumentFlowKPITests/testYAMLEditorTypingInALargeManifestKPI",
             "RuneScrollSmoothnessBenchmarkTests/testScrollingLargeTablesAndDocumentsStaysInsideFrameBudgetKPI",
-            "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI"
+            "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI",
+            "RuneFakeClusterViewModelIntegrationTests/testOverviewFinishesWhileClusterUsageIsWaiting",
+            "RuneFakeClusterViewModelIntegrationTests/testResourceListFinishesWhileInspectorIsWaiting",
+            "RuneFakeClusterViewModelIntegrationTests/testPodLogsPublishAndReloadWhileManifestIsWaiting",
+            "RuneFakeClusterViewModelIntegrationTests/testPodRowsFinishWhilePodMetricsAreWaiting",
+            "RuneFakeClusterViewModelIntegrationTests/testDelayedPodMetricsCannotReplaceRowsAfterNamespaceSwitch",
+            "SnapshotRefreshConcurrencyLimiterLeakTests/testInterruptedLoadsNeverLoseAPermit",
+            "KubernetesClientTests/testRESTRequestCoalescerKeepsSharedReadAliveForRemainingWaiter",
+            "OverviewSnapshotCacheRemovalTests/testShortFreshnessCheckKeepsTheNewestSnapshotForWarmDisplay",
+            "RuneCoreTests/testSessionLogCacheBoundsTotalBytesAndLeavesActiveSnapshotComplete",
+            "RuneLiveScrollActivityTests/testCancelledWaiterReturnsWhileScrollingContinues"
         ] {
             XCTAssertTrue(fast.contains(kpi), "\(kpi) is in the fast tier")
         }

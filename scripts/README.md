@@ -36,8 +36,11 @@ The release gate has two tiers.
 The flows people feel in every session: typing in the terminal and in YAML,
 shell output reaching the screen, switching shell tabs, resizing the window
 and the inspector, scrolling large tables and documents, following and
-searching logs, text size steps, and cold start. Run it before every release
-build:
+searching logs, text size steps, and cold start. It also checks that cancelled
+reads release capacity, resource lists finish while the inspector loads, and
+cached data stays available for warm display.
+
+Run this local check before starting the release build.
 
 ```bash
 KPI_TIER=fast CONFIGURATION=release RUNS=3 scripts/run-selected-kpis.sh

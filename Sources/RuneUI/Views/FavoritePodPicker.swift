@@ -7,7 +7,7 @@ enum FavoritePodPickerMetrics {
 
 struct FavoritePodPickerPresentation {
     static func selectedPod(in pods: [PodSummary], selection: String) -> PodSummary? {
-        pods.first { $0.id == selection }
+        pods.first { $0.hasID(selection) }
     }
 
     static func sortedPods(_ pods: [PodSummary], isFavoritePod: (PodSummary) -> Bool) -> [PodSummary] {
@@ -123,7 +123,7 @@ struct FavoritePodPicker: View {
             selectedPodButtonLabel
         }
         .buttonStyle(.plain)
-        .disabled(sortedPods.isEmpty)
+        .disabled(pods.isEmpty)
         .popover(isPresented: $isPopoverPresented, arrowEdge: .bottom) {
             podPopover
         }

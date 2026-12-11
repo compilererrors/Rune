@@ -331,14 +331,12 @@ struct ManifestUpdatedNote: View {
     let text: String
 
     var body: some View {
-        Label(text, systemImage: "clock")
-            .labelStyle(.titleAndIcon)
+        // Whole or not at all: where the note does not fit, the clock alone
+        // stands for it and the text is in its tooltip.
+        RuneCollapsingLabel(text, systemImage: "clock")
             .runeText(.micro)
             .monospacedDigit()
             .foregroundStyle(.runeSecondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .help(text)
             .accessibilityIdentifier("manifest-updated-note")
     }
 }

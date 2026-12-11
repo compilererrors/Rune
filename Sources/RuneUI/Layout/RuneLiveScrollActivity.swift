@@ -11,7 +11,7 @@ final class RuneLiveScrollActivity {
     var idleDelay: TimeInterval = 0.3
     private(set) var isScrolling = false
     private var idleWorkItem: DispatchWorkItem?
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var pendingActions: [ObjectIdentifier: () -> Void] = [:]
     private var pendingOrder: [ObjectIdentifier] = []
 
@@ -30,7 +30,7 @@ final class RuneLiveScrollActivity {
         idleWorkItem = nil
         guard isScrolling else { return }
         isScrolling = false
-        let continuations = waiters
+        let continuations = waiters.values
         waiters.removeAll()
         let order = pendingOrder
         let actions = pendingActions
@@ -43,8 +43,15 @@ final class RuneLiveScrollActivity {
     }
 
     func waitUntilIdle() async {
-        guard isScrolling else { return }
-        await withCheckedContinuation { waiters.append($0) }
+        guard isScrolling, !Task.isCancelled else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiters[id] = $0 }
+        } onCancel: {
+            Task { @MainActor in
+                self.waiters.removeValue(forKey: id)?.resume()
+            }
+        }
     }
 
     /// Runs `action` on the next main-queue turn, or once scrolling ends. Only

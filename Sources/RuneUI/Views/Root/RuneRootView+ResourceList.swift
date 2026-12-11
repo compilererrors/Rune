@@ -33,6 +33,7 @@ extension RuneRootView {
                 isFavorite: { resource in
                     viewModel.isFavoriteResource(kind: resource.kind, namespace: resource.namespace, name: resource.name)
                 },
+                rowStateToken: viewModel.state.favoriteResourceIDs,
                 onSelectResource: { resource in
                     action(resource)
                 },

@@ -498,7 +498,7 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         XCTAssertTrue(yamlSource.contains("hidesManagedFields: !simpleMode && filteredYAML.removedBlockCount > 0 ? $hidesManagedFields : nil"))
         XCTAssertTrue(yamlSource.contains("KubernetesManagedFieldsDisplayFilter.removingManagedFields"))
         XCTAssertTrue(yamlSource.contains("managedFieldsDisabled: isInlineEditing"))
-        XCTAssertTrue(yamlSource.contains("@AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault)"))
+        XCTAssertTrue(yamlSource.contains("@RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault)"))
         XCTAssertTrue(yamlSource.contains("let canHideManagedFields = filteredYAML.removedBlockCount > 0 && !isInlineEditing"))
         XCTAssertFalse(yamlSource.contains("hidesManagedFields = false"))
     }
@@ -510,8 +510,8 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         // The option sits in Describe's one overflow menu.
         XCTAssertTrue(describeSource.contains("Toggle(t(.hideManaged), isOn: $hidesManagedFields)"))
         XCTAssertTrue(describeSource.contains(".disabled(managedFieldsFilter.removedBlockCount == 0)"))
-        XCTAssertTrue(describeSource.contains("@AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault)"))
-        XCTAssertTrue(describeSource.contains("@AppStorage(RuneSettingsKeys.simpleMode)"))
+        XCTAssertTrue(describeSource.contains("@RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault)"))
+        XCTAssertTrue(describeSource.contains("@RuneSetting(RuneSettingsKeys.simpleMode)"))
         XCTAssertTrue(describeSource.contains("let effectiveHidesManagedFields = simpleMode || hidesManagedFields"))
         XCTAssertTrue(describeSource.contains("let presentedDescribeText = effectiveHidesManagedFields ? managedFieldsFilter.text : describeText"))
         XCTAssertTrue(describeSource.contains("Button(\"\\(t(.exportDescribe))...\", action: onExport)"))

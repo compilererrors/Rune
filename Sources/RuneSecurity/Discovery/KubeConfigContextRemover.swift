@@ -225,6 +225,7 @@ public struct KubeConfigContextRemover: KubeConfigContextRemoving {
         let contexts = sequence(in: root, key: "contexts")
         let removedContexts = contexts.filter { name(in: $0) == contextName }
         guard !removedContexts.isEmpty else { return nil }
+        let unresolvedBefore = contextsWithUnresolvedReferences(in: root)
 
         let remainingContexts = contexts.filter { name(in: $0) != contextName }
         let remainingClusterNames = Set(remainingContexts.compactMap { contextReference(in: $0, key: "cluster") })
@@ -264,7 +265,7 @@ public struct KubeConfigContextRemover: KubeConfigContextRemoving {
             let validatedContexts = sequence(in: validated, key: "contexts")
             guard validatedContexts.count == remainingContexts.count,
                   !validatedContexts.contains(where: { name(in: $0) == contextName }),
-                  referencesResolve(in: validated) else {
+                  contextsWithUnresolvedReferences(in: validated).isSubset(of: unresolvedBefore) else {
                 throw KubeConfigContextRemovalError.malformedKubeConfig(sourceDisplayName)
             }
             return (
@@ -318,18 +319,26 @@ public struct KubeConfigContextRemover: KubeConfigContextRemoving {
         return value
     }
 
-    private func referencesResolve(in root: YAMLMapping) -> Bool {
+    /// The contexts whose cluster or user is not in this file. A kubeconfig
+    /// split over several files, or one left with a dangling context, has
+    /// some from the start; the edit must not add to them.
+    private func contextsWithUnresolvedReferences(in root: YAMLMapping) -> Set<String> {
         let clusterNames = Set(sequence(in: root, key: "clusters").compactMap(name(in:)))
         let userNames = Set(sequence(in: root, key: "users").compactMap(name(in:)))
-        for item in sequence(in: root, key: "contexts") {
+        var unresolved = Set<String>()
+        for (index, item) in sequence(in: root, key: "contexts").enumerated() {
+            let key = name(in: item) ?? "#\(index)"
             guard let cluster = contextReference(in: item, key: "cluster"),
-                  clusterNames.contains(cluster) else { return false }
+                  clusterNames.contains(cluster) else {
+                unresolved.insert(key)
+                continue
+            }
             if let user = contextReference(in: item, key: "user"),
                !user.isEmpty,
                !userNames.contains(user) {
-                return false
+                unresolved.insert(key)
             }
         }
-        return true
+        return unresolved
     }
 }

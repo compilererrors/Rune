@@ -428,11 +428,16 @@ public struct KubeConfigImportValidator: Sendable {
 
     /// Complex syntax is delegated to Yams. Comments are included because they can
     /// contain copied credentials and the structural dump deliberately drops them.
+    /// So is any line break other than a line feed: the fast path splits on
+    /// line feeds only, and a CRLF file would reach it as one line and be
+    /// shown whole. YAML also breaks lines at NEL, LS and PS, which are not ASCII.
     private static func requiresStructuralPreviewRedaction(_ raw: String) -> Bool {
         raw.utf8.contains { byte in
             switch byte {
-            case 9, 33, 35, 38, 42, 63, 64, 91, 123:
-                return true // tab, !, #, &, *, ?, @, [, {
+            case 9, 13, 33, 35, 38, 42, 63, 64, 91, 123:
+                return true // tab, CR, !, #, &, *, ?, @, [, {
+            case 0x80...:
+                return true
             default:
                 return false
             }
@@ -712,7 +717,26 @@ private struct ParsedKubeConfig {
     var duplicateUserNames: [String] = []
     var syntaxIssues: [KubeConfigImportIssue] = []
 
+    /// The scanner reads block YAML as kubectl and the cloud CLIs write it.
+    /// A kubeconfig in another form (JSON, quoted keys, flow mappings) gives
+    /// it no contexts; that file is rewritten as block YAML and read again.
     init(raw: String) {
+        self.init(scanning: raw)
+        guard contexts.isEmpty, let canonical = Self.canonicalBlockYAML(raw) else { return }
+        let rescanned = ParsedKubeConfig(scanning: canonical)
+        if !rescanned.contexts.isEmpty {
+            self = rescanned
+        }
+    }
+
+    private static func canonicalBlockYAML(_ raw: String) -> String? {
+        guard let document = try? Yams.load(yaml: raw) as? [String: Any],
+              let contexts = document["contexts"] as? [Any],
+              !contexts.isEmpty else { return nil }
+        return try? Yams.dump(object: document, sortKeys: true)
+    }
+
+    private init(scanning raw: String) {
         let raw = Self.normalized(raw)
         if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             syntaxIssues.append(.init(id: "empty", severity: .error, message: "Kubeconfig is empty."))
@@ -731,8 +755,16 @@ private struct ParsedKubeConfig {
         }
 
         var section: Section?
-        var nestedKey: String?
-        var authProviderConfigKey: String?
+        // The mapping keys around the current line, innermost last, with the
+        // column each starts at. A line at or left of that column has left
+        // the key's block, so the keys after a nested block (`server` after
+        // `extensions`, `command` after `args`) are read under their parent.
+        var openKeys: [(column: Int, key: String)] = []
+        var nestedKey: String? { openKeys.last?.key }
+        // Where the section's list items start: column 0 as kubectl writes
+        // them, or indented under the section key.
+        var sectionListIndent: Int?
+        var authProviderConfigColumn: Int?
         var clusterNameCounts: [String: Int] = [:]
         var contextNameCounts: [String: Int] = [:]
         var userNameCounts: [String: Int] = [:]
@@ -953,7 +985,9 @@ private struct ParsedKubeConfig {
             }
 
             if !line.hasPrefix(" "), !line.hasPrefix("-") {
-                nestedKey = nil
+                openKeys.removeAll(keepingCapacity: true)
+                authProviderConfigColumn = nil
+                sectionListIndent = nil
                 if let value = scalarValue(trimmed, key: "current-context") {
                     currentContext = value
                     continue
@@ -982,13 +1016,26 @@ private struct ParsedKubeConfig {
                 }
             }
 
-            if let alias = Self.listAliasName(from: trimmed), indent <= 2 {
+            let isListItem = trimmed.hasPrefix("- ") || trimmed == "-"
+            let keyColumn = isListItem ? indent + 2 : indent
+            while let innermost = openKeys.last, innermost.column >= keyColumn {
+                openKeys.removeLast()
+            }
+            if let column = authProviderConfigColumn, indent <= column {
+                authProviderConfigColumn = nil
+            }
+            if isListItem, sectionListIndent == nil, openKeys.isEmpty {
+                sectionListIndent = indent
+            }
+            let startsEntry = isListItem && indent == sectionListIndent
+            let isEntryKeyLine = !isListItem && sectionListIndent.map { indent == $0 + 2 } == true
+
+            if let alias = Self.listAliasName(from: trimmed), startsEntry {
                 appendAliasListItem(alias, section: section)
-                nestedKey = nil
                 continue
             }
 
-            if trimmed.hasPrefix("- name:"), indent <= 2 {
+            if trimmed.hasPrefix("- name:"), startsEntry {
                 let name = scalarValue(trimmed, key: "- name") ?? ""
                 switch section {
                 case .clusters:
@@ -1003,11 +1050,10 @@ private struct ParsedKubeConfig {
                 case nil:
                     syntaxIssues.append(.init(id: "list-without-section", severity: .error, message: "Kubeconfig contains a list item outside clusters, contexts, or users."))
                 }
-                nestedKey = nil
                 continue
             }
 
-            if let listItemKey = Self.typedListItemKey(from: trimmed), indent <= 2 {
+            if let listItemKey = Self.typedListItemKey(from: trimmed), startsEntry {
                 switch (section, listItemKey) {
                 case (.clusters?, "cluster"):
                     finishCluster(&currentCluster)
@@ -1031,7 +1077,7 @@ private struct ParsedKubeConfig {
                         message: "Kubeconfig contains a \(listItemKey) item in the wrong section."
                     ))
                 }
-                nestedKey = listItemKey
+                openKeys.append((keyColumn, listItemKey))
                 continue
             }
 
@@ -1042,7 +1088,7 @@ private struct ParsedKubeConfig {
                 continue
             }
 
-            if Self.isAnchorOnlyListItem(trimmed), indent <= 2 {
+            if Self.isAnchorOnlyListItem(trimmed), startsEntry {
                 switch section {
                 case .clusters:
                     finishCluster(&currentCluster)
@@ -1056,28 +1102,27 @@ private struct ParsedKubeConfig {
                 case nil:
                     syntaxIssues.append(.init(id: "list-without-section", severity: .error, message: "Kubeconfig contains a list item outside clusters, contexts, or users."))
                 }
-                nestedKey = nil
                 continue
             }
 
             if section == .users, trimmed == "auth-provider:" {
-                nestedKey = "auth-provider"
-                authProviderConfigKey = nil
+                openKeys.append((keyColumn, "auth-provider"))
+                authProviderConfigColumn = nil
                 continue
             }
 
             if section == .users, nestedKey == "auth-provider", trimmed == "config:" {
-                authProviderConfigKey = "config"
+                authProviderConfigColumn = indent
                 continue
             }
 
             if trimmed.hasSuffix(":") {
-                nestedKey = String(trimmed.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
-                authProviderConfigKey = nil
+                openKeys.append((keyColumn, String(trimmed.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)))
+                authProviderConfigColumn = nil
                 continue
             }
 
-            if indent <= 2, let value = scalarValue(trimmed, key: "name") {
+            if isEntryKeyLine, let value = scalarValue(trimmed, key: "name") {
                 switch section {
                 case .clusters:
                     if currentCluster == nil {
@@ -1143,9 +1188,6 @@ private struct ParsedKubeConfig {
                     currentUser?.hasClientCertificate = true
                 } else if scalarValue(trimmed, key: "client-key") != nil {
                     currentUser?.hasClientCertificate = true
-                } else if trimmed == "auth-provider:" {
-                    nestedKey = "auth-provider"
-                    authProviderConfigKey = nil
                 } else if let value = scalarValue(trimmed, key: "name") {
                     currentUser?.name = value
                 }
@@ -1154,13 +1196,12 @@ private struct ParsedKubeConfig {
                     currentUser?.execCommand = value
                 }
             case (.users?, "auth-provider"):
-                if let value = scalarValue(trimmed, key: "name") {
+                if let column = authProviderConfigColumn, indent > column {
+                    if let value = anyScalarValue(trimmed) {
+                        currentUser?.authProviderConfigValues.append(value)
+                    }
+                } else if let value = scalarValue(trimmed, key: "name") {
                     currentUser?.authProviderName = value
-                } else if trimmed == "config:" {
-                    authProviderConfigKey = "config"
-                } else if authProviderConfigKey == "config",
-                          let value = anyScalarValue(trimmed) {
-                    currentUser?.authProviderConfigValues.append(value)
                 }
             default:
                 continue

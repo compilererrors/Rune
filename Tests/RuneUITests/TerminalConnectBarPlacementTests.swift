@@ -83,6 +83,7 @@ final class TerminalConnectBarPlacementTests: XCTestCase {
             session: session,
             sessions: [session],
             activeSessionID: session.id,
+            transcripts: TerminalTranscripts(sessions: [session]),
             isComposingNewSession: false,
             selectedPod: pod,
             availablePods: [pod],

@@ -452,7 +452,7 @@ final class EKSNativeAuthViewModelTests: XCTestCase {
     func testAppStoreAzureAndGoogleFlowsUseUserMediatedSecretsAndClearDrafts() throws {
         let source = try RuneRootViewSource.text()
         let fieldSource = try String(contentsOf: providerCredentialFieldURL, encoding: .utf8)
-        let viewModelSource = try String(contentsOf: runeAppViewModelURL, encoding: .utf8)
+        let viewModelSource = try RuneAppViewModelSource.text()
         let pickerSource = try String(contentsOf: kubeConfigPickerURL, encoding: .utf8)
 
         XCTAssertTrue(source.contains("case .azureClientSecret:"))
@@ -622,12 +622,6 @@ final class EKSNativeAuthViewModelTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("Sources/RuneUI/Views/RuneRootView.swift")
-    }
-
-    private var runeAppViewModelURL: URL {
-        runeRootViewURL.deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("ViewModels/RuneAppViewModel.swift")
     }
 
     private var providerCredentialFieldURL: URL {

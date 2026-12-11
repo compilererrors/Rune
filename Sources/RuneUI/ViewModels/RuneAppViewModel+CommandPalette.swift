@@ -1,0 +1,1838 @@
+import Foundation
+import RuneCore
+import RuneDiagnostics
+import RuneExport
+import RuneKube
+import RuneSecurity
+import RuneStore
+
+extension RuneAppViewModel {
+    public func commandPaletteItems(query: String) -> [CommandPaletteItem] {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let cached = commandPaletteResultCache[trimmedQuery] {
+            return cached
+        }
+
+        let items: [CommandPaletteItem]
+        if let commandItems = commandPaletteCommandItems(query: trimmedQuery) {
+            items = commandItems
+        } else if trimmedQuery.isEmpty {
+            items = commandPaletteGlobalItems(query: nil)
+        } else {
+            items = commandPaletteGlobalItems(query: trimmedQuery)
+        }
+
+        cacheCommandPaletteItems(items, for: trimmedQuery)
+        return items
+    }
+
+    private func cacheCommandPaletteItems(_ items: [CommandPaletteItem], for query: String) {
+        if commandPaletteResultCache[query] == nil {
+            commandPaletteResultCacheOrder.append(query)
+        }
+        commandPaletteResultCache[query] = items
+
+        while commandPaletteResultCacheOrder.count > Self.commandPaletteResultCacheLimit {
+            let evictedQuery = commandPaletteResultCacheOrder.removeFirst()
+            commandPaletteResultCache.removeValue(forKey: evictedQuery)
+        }
+    }
+
+    func invalidateCommandPaletteResultCache() {
+        commandPaletteResultCache.removeAll(keepingCapacity: true)
+        commandPaletteResultCacheOrder.removeAll(keepingCapacity: true)
+    }
+
+    public func executeCommandPaletteItem(_ item: CommandPaletteItem) {
+        guard let item = commandPaletteItemResolvedForCurrentState(item) else {
+            dismissCommandPalette()
+            return
+        }
+        if item.action.recordsCompositeNavigationCheckpoint {
+            prepareNavigationMutation(trackHistory: true)
+        }
+
+        switch item.action {
+        case let .section(section):
+            setSection(section)
+        case let .context(context):
+            setContext(context)
+        case let .namespace(namespace):
+            diagnostics.log(
+                "commandPalette namespace action context=\(state.selectedContext?.name ?? "none") from=\(state.selectedNamespace) to=\(namespace)"
+            )
+            setNamespace(namespace)
+        case .importKubeConfig:
+            importKubeConfig()
+        case .reload:
+            refreshCurrentView()
+        case let .workspaceCommand(command):
+            workspaceCommandRequest = WorkspaceCommandRequest(command: command)
+        case let .logExport(action):
+            switch action {
+            case .saveAs:
+                saveCurrentLogs()
+            case .saveToExportFolder:
+                saveCurrentLogsToExportFolder(openAfterSave: false)
+            case .saveAndOpen:
+                saveCurrentLogsToExportFolder(openAfterSave: true)
+            }
+        case .deleteSelectedResource:
+            guard UserDefaults.standard.runeWriteSafetyShowDestructiveCommandsInCommandPalette else { return }
+            requestDeleteSelectedResource()
+        case let .savedWorkspace(workspace):
+            openSavedWorkspace(workspace)
+        case let .saveWorkspace(name):
+            saveCurrentWorkspace(named: name)
+        case let .toggleSavedWorkspaceFavorite(workspace):
+            toggleSavedWorkspaceFavorite(workspace)
+        case let .readOnly(enabled):
+            setReadOnlyMode(enabled)
+        case let .pod(pod):
+            setSection(.workloads, trackHistory: false, triggerReload: false)
+            setWorkloadKind(.pod, trackHistory: false, triggerReload: false)
+            selectPod(pod, trackHistory: false)
+            refreshCurrentView()
+            recordNavigationCheckpoint()
+        case let .deployment(deployment):
+            setSection(.workloads, trackHistory: false, triggerReload: false)
+            setWorkloadKind(.deployment, trackHistory: false, triggerReload: false)
+            selectDeployment(deployment, trackHistory: false)
+            refreshCurrentView()
+            recordNavigationCheckpoint()
+        case let .service(service):
+            setSection(.networking, trackHistory: false, triggerReload: false)
+            setWorkloadKind(.service, trackHistory: false, triggerReload: false)
+            selectService(service, trackHistory: false)
+            refreshCurrentView()
+            recordNavigationCheckpoint()
+        case let .event(event):
+            setSection(.events, trackHistory: false, triggerReload: false)
+            selectEvent(event, trackHistory: false)
+            refreshCurrentView()
+            recordNavigationCheckpoint()
+        case let .helmRelease(release):
+            setSection(.helm, trackHistory: false, triggerReload: true)
+            selectHelmRelease(release, trackHistory: false)
+            recordNavigationCheckpoint()
+        case let .resourceKind(section, kind):
+            setSection(section, trackHistory: false, triggerReload: false)
+            setWorkloadKind(kind, trackHistory: false, triggerReload: false)
+            refreshCurrentView()
+            recordNavigationCheckpoint()
+        case let .clusterResource(resource):
+            switch resource.kind {
+            case .statefulSet:
+                setSection(.workloads, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.statefulSet, trackHistory: false, triggerReload: false)
+                selectStatefulSet(resource, trackHistory: false)
+            case .daemonSet:
+                setSection(.workloads, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.daemonSet, trackHistory: false, triggerReload: false)
+                selectDaemonSet(resource, trackHistory: false)
+            case .job:
+                setSection(.workloads, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.job, trackHistory: false, triggerReload: false)
+                selectJob(resource, trackHistory: false)
+            case .cronJob:
+                setSection(.workloads, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.cronJob, trackHistory: false, triggerReload: false)
+                selectCronJob(resource, trackHistory: false)
+            case .replicaSet:
+                setSection(.workloads, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.replicaSet, trackHistory: false, triggerReload: false)
+                selectReplicaSet(resource, trackHistory: false)
+            case .ingress:
+                setSection(.networking, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.ingress, trackHistory: false, triggerReload: false)
+                selectIngress(resource, trackHistory: false)
+            case .endpoint:
+                setSection(.networking, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.endpoint, trackHistory: false, triggerReload: false)
+                selectEndpoint(resource, trackHistory: false)
+            case .configMap:
+                setSection(.config, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.configMap, trackHistory: false, triggerReload: false)
+                selectConfigMap(resource, trackHistory: false)
+            case .secret:
+                setSection(.config, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.secret, trackHistory: false, triggerReload: false)
+                selectSecret(resource, trackHistory: false)
+            case .node:
+                setSection(.storage, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.node, trackHistory: false, triggerReload: false)
+                selectNode(resource, trackHistory: false)
+            case .persistentVolumeClaim:
+                setSection(.storage, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.persistentVolumeClaim, trackHistory: false, triggerReload: false)
+                selectPersistentVolumeClaim(resource, trackHistory: false)
+            case .persistentVolume:
+                setSection(.storage, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.persistentVolume, trackHistory: false, triggerReload: false)
+                selectPersistentVolume(resource, trackHistory: false)
+            case .storageClass:
+                setSection(.storage, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.storageClass, trackHistory: false, triggerReload: false)
+                selectStorageClass(resource, trackHistory: false)
+            case .horizontalPodAutoscaler:
+                setSection(.workloads, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.horizontalPodAutoscaler, trackHistory: false, triggerReload: false)
+                selectHorizontalPodAutoscaler(resource, trackHistory: false)
+            case .networkPolicy:
+                setSection(.networking, trackHistory: false, triggerReload: false)
+                setWorkloadKind(.networkPolicy, trackHistory: false, triggerReload: false)
+                selectNetworkPolicy(resource, trackHistory: false)
+            case .serviceAccount, .role, .roleBinding, .clusterRole, .clusterRoleBinding:
+                setSection(.rbac, trackHistory: false, triggerReload: false)
+                setWorkloadKind(resource.kind, trackHistory: false, triggerReload: false)
+                selectRBACResource(resource, trackHistory: false)
+            default:
+                break
+            }
+            refreshCurrentView()
+            recordNavigationCheckpoint()
+        }
+
+        dismissCommandPalette()
+    }
+
+    private func commandPaletteItemResolvedForCurrentState(
+        _ item: CommandPaletteItem
+    ) -> CommandPaletteItem? {
+        let action: CommandPaletteItem.Action
+        switch item.action {
+        case let .namespace(namespace):
+            guard state.namespaces.contains(namespace) else {
+                return nil
+            }
+            action = .namespace(namespace)
+        case let .context(context):
+            guard let current = state.contexts.first(where: { $0.name == context.name }) else {
+                return nil
+            }
+            action = .context(current)
+        case let .savedWorkspace(workspace):
+            guard let current = savedWorkspaces.first(where: { $0.id == workspace.id }) else {
+                return nil
+            }
+            action = .savedWorkspace(current)
+        case let .toggleSavedWorkspaceFavorite(workspace):
+            guard let current = savedWorkspaces.first(where: { $0.id == workspace.id }) else {
+                return nil
+            }
+            action = .toggleSavedWorkspaceFavorite(current)
+        case let .pod(pod):
+            guard let current = state.pods.first(where: { $0.id == pod.id }) else {
+                return nil
+            }
+            action = .pod(current)
+        case let .deployment(deployment):
+            guard let current = state.deployments.first(where: { $0.id == deployment.id }) else {
+                return nil
+            }
+            action = .deployment(current)
+        case let .service(service):
+            guard let current = state.services.first(where: { $0.id == service.id }) else {
+                return nil
+            }
+            action = .service(current)
+        case let .event(event):
+            guard let current = state.events.first(where: { $0.id == event.id }) else {
+                return nil
+            }
+            action = .event(current)
+        case let .helmRelease(release):
+            guard let current = state.helmReleases.first(where: { $0.id == release.id }) else {
+                return nil
+            }
+            action = .helmRelease(current)
+        case let .clusterResource(resource):
+            guard let current = currentClusterResource(matching: resource) else {
+                return nil
+            }
+            action = .clusterResource(current)
+        default:
+            action = item.action
+        }
+
+        return CommandPaletteItem(
+            id: item.id,
+            title: item.title,
+            subtitle: item.subtitle,
+            symbolName: item.symbolName,
+            action: action
+        )
+    }
+
+    private func currentClusterResource(
+        matching resource: ClusterResourceSummary
+    ) -> ClusterResourceSummary? {
+        let resources: [ClusterResourceSummary]
+        switch resource.kind {
+        case .statefulSet:
+            resources = state.statefulSets
+        case .daemonSet:
+            resources = state.daemonSets
+        case .job:
+            resources = state.jobs
+        case .cronJob:
+            resources = state.cronJobs
+        case .replicaSet:
+            resources = state.replicaSets
+        case .persistentVolumeClaim:
+            resources = state.persistentVolumeClaims
+        case .persistentVolume:
+            resources = state.persistentVolumes
+        case .storageClass:
+            resources = state.storageClasses
+        case .horizontalPodAutoscaler:
+            resources = state.horizontalPodAutoscalers
+        case .networkPolicy:
+            resources = state.networkPolicies
+        case .endpoint:
+            resources = state.endpoints
+        case .ingress:
+            resources = state.ingresses
+        case .configMap:
+            resources = state.configMaps
+        case .secret:
+            resources = state.secrets
+        case .node:
+            resources = state.nodes
+        case .serviceAccount:
+            resources = state.serviceAccounts
+        case .role:
+            resources = state.rbacRoles
+        case .roleBinding:
+            resources = state.rbacRoleBindings
+        case .clusterRole:
+            resources = state.rbacClusterRoles
+        case .clusterRoleBinding:
+            resources = state.rbacClusterRoleBindings
+        case .pod, .deployment, .service, .event:
+            return nil
+        }
+        return resources.first(where: { $0.id == resource.id })
+    }
+
+    public func executeCommandPaletteQuery(_ query: String) {
+        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let parsedCommand = commandPaletteCommandQuery(query: normalized), !parsedCommand.remainder.isEmpty {
+            switch parsedCommand.command {
+            case "ns", "namespace", "namespaces":
+                if let exactNamespace = namespaceOptions.first(where: {
+                    $0.compare(parsedCommand.remainder, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                }) {
+                    diagnostics.log(
+                        "commandPalette query direct namespace context=\(state.selectedContext?.name ?? "none") from=\(state.selectedNamespace) query=\(parsedCommand.remainder) matched=\(exactNamespace)"
+                    )
+                    setNamespace(exactNamespace)
+                    dismissCommandPalette()
+                    return
+                }
+                diagnostics.log(
+                    "commandPalette query manual namespace context=\(state.selectedContext?.name ?? "none") from=\(state.selectedNamespace) query=\(parsedCommand.remainder)"
+                )
+                setNamespace(parsedCommand.remainder)
+                dismissCommandPalette()
+                return
+            case "ctx", "context", "contexts":
+                if let exactContext = visibleContexts.first(where: {
+                    $0.name.compare(parsedCommand.remainder, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                }) {
+                    diagnostics.log(
+                        "commandPalette query direct context from=\(state.selectedContext?.name ?? "none") query=\(parsedCommand.remainder) matched=\(exactContext.name)"
+                    )
+                    setContext(exactContext)
+                    dismissCommandPalette()
+                    return
+                }
+            default:
+                break
+            }
+        }
+
+        guard let first = commandPaletteItems(query: normalized).first else { return }
+        executeCommandPaletteItem(first)
+    }
+
+    func matches(_ text: String, query: String) -> Bool {
+        matches(text, tokens: commandPaletteMatchTokens(for: query))
+    }
+
+    struct CommandPaletteMatchToken {
+        let normalized: String
+        let asciiBytes: [UInt8]?
+
+        init(_ value: Substring) {
+            normalized = String(value)
+            let bytes = Array(value.utf8)
+            asciiBytes = bytes.allSatisfy { $0 < 0x80 } ? bytes : nil
+        }
+    }
+
+    private func commandPaletteMatchTokens(for query: String) -> [CommandPaletteMatchToken] {
+        query.lowercased().split(whereSeparator: \.isWhitespace).map(CommandPaletteMatchToken.init)
+    }
+
+    func matches(_ text: String, tokens: [CommandPaletteMatchToken]) -> Bool {
+        guard !tokens.isEmpty else { return true }
+        var normalizedText: String?
+        return tokens.allSatisfy { token in
+            if let asciiMatch = Self.asciiCaseInsensitiveContains(text, token: token) {
+                return asciiMatch
+            }
+            if normalizedText == nil {
+                normalizedText = text.lowercased()
+            }
+            return normalizedText?.contains(token.normalized) == true
+        }
+    }
+
+    /// Returns `nil` when Unicode case folding is required. Kubernetes identifiers and
+    /// aliases are overwhelmingly ASCII, so their hot search path can compare UTF-8 bytes
+    /// without allocating a lowercased copy for every candidate row.
+    private static func asciiCaseInsensitiveContains(_ text: String, token: CommandPaletteMatchToken) -> Bool? {
+        guard let needle = token.asciiBytes else { return nil }
+        guard !needle.isEmpty else { return true }
+
+        if let contiguousResult = text.utf8.withContiguousStorageIfAvailable({ haystack in
+            asciiCaseInsensitiveContains(haystack, needle: needle)
+        }) {
+            return contiguousResult
+        }
+
+        let haystack = Array(text.utf8)
+        return haystack.withUnsafeBufferPointer {
+            asciiCaseInsensitiveContains($0, needle: needle)
+        }
+    }
+
+    private static func asciiCaseInsensitiveContains(
+        _ haystack: UnsafeBufferPointer<UInt8>,
+        needle: [UInt8]
+    ) -> Bool? {
+        guard haystack.allSatisfy({ $0 < 0x80 }) else { return nil }
+        guard needle.count <= haystack.count else { return false }
+        let finalStart = haystack.count - needle.count
+        for start in 0...finalStart {
+            var offset = 0
+            while offset < needle.count {
+                let haystackByte = lowercasedASCIIByte(haystack[start + offset])
+                let needleByte = lowercasedASCIIByte(needle[offset])
+                guard haystackByte == needleByte else { break }
+                offset += 1
+            }
+            if offset == needle.count {
+                return true
+            }
+        }
+        return false
+    }
+
+    @inline(__always)
+    private static func lowercasedASCIIByte(_ byte: UInt8) -> UInt8 {
+        (0x41...0x5A).contains(byte) ? byte + 0x20 : byte
+    }
+
+    private func commandPaletteBaseCommandItems() -> [CommandPaletteItem] {
+        var items = [
+            CommandPaletteItem(
+                id: "command:import",
+                title: "Import kubeconfig…",
+                subtitle: "Open a native file picker and add kubeconfig files",
+                symbolName: "square.and.arrow.down",
+                action: .importKubeConfig
+            ),
+            CommandPaletteItem(
+                id: "command:reload",
+                title: "Reload cluster data",
+                subtitle: "Refresh the current context and section",
+                symbolName: "arrow.clockwise",
+                action: .reload
+            ),
+            commandPaletteWorkspaceCommandItem(.openLogs, alias: ":logs"),
+            commandPaletteWorkspaceCommandItem(.saveCurrentDetail, alias: ":save-view"),
+            commandPaletteWorkspaceCommandItem(.saveCurrentDetailToExportFolder, alias: ":save-folder"),
+            commandPaletteWorkspaceCommandItem(.saveAndOpenCurrentDetail, alias: ":save-open"),
+            commandPaletteLogExportItem(.saveAs, alias: ":save-logs"),
+            commandPaletteLogExportItem(.saveToExportFolder, alias: ":export-logs"),
+            commandPaletteLogExportItem(.saveAndOpen, alias: ":save-and-open-logs"),
+            CommandPaletteItem(
+                id: "command:readonly:on",
+                title: "Enable read-only mode",
+                subtitle: "Block write actions across the app",
+                symbolName: "lock",
+                action: .readOnly(true)
+            ),
+            CommandPaletteItem(
+                id: "command:readonly:off",
+                title: "Disable read-only mode",
+                subtitle: "Allow write actions again",
+                symbolName: "lock.open",
+                action: .readOnly(false)
+            )
+        ]
+        if let deleteItem = commandPaletteDeleteSelectedItem(alias: ":delete") {
+            items.append(deleteItem)
+        }
+        return items
+    }
+
+    private func commandPaletteGlobalItems(query: String?) -> [CommandPaletteItem] {
+        let limit = 160
+        let queryTokens = query.map(commandPaletteMatchTokens(for:))
+        var items: [CommandPaletteItem] = []
+        items.reserveCapacity(limit)
+
+        func append(_ item: CommandPaletteItem) {
+            guard items.count < limit else { return }
+            if let queryTokens, !matches("\(item.title) \(item.subtitle)", tokens: queryTokens) {
+                return
+            }
+            items.append(item)
+        }
+
+        func append(contentsOf candidates: [CommandPaletteItem]) {
+            for item in candidates {
+                guard items.count < limit else { return }
+                append(item)
+            }
+        }
+
+        append(contentsOf: commandPaletteBaseCommandItems())
+        append(contentsOf: savedWorkspaceCommandItems(query: ""))
+
+        for section in RuneSection.allCases {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "section:\(section.rawValue)",
+                title: section.title,
+                subtitle: "Switch section",
+                symbolName: section.symbolName,
+                action: .section(section)
+            ))
+        }
+
+        for context in contextsIncludingEnabledDemo(state.contexts) {
+            guard items.count < limit else { return items }
+            append(commandPaletteContextItem(context, idPrefix: "context", subtitlePrefix: "Switch context"))
+        }
+
+        for namespace in state.namespaces {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "namespace:\(namespace)",
+                title: namespace,
+                subtitle: "Switch namespace",
+                symbolName: "square.3.layers.3d",
+                action: .namespace(namespace)
+            ))
+        }
+
+        for pod in state.pods.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "pod:\(pod.id)",
+                title: pod.name,
+                subtitle: "Open pod",
+                symbolName: "cube.box",
+                action: .pod(pod)
+            ))
+        }
+
+        for deployment in state.deployments.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "deployment:\(deployment.id)",
+                title: deployment.name,
+                subtitle: "Open deployment",
+                symbolName: "shippingbox",
+                action: .deployment(deployment)
+            ))
+        }
+
+        for service in state.services.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "service:\(service.id)",
+                title: service.name,
+                subtitle: "Open service",
+                symbolName: "point.3.connected.trianglepath.dotted",
+                action: .service(service)
+            ))
+        }
+
+        for endpoint in state.endpoints.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "endpoint:\(endpoint.id)",
+                title: endpoint.name,
+                subtitle: "Open endpoints",
+                symbolName: "point.3.connected.trianglepath.dotted",
+                action: .clusterResource(endpoint)
+            ))
+        }
+
+        for serviceAccount in state.serviceAccounts.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "serviceaccount:\(serviceAccount.id)",
+                title: serviceAccount.name,
+                subtitle: "Open service account",
+                symbolName: "person.crop.circle.badge.checkmark",
+                action: .clusterResource(serviceAccount)
+            ))
+        }
+
+        for release in state.helmReleases.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "helm:\(release.id)",
+                title: release.name,
+                subtitle: "Open Helm release • \(release.namespace)",
+                symbolName: "ferry",
+                action: .helmRelease(release)
+            ))
+        }
+
+        for event in state.events.prefix(40) {
+            guard items.count < limit else { return items }
+            append(CommandPaletteItem(
+                id: "event:\(event.id)",
+                title: "\(event.reason) (\(event.type))",
+                subtitle: event.objectName,
+                symbolName: "bolt.badge.clock",
+                action: .event(event)
+            ))
+        }
+
+        return items
+    }
+
+    func summaryText(for resource: ClusterResourceSummary) -> String {
+        "\(resource.name) \(resource.namespace ?? "") \(resource.primaryText) \(resource.secondaryText)"
+    }
+
+    /// When a resource search returns no rows, still show a navigation row so the user can open the target section from the command palette.
+    private func commandPaletteResourceRowsOrNavigate(rows: [CommandPaletteItem], navigate: CommandPaletteItem) -> [CommandPaletteItem] {
+        if rows.isEmpty {
+            [navigate]
+        } else {
+            rows
+        }
+    }
+
+    private func commandPaletteContextItem(
+        _ context: KubeContext,
+        idPrefix: String,
+        subtitlePrefix: String
+    ) -> CommandPaletteItem {
+        let metadata = cachedCommandPaletteContextMetadata(for: context.name)
+        let displayName = metadata?.alias ?? context.name
+        let secondaryParts = [
+            metadata?.group,
+            metadata?.tags.isEmpty == false ? metadata?.tags.joined(separator: ", ") : nil
+        ].compactMap { $0 }
+        let secondary = secondaryParts.isEmpty ? nil : secondaryParts.joined(separator: " • ")
+        let subtitleParts = [
+            subtitlePrefix,
+            displayName == context.name ? nil : context.name,
+            secondary
+        ].compactMap { $0 }
+        return CommandPaletteItem(
+            id: "\(idPrefix):\(context.id)",
+            title: displayName,
+            subtitle: subtitleParts.joined(separator: " • "),
+            symbolName: state.isFavorite(context) ? "star.fill" : (metadata?.iconName ?? "network"),
+            action: .context(context)
+        )
+    }
+
+    private func cachedCommandPaletteContextMetadata(for contextName: String) -> ContextDisplayMetadata? {
+        if let metadata = commandPaletteContextMetadataCache[contextName] {
+            return metadata
+        }
+        guard !commandPaletteContextsWithoutMetadata.contains(contextName) else { return nil }
+
+        if let metadata = contextPreferences.loadContextDisplayMetadata(for: contextName) {
+            commandPaletteContextMetadataCache[contextName] = metadata
+            return metadata
+        }
+        commandPaletteContextsWithoutMetadata.insert(contextName)
+        return nil
+    }
+
+    private func savedWorkspaceCommandItems(query: String) -> [CommandPaletteItem] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Array(
+            savedWorkspaces
+                .filter { workspace in
+                    trimmed.isEmpty || matches(savedWorkspaceSearchText(workspace), query: trimmed)
+                }
+                .sorted { lhs, rhs in
+                    if lhs.isFavorite != rhs.isFavorite {
+                        return lhs.isFavorite && !rhs.isFavorite
+                    }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+                .prefix(40)
+                .map { workspace in
+                    CommandPaletteItem(
+                        id: "workspace:\(workspace.id)",
+                        title: workspace.name,
+                        subtitle: savedWorkspaceSubtitle(workspace),
+                        symbolName: workspace.isFavorite ? "star.fill" : "rectangle.stack.badge.play",
+                        action: .savedWorkspace(workspace)
+                    )
+                }
+        )
+    }
+
+    private func savedWorkspaceFavoriteCommandItems(query: String) -> [CommandPaletteItem] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Array(
+            savedWorkspaces
+                .filter { workspace in
+                    trimmed.isEmpty || matches(savedWorkspaceSearchText(workspace), query: trimmed)
+                }
+                .sorted { lhs, rhs in
+                    if lhs.isFavorite != rhs.isFavorite {
+                        return !lhs.isFavorite && rhs.isFavorite
+                    }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+                .prefix(40)
+                .map { workspace in
+                    CommandPaletteItem(
+                        id: "workspace-favorite:\(workspace.id)",
+                        title: workspace.isFavorite ? "Unfavorite Workspace: \(workspace.name)" : "Favorite Workspace: \(workspace.name)",
+                        subtitle: savedWorkspaceSubtitle(workspace),
+                        symbolName: workspace.isFavorite ? "star.slash" : "star",
+                        action: .toggleSavedWorkspaceFavorite(workspace)
+                    )
+                }
+        )
+    }
+
+    private func savedWorkspaceSubtitle(_ workspace: SavedWorkspaceSnapshot) -> String {
+        var parts = [workspace.isFavorite ? "Favorite workspace" : "Workspace"]
+        if let contextName = workspace.contextName, !contextName.isEmpty {
+            let context = KubeContext(name: contextName)
+            let displayName = contextDisplayName(for: context)
+            if displayName == contextName {
+                parts.append(contextName)
+            } else {
+                parts.append("\(displayName) (\(contextName))")
+            }
+            if let secondary = contextSecondaryDisplayText(for: context) {
+                parts.append(secondary)
+            }
+        }
+        parts.append(workspace.namespace)
+        parts.append(workspace.section.title)
+        if let resourceName = workspace.resourceName {
+            parts.append(resourceName)
+        } else {
+            parts.append(workspace.workloadKind.title)
+        }
+        return parts.joined(separator: " • ")
+    }
+
+    private func savedWorkspaceSearchText(_ workspace: SavedWorkspaceSnapshot) -> String {
+        var parts = [workspace.name, savedWorkspaceSubtitle(workspace)]
+        if let contextName = workspace.contextName, !contextName.isEmpty {
+            parts.append(contentsOf: contextSearchTokens(for: KubeContext(name: contextName)))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private func saveWorkspaceCommandItem(name rawName: String, alias: String) -> CommandPaletteItem {
+        let trimmedName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmedName.isEmpty ? suggestedSavedWorkspaceName() : trimmedName
+        return CommandPaletteItem(
+            id: "cmd:save-workspace:\(name)",
+            title: "Save Workspace: \(name)",
+            subtitle: "Save current context, namespace, view, selection, logs, and layout • `\(alias)`",
+            symbolName: "rectangle.stack.badge.plus",
+            action: .saveWorkspace(name)
+        )
+    }
+
+    private func suggestedSavedWorkspaceName() -> String {
+        var parts: [String] = []
+        if let contextName = state.selectedContext?.name, !contextName.isEmpty {
+            parts.append(contextName)
+        }
+        if !state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append(state.selectedNamespace)
+        }
+        parts.append(state.selectedSection.title)
+        if let resourceName = selectedResourceName() {
+            parts.append(resourceName)
+        } else {
+            parts.append(state.selectedWorkloadKind.title)
+        }
+        return parts.joined(separator: " / ")
+    }
+
+    private func commandPaletteWorkspaceCommandItem(
+        _ command: WorkspaceCommand,
+        alias: String
+    ) -> CommandPaletteItem {
+        switch command {
+        case .openLogs:
+            return CommandPaletteItem(
+                id: "cmd:workspace:open-logs",
+                title: "Open Logs",
+                subtitle: "Open current pod or unified logs • `\(alias)`",
+                symbolName: "doc.text.magnifyingglass",
+                action: .workspaceCommand(command)
+            )
+        case .saveCurrentDetail:
+            return CommandPaletteItem(
+                id: "cmd:workspace:save-current-detail",
+                title: "Save Current View As…",
+                subtitle: "Choose a destination for the current detail • `\(alias)`",
+                symbolName: "square.and.arrow.down",
+                action: .workspaceCommand(command)
+            )
+        case .saveCurrentDetailToExportFolder:
+            return CommandPaletteItem(
+                id: "cmd:workspace:save-current-detail-to-export-folder",
+                title: "Save Current View to Export Folder",
+                subtitle: "Use the default export folder • `\(alias)`",
+                symbolName: "folder.badge.plus",
+                action: .workspaceCommand(command)
+            )
+        case .saveAndOpenCurrentDetail:
+            return CommandPaletteItem(
+                id: "cmd:workspace:save-and-open-current-detail",
+                title: "Save and Open Current View",
+                subtitle: "Save to the default export folder and open it • `\(alias)`",
+                symbolName: "arrow.up.right.square",
+                action: .workspaceCommand(command)
+            )
+        }
+    }
+
+    private func commandPaletteLogExportItem(
+        _ action: LogExportAction,
+        alias: String
+    ) -> CommandPaletteItem {
+        switch action {
+        case .saveAs:
+            return CommandPaletteItem(
+                id: "cmd:logs:save-as",
+                title: "Save Logs As…",
+                subtitle: "Choose a destination for current pod or unified logs • `\(alias)`",
+                symbolName: "square.and.arrow.down",
+                action: .logExport(action)
+            )
+        case .saveToExportFolder:
+            return CommandPaletteItem(
+                id: "cmd:logs:save-to-export-folder",
+                title: "Save Logs to Export Folder",
+                subtitle: "Use the default export folder • `\(alias)`",
+                symbolName: "folder.badge.plus",
+                action: .logExport(action)
+            )
+        case .saveAndOpen:
+            return CommandPaletteItem(
+                id: "cmd:logs:save-and-open",
+                title: "Save and Open Logs",
+                subtitle: "Save to the default export folder and open the text export • `\(alias)`",
+                symbolName: "arrow.up.right.square",
+                action: .logExport(action)
+            )
+        }
+    }
+
+    private func commandPaletteDeleteSelectedItem(alias: String) -> CommandPaletteItem? {
+        guard UserDefaults.standard.runeWriteSafetyShowDestructiveCommandsInCommandPalette else { return nil }
+        guard let (kind, name) = currentDeletableResource() else { return nil }
+        return CommandPaletteItem(
+            id: "cmd:delete-selected:\(kind.rawValue):\(name)",
+            title: "Delete \(kind.singularTypeName): \(name)",
+            subtitle: "Destructive • opens confirmation only • `\(alias)`",
+            symbolName: "trash",
+            action: .deleteSelectedResource
+        )
+    }
+
+    struct CommandPaletteCommandQuery {
+        let command: String
+        let remainder: String
+        let alias: String
+    }
+
+    private func commandPaletteCommandQuery(query: String) -> CommandPaletteCommandQuery? {
+        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return nil }
+
+        let hasColonPrefix = normalized.hasPrefix(":")
+        let commandText = hasColonPrefix ? String(normalized.dropFirst()) : normalized
+        let tokens = commandText.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let rawCommand = tokens.first else {
+            return hasColonPrefix ? CommandPaletteCommandQuery(command: "", remainder: "", alias: ":") : nil
+        }
+
+        let command = rawCommand.lowercased()
+        guard hasColonPrefix || isCommandPaletteBareCommandAlias(command) else { return nil }
+
+        let remainder = tokens.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let alias = hasColonPrefix ? ":\(command)" : command
+        return CommandPaletteCommandQuery(command: command, remainder: remainder, alias: alias)
+    }
+
+    private func isCommandPaletteBareCommandAlias(_ command: String) -> Bool {
+        switch command {
+        case "ws", "workspace", "workspaces",
+             "savews", "save-workspace", "saveworkspace",
+             "favws", "favoritews", "favorite-workspace", "unfavws", "unfavoritews", "unfavorite-workspace",
+             "logs",
+             "save-view",
+             "save-folder",
+             "save-open", "save-and-open",
+             "sl", "save-log", "save-logs", "savelog", "savelogs",
+             "export-logs", "save-and-open-logs",
+             "delete", "del", "rm",
+             "po", "pod", "pods",
+             "dp", "deploy", "deployment", "deployments",
+             "svc", "service", "services",
+             "ep", "endpoint", "endpoints",
+             "ctx", "context", "contexts",
+             "ns", "namespace", "namespaces",
+             "ov", "overview", "home",
+             "ev", "event", "events",
+             "helm", "hr",
+             "workloads", "wl",
+             "network", "net",
+             "config", "cfg",
+             "storage", "sto",
+             "sts", "statefulset", "statefulsets",
+             "ds", "daemonset", "daemonsets",
+             "rs", "replicaset", "replicasets",
+             "ing", "ingress", "ingresses",
+             "pvc", "pvcs", "persistentvolumeclaim", "persistentvolumeclaims",
+             "pv", "pvs", "persistentvolume", "persistentvolumes",
+             "sc", "storageclass", "storageclasses",
+             "hpa", "horizontalpodautoscaler", "horizontalpodautoscalers",
+             "np", "netpol", "networkpolicy", "networkpolicies",
+             "cm", "configmap", "configmaps",
+             "sec", "secret", "secrets",
+             "rbac",
+             "sa", "serviceaccount", "serviceaccounts",
+             "role", "roles",
+             "rb", "rolebinding", "rolebindings",
+             "cr", "clusterrole", "clusterroles",
+             "crb", "clusterrolebinding", "clusterrolebindings",
+             "no", "node", "nodes",
+             "cronjob", "cronjobs", "cj",
+             "job", "jobs", "jo",
+             "reload",
+             "import",
+             "ro", "readonly":
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func commandPaletteCommandItems(query: String) -> [CommandPaletteItem]? {
+        guard let parsedCommand = commandPaletteCommandQuery(query: query) else { return nil }
+        guard !parsedCommand.command.isEmpty else {
+            return commandPaletteCheatSheet()
+        }
+
+        let command = parsedCommand.command
+        let remainder = parsedCommand.remainder
+        let remainderTokens = commandPaletteMatchTokens(for: remainder)
+
+        switch command {
+        case "ws", "workspace", "workspaces":
+            return savedWorkspaceCommandItems(query: remainder)
+        case "savews", "save-workspace", "saveworkspace":
+            return [saveWorkspaceCommandItem(name: remainder, alias: parsedCommand.alias)]
+        case "favws", "favoritews", "favorite-workspace", "unfavws", "unfavoritews", "unfavorite-workspace":
+            return savedWorkspaceFavoriteCommandItems(query: remainder)
+        case "logs", "log", "l":
+            return [commandPaletteWorkspaceCommandItem(.openLogs, alias: parsedCommand.alias)]
+        case "save-view", "sv":
+            return [commandPaletteWorkspaceCommandItem(.saveCurrentDetail, alias: parsedCommand.alias)]
+        case "save-folder", "sf":
+            return [commandPaletteWorkspaceCommandItem(.saveCurrentDetailToExportFolder, alias: parsedCommand.alias)]
+        case "save-open", "save-and-open", "so":
+            return [commandPaletteWorkspaceCommandItem(.saveAndOpenCurrentDetail, alias: parsedCommand.alias)]
+        case "sl", "save-log", "save-logs", "savelog", "savelogs":
+            return [commandPaletteLogExportItem(.saveAs, alias: parsedCommand.alias)]
+        case "el", "export-logs":
+            return [commandPaletteLogExportItem(.saveToExportFolder, alias: parsedCommand.alias)]
+        case "sol", "save-and-open-logs":
+            return [commandPaletteLogExportItem(.saveAndOpen, alias: parsedCommand.alias)]
+        case "delete", "del", "rm":
+            guard let item = commandPaletteDeleteSelectedItem(alias: parsedCommand.alias) else { return [] }
+            return [item]
+        case "po", "pod", "pods":
+            let rows = Array(
+                state.pods
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { pod in
+                        CommandPaletteItem(
+                            id: "cmd:pod:\(pod.id)",
+                            title: pod.name,
+                            subtitle: "Pods • `:po`",
+                            symbolName: "cube.box",
+                            action: .pod(pod)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:pod",
+                title: "Pods",
+                subtitle: "Open Workloads → Pods",
+                symbolName: "cube.box",
+                action: .resourceKind(section: .workloads, kind: .pod)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "dp", "deploy", "deployment", "deployments":
+            let rows = Array(
+                state.deployments
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { deployment in
+                        CommandPaletteItem(
+                            id: "cmd:deployment:\(deployment.id)",
+                            title: deployment.name,
+                            subtitle: "Deployments • `:deploy`",
+                            symbolName: "shippingbox",
+                            action: .deployment(deployment)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:deploy",
+                title: "Deployments",
+                subtitle: "Open Workloads → Deployments",
+                symbolName: "shippingbox",
+                action: .resourceKind(section: .workloads, kind: .deployment)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "svc", "service", "services":
+            let rows = Array(
+                state.services
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { service in
+                        CommandPaletteItem(
+                            id: "cmd:service:\(service.id)",
+                            title: service.name,
+                            subtitle: "Services • `:svc`",
+                            symbolName: "point.3.connected.trianglepath.dotted",
+                            action: .service(service)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:svc",
+                title: "Services",
+                subtitle: "Open Networking → Services",
+                symbolName: "point.3.connected.trianglepath.dotted",
+                action: .resourceKind(section: .networking, kind: .service)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "ep", "endpoint", "endpoints":
+            let rows = Array(
+                state.endpoints
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:ep:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "Endpoints • `:ep`",
+                            symbolName: "point.3.connected.trianglepath.dotted",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:ep",
+                title: "Endpoints",
+                subtitle: "Open Networking → Endpoints",
+                symbolName: "point.3.connected.trianglepath.dotted",
+                action: .resourceKind(section: .networking, kind: .endpoint)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "ctx", "context", "contexts":
+            let rows = visibleContexts
+                .filter { context in
+                    remainderTokens.isEmpty || contextSearchTokens(for: context).contains { matches($0, tokens: remainderTokens) }
+                }
+                .map { context in
+                    commandPaletteContextItem(context, idPrefix: "cmd:context", subtitlePrefix: "Contexts • `:ctx`")
+                }
+            let navigate = CommandPaletteItem(
+                id: "nav:ctx",
+                title: "Contexts",
+                subtitle: "Open Overview",
+                symbolName: "network",
+                action: .section(.overview)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "ns", "namespace", "namespaces":
+            let rows = namespaceOptions
+                .filter { remainderTokens.isEmpty || matches($0, tokens: remainderTokens) }
+                .map { namespace in
+                    CommandPaletteItem(
+                        id: "cmd:namespace:\(namespace)",
+                        title: namespace,
+                        subtitle: "Namespaces • `:ns`",
+                        symbolName: isFavoriteNamespace(namespace) ? "star.fill" : "square.3.layers.3d",
+                        action: .namespace(namespace)
+                    )
+                }
+            let navigate = CommandPaletteItem(
+                id: "nav:ns",
+                title: "Namespaces",
+                subtitle: "Open Overview",
+                symbolName: "square.3.layers.3d",
+                action: .section(.overview)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "ov", "overview", "home":
+            return [
+                CommandPaletteItem(
+                    id: "cmd:overview",
+                    title: "Overview",
+                    subtitle: "Open Overview section",
+                    symbolName: RuneSection.overview.symbolName,
+                    action: .section(.overview)
+                )
+            ]
+        case "ev", "event", "events":
+            let rows = Array(
+                state.events
+                    .filter { remainderTokens.isEmpty || matches("\($0.reason) \($0.objectName) \($0.message)", tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { event in
+                        CommandPaletteItem(
+                            id: "cmd:event:\(event.id)",
+                            title: "\(event.reason) (\(event.type))",
+                            subtitle: "Events • \(event.objectName)",
+                            symbolName: "bolt.badge.clock",
+                            action: .event(event)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:events",
+                title: "Events",
+                subtitle: "Open Events",
+                symbolName: "bolt.badge.clock",
+                action: .section(.events)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "helm", "hr":
+            let rows = Array(
+                state.helmReleases
+                    .filter { remainderTokens.isEmpty || matches("\($0.name) \($0.namespace) \($0.chart)", tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { release in
+                        CommandPaletteItem(
+                            id: "cmd:helm:\(release.id)",
+                            title: release.name,
+                            subtitle: "Helm • \(release.namespace)",
+                            symbolName: "ferry",
+                            action: .helmRelease(release)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:helm",
+                title: "Helm releases",
+                subtitle: "Open Helm",
+                symbolName: "ferry",
+                action: .section(.helm)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "workloads", "wl":
+            return workloadKinds.map { kind in
+                CommandPaletteItem(
+                    id: "cmd:workloads:\(kind.rawValue)",
+                    title: kind.title,
+                    subtitle: "Switch workload kind",
+                    symbolName: kind == .pod ? "cube.box" : "shippingbox",
+                    action: .resourceKind(section: .workloads, kind: kind)
+                )
+            }
+        case "network", "net":
+            return networkingKinds.map { kind in
+                CommandPaletteItem(
+                    id: "cmd:network:\(kind.rawValue)",
+                    title: kind.title,
+                    subtitle: "Switch networking kind",
+                    symbolName: "point.3.connected.trianglepath.dotted",
+                    action: .resourceKind(section: .networking, kind: kind)
+                )
+            }
+        case "config", "cfg":
+            return configKinds.map { kind in
+                CommandPaletteItem(
+                    id: "cmd:config:\(kind.rawValue)",
+                    title: kind.title,
+                    subtitle: "Switch config kind",
+                    symbolName: "slider.horizontal.3",
+                    action: .resourceKind(section: .config, kind: kind)
+                )
+            }
+        case "storage", "sto":
+            return storageKinds.map { kind in
+                CommandPaletteItem(
+                    id: "cmd:storage:\(kind.rawValue)",
+                    title: kind.title,
+                    subtitle: "Switch storage kind",
+                    symbolName: "internaldrive",
+                    action: .resourceKind(section: .storage, kind: kind)
+                )
+            }
+        case "sts", "statefulset", "statefulsets":
+            let rows = Array(
+                state.statefulSets
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:sts:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "StatefulSets • `:sts`",
+                            symbolName: "shippingbox",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:sts",
+                title: "StatefulSets",
+                subtitle: "Open Workloads → StatefulSets",
+                symbolName: "shippingbox",
+                action: .resourceKind(section: .workloads, kind: .statefulSet)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "ds", "daemonset", "daemonsets":
+            let rows = Array(
+                state.daemonSets
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:ds:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "DaemonSets • `:ds`",
+                            symbolName: "shippingbox",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:ds",
+                title: "DaemonSets",
+                subtitle: "Open Workloads → DaemonSets",
+                symbolName: "shippingbox",
+                action: .resourceKind(section: .workloads, kind: .daemonSet)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "rs", "replicaset", "replicasets":
+            let rows = Array(
+                state.replicaSets
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:rs:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "ReplicaSets • `:rs`",
+                            symbolName: "square.stack.3d.up",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:rs",
+                title: "ReplicaSets",
+                subtitle: "Open Workloads → ReplicaSets",
+                symbolName: "square.stack.3d.up",
+                action: .resourceKind(section: .workloads, kind: .replicaSet)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "ing", "ingress", "ingresses":
+            let rows = Array(
+                state.ingresses
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:ing:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "Ingresses • `:ing`",
+                            symbolName: "network",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:ing",
+                title: "Ingresses",
+                subtitle: "Open Networking → Ingresses",
+                symbolName: "network",
+                action: .resourceKind(section: .networking, kind: .ingress)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "pvc", "pvcs", "persistentvolumeclaim", "persistentvolumeclaims":
+            let rows = Array(
+                state.persistentVolumeClaims
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:pvc:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "PVCs • `:pvc`",
+                            symbolName: "externaldrive",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:pvc",
+                title: "PVCs",
+                subtitle: "Open Storage → PVCs",
+                symbolName: "externaldrive",
+                action: .resourceKind(section: .storage, kind: .persistentVolumeClaim)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "pv", "pvs", "persistentvolume", "persistentvolumes":
+            let rows = Array(
+                state.persistentVolumes
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:pv:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "PVs • `:pv`",
+                            symbolName: "externaldrive.fill",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:pv",
+                title: "PersistentVolumes",
+                subtitle: "Open Storage → PVs",
+                symbolName: "externaldrive.fill",
+                action: .resourceKind(section: .storage, kind: .persistentVolume)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "sc", "storageclass", "storageclasses":
+            let rows = Array(
+                state.storageClasses
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:sc:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "StorageClasses • `:sc`",
+                            symbolName: "internaldrive",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:sc",
+                title: "StorageClasses",
+                subtitle: "Open Storage → StorageClasses",
+                symbolName: "internaldrive",
+                action: .resourceKind(section: .storage, kind: .storageClass)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "hpa", "horizontalpodautoscaler", "horizontalpodautoscalers":
+            let rows = Array(
+                state.horizontalPodAutoscalers
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:hpa:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "HPAs • `:hpa`",
+                            symbolName: "gauge.with.dots.needle.67percent",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:hpa",
+                title: "HPAs",
+                subtitle: "Open Workloads → HPAs",
+                symbolName: "gauge.with.dots.needle.67percent",
+                action: .resourceKind(section: .workloads, kind: .horizontalPodAutoscaler)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "np", "netpol", "networkpolicy", "networkpolicies":
+            let rows = Array(
+                state.networkPolicies
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:np:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "NetworkPolicies • `:np`",
+                            symbolName: "shield.lefthalf.filled",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:np",
+                title: "NetworkPolicies",
+                subtitle: "Open Networking → NetworkPolicies",
+                symbolName: "shield.lefthalf.filled",
+                action: .resourceKind(section: .networking, kind: .networkPolicy)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "cm", "configmap", "configmaps":
+            let rows = Array(
+                state.configMaps
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:cm:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "ConfigMaps • `:cm`",
+                            symbolName: "doc.text",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:cm",
+                title: "ConfigMaps",
+                subtitle: "Open Config → ConfigMaps",
+                symbolName: "doc.text",
+                action: .resourceKind(section: .config, kind: .configMap)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "sec", "secret", "secrets":
+            let rows = Array(
+                state.secrets
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:sec:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "Secrets • `:sec`",
+                            symbolName: "key",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:sec",
+                title: "Secrets",
+                subtitle: "Open Config → Secrets",
+                symbolName: "key",
+                action: .resourceKind(section: .config, kind: .secret)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "rbac":
+            return rbacKinds.map { kind in
+                CommandPaletteItem(
+                    id: "cmd:rbac:\(kind.rawValue)",
+                    title: kind.title,
+                    subtitle: "RBAC resource kind",
+                    symbolName: "person.2.badge.gearshape",
+                    action: .resourceKind(section: .rbac, kind: kind)
+                )
+            }
+        case "sa", "serviceaccount", "serviceaccounts":
+            let rows = Array(
+                state.serviceAccounts
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:sa:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "ServiceAccounts • `:sa`",
+                            symbolName: "person.crop.circle.badge.checkmark",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:sa",
+                title: "ServiceAccounts",
+                subtitle: "Open RBAC → ServiceAccounts",
+                symbolName: "person.crop.circle.badge.checkmark",
+                action: .resourceKind(section: .rbac, kind: .serviceAccount)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "role", "roles":
+            let rows = Array(
+                state.rbacRoles
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:role:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "Roles • namespace \(state.selectedNamespace)",
+                            symbolName: "gearshape",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:role",
+                title: "Roles",
+                subtitle: "Open RBAC → Roles",
+                symbolName: "gearshape",
+                action: .resourceKind(section: .rbac, kind: .role)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "rb", "rolebinding", "rolebindings":
+            let rows = Array(
+                state.rbacRoleBindings
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:rb:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "RoleBindings • namespace \(state.selectedNamespace)",
+                            symbolName: "link",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:rb",
+                title: "RoleBindings",
+                subtitle: "Open RBAC → RoleBindings",
+                symbolName: "link",
+                action: .resourceKind(section: .rbac, kind: .roleBinding)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "cr", "clusterrole", "clusterroles":
+            let rows = Array(
+                state.rbacClusterRoles
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:cr:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "ClusterRoles • `:cr`",
+                            symbolName: "gearshape.2",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:cr",
+                title: "ClusterRoles",
+                subtitle: "Open RBAC → ClusterRoles",
+                symbolName: "gearshape.2",
+                action: .resourceKind(section: .rbac, kind: .clusterRole)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "crb", "clusterrolebinding", "clusterrolebindings":
+            let rows = Array(
+                state.rbacClusterRoleBindings
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:crb:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "ClusterRoleBindings • `:crb`",
+                            symbolName: "person.2.badge.gearshape",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:crb",
+                title: "ClusterRoleBindings",
+                subtitle: "Open RBAC → ClusterRoleBindings",
+                symbolName: "person.2.badge.gearshape",
+                action: .resourceKind(section: .rbac, kind: .clusterRoleBinding)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "no", "node", "nodes":
+            let rows = Array(
+                state.nodes
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:node:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "Nodes • `:no`",
+                            symbolName: "server.rack",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:node",
+                title: "Nodes",
+                subtitle: "Open Storage → Nodes",
+                symbolName: "server.rack",
+                action: .resourceKind(section: .storage, kind: .node)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "cronjob", "cronjobs", "cj":
+            let rows = Array(
+                state.cronJobs
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:cronjob:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "CronJobs • `:cj`",
+                            symbolName: "calendar.badge.clock",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:cronjob",
+                title: "CronJobs",
+                subtitle: "Open Workloads → CronJobs",
+                symbolName: "calendar.badge.clock",
+                action: .resourceKind(section: .workloads, kind: .cronJob)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "job", "jobs", "jo":
+            let rows = Array(
+                state.jobs
+                    .filter { remainderTokens.isEmpty || matches($0.name, tokens: remainderTokens) }
+                    .prefix(40)
+                    .map { resource in
+                        CommandPaletteItem(
+                            id: "cmd:job:\(resource.id)",
+                            title: resource.name,
+                            subtitle: "Jobs • `:job`",
+                            symbolName: "briefcase",
+                            action: .clusterResource(resource)
+                        )
+                    }
+            )
+            let navigate = CommandPaletteItem(
+                id: "nav:job",
+                title: "Jobs",
+                subtitle: "Open Workloads → Jobs",
+                symbolName: "briefcase",
+                action: .resourceKind(section: .workloads, kind: .job)
+            )
+            return commandPaletteResourceRowsOrNavigate(rows: rows, navigate: navigate)
+        case "reload":
+            return [
+                CommandPaletteItem(
+                    id: "cmd:reload",
+                    title: "Reload cluster data",
+                    subtitle: "Refresh current context and resources",
+                    symbolName: "arrow.clockwise",
+                    action: .reload
+                )
+            ]
+        case "import":
+            return [
+                CommandPaletteItem(
+                    id: "cmd:import",
+                    title: "Import kubeconfig…",
+                    subtitle: "Open native file picker",
+                    symbolName: "square.and.arrow.down",
+                    action: .importKubeConfig
+                )
+            ]
+        case "ro", "readonly":
+            return [
+                CommandPaletteItem(
+                    id: "cmd:readonly:on",
+                    title: "Enable read-only mode",
+                    subtitle: "Block write actions",
+                    symbolName: "lock",
+                    action: .readOnly(true)
+                ),
+                CommandPaletteItem(
+                    id: "cmd:readonly:off",
+                    title: "Disable read-only mode",
+                    subtitle: "Allow write actions",
+                    symbolName: "lock.open",
+                    action: .readOnly(false)
+                )
+            ]
+        default:
+            return commandPaletteCheatSheet()
+        }
+    }
+
+    private func commandPaletteCheatSheet() -> [CommandPaletteItem] {
+        [
+            CommandPaletteItem(id: "help:po", title: ":po <name>", subtitle: "Pods", symbolName: "cube.box", action: .resourceKind(section: .workloads, kind: .pod)),
+            CommandPaletteItem(id: "help:deploy", title: ":deploy <name>", subtitle: "Deployments", symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .deployment)),
+            CommandPaletteItem(id: "help:sts", title: ":sts <name>", subtitle: "StatefulSets", symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .statefulSet)),
+            CommandPaletteItem(id: "help:ds", title: ":ds <name>", subtitle: "DaemonSets", symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .daemonSet)),
+            CommandPaletteItem(id: "help:svc", title: ":svc / :service <name>", subtitle: "Services", symbolName: "point.3.connected.trianglepath.dotted", action: .resourceKind(section: .networking, kind: .service)),
+            CommandPaletteItem(id: "help:ep", title: ":ep <name>", subtitle: "Endpoints", symbolName: "point.3.connected.trianglepath.dotted", action: .resourceKind(section: .networking, kind: .endpoint)),
+            CommandPaletteItem(id: "help:ing", title: ":ing <name>", subtitle: "Ingresses", symbolName: "network", action: .resourceKind(section: .networking, kind: .ingress)),
+            CommandPaletteItem(id: "help:cm", title: ":cm <name>", subtitle: "ConfigMaps", symbolName: "doc.text", action: .resourceKind(section: .config, kind: .configMap)),
+            CommandPaletteItem(id: "help:sec", title: ":sec <name>", subtitle: "Secrets", symbolName: "key", action: .resourceKind(section: .config, kind: .secret)),
+            CommandPaletteItem(id: "help:logs", title: ":logs / :log / :l", subtitle: "Open current pod or unified logs", symbolName: "doc.text.magnifyingglass", action: .workspaceCommand(.openLogs)),
+            CommandPaletteItem(id: "help:save-view", title: ":save-view / :sv", subtitle: "Save the current detail with a file dialog", symbolName: "square.and.arrow.down", action: .workspaceCommand(.saveCurrentDetail)),
+            CommandPaletteItem(id: "help:save-folder", title: ":save-folder / :sf", subtitle: "Save the current detail to the export folder", symbolName: "folder.badge.plus", action: .workspaceCommand(.saveCurrentDetailToExportFolder)),
+            CommandPaletteItem(id: "help:save-open", title: ":save-open / :save-and-open / :so", subtitle: "Save and open the current detail", symbolName: "arrow.up.right.square", action: .workspaceCommand(.saveAndOpenCurrentDetail)),
+            CommandPaletteItem(id: "help:save-logs", title: ":save-logs / :sl", subtitle: "Save current pod or unified logs with a file dialog", symbolName: "square.and.arrow.down", action: .logExport(.saveAs)),
+            CommandPaletteItem(id: "help:export-logs", title: ":export-logs / :el", subtitle: "Save current logs to the export folder", symbolName: "folder.badge.plus", action: .logExport(.saveToExportFolder)),
+            CommandPaletteItem(id: "help:save-and-open-logs", title: ":save-and-open-logs / :sol", subtitle: "Save and open current logs", symbolName: "arrow.up.right.square", action: .logExport(.saveAndOpen)),
+            CommandPaletteItem(id: "help:no", title: ":no <name>", subtitle: "Nodes (Storage)", symbolName: "server.rack", action: .resourceKind(section: .storage, kind: .node)),
+            CommandPaletteItem(id: "help:ns", title: ":ns <namespace>", subtitle: "Switch namespace", symbolName: "square.3.layers.3d", action: .section(.overview)),
+            CommandPaletteItem(id: "help:ov", title: ":ov / :overview", subtitle: "Open Overview", symbolName: RuneSection.overview.symbolName, action: .section(.overview)),
+            CommandPaletteItem(id: "help:ctx", title: ":ctx <context>", subtitle: "Switch context", symbolName: "network", action: .section(.overview)),
+            CommandPaletteItem(id: "help:ws", title: ":ws <workspace>", subtitle: "Open saved workspace", symbolName: "rectangle.stack.badge.play", action: .section(.overview)),
+            CommandPaletteItem(id: "help:savews", title: ":savews <name>", subtitle: "Save current workspace", symbolName: "rectangle.stack.badge.plus", action: .section(.overview)),
+            CommandPaletteItem(id: "help:favws", title: ":favws <workspace>", subtitle: "Toggle workspace favorite", symbolName: "star", action: .section(.overview)),
+            CommandPaletteItem(id: "help:sa", title: ":sa <name>", subtitle: "ServiceAccounts", symbolName: "person.crop.circle.badge.checkmark", action: .resourceKind(section: .rbac, kind: .serviceAccount)),
+            CommandPaletteItem(id: "help:rbac", title: ":rbac", subtitle: "RBAC kinds", symbolName: "person.2.badge.gearshape", action: .resourceKind(section: .rbac, kind: .role)),
+            CommandPaletteItem(id: "help:helm", title: ":helm <release>", subtitle: "Helm releases", symbolName: "ferry", action: .section(.helm)),
+            CommandPaletteItem(id: "help:cj", title: ":cj <name>", subtitle: "CronJobs", symbolName: "calendar.badge.clock", action: .resourceKind(section: .workloads, kind: .cronJob)),
+            CommandPaletteItem(id: "help:job", title: ":job <name>", subtitle: "Jobs", symbolName: "briefcase", action: .resourceKind(section: .workloads, kind: .job)),
+            CommandPaletteItem(id: "help:rs", title: ":rs <name>", subtitle: "ReplicaSets", symbolName: "square.stack.3d.up", action: .resourceKind(section: .workloads, kind: .replicaSet)),
+            CommandPaletteItem(id: "help:storage", title: ":pvc :pv :sc :hpa :np", subtitle: "Storage & HPA jumps", symbolName: "externaldrive", action: .resourceKind(section: .storage, kind: .persistentVolumeClaim))
+        ]
+    }
+
+    func resourceCounts() -> [String: Int] {
+        [
+            "pods": state.pods.count,
+            "deployments": state.deployments.count,
+            "statefulsets": state.statefulSets.count,
+            "daemonsets": state.daemonSets.count,
+            "jobs": state.jobs.count,
+            "cronjobs": state.cronJobs.count,
+            "replicasets": state.replicaSets.count,
+            "services": state.services.count,
+            "endpoints": state.endpoints.count,
+            "ingresses": state.ingresses.count,
+            "configmaps": state.configMaps.count,
+            "secrets": state.secrets.count,
+            "nodes": state.nodes.count,
+            "events": state.events.count,
+            "serviceAccounts": state.serviceAccounts.count,
+            "roles": state.rbacRoles.count,
+            "roleBindings": state.rbacRoleBindings.count,
+            "clusterRoles": state.rbacClusterRoles.count,
+            "clusterRoleBindings": state.rbacClusterRoleBindings.count,
+            "persistentVolumeClaims": state.persistentVolumeClaims.count,
+            "persistentVolumes": state.persistentVolumes.count,
+            "storageClasses": state.storageClasses.count,
+            "horizontalPodAutoscalers": state.horizontalPodAutoscalers.count,
+            "networkPolicies": state.networkPolicies.count
+        ]
+    }
+
+    func selectedResourceKindLabel() -> String? {
+        switch state.selectedSection {
+        case .workloads, .networking, .config, .storage, .rbac:
+            return currentWritableResource()?.0.kubernetesResourceName
+        case .events:
+            return state.selectedEvent == nil ? nil : "event"
+        case .helm:
+            if let release = state.selectedHelmRelease {
+                return release.savedWorkspaceKindLabel
+            }
+            return state.selectedOperatorResource?.apiPath
+        default:
+            return nil
+        }
+    }
+
+    func selectedResourceID() -> String? {
+        switch state.selectedSection {
+        case .events:
+            return state.selectedEvent?.id
+        default:
+            return nil
+        }
+    }
+
+    func selectedResourceName() -> String? {
+        switch state.selectedSection {
+        case .workloads, .networking, .config, .storage, .rbac:
+            return currentWritableResource()?.1
+        case .events:
+            return state.selectedEvent?.objectName
+        case .helm:
+            return state.selectedHelmRelease?.name ?? state.selectedOperatorResource?.name
+        default:
+            return nil
+        }
+    }
+
+    func selectedResourceNamespace() -> String? {
+        switch state.selectedSection {
+        case .workloads:
+            switch state.selectedWorkloadKind {
+            case .pod: return state.selectedPod?.namespace
+            case .deployment: return state.selectedDeployment?.namespace
+            case .statefulSet: return state.selectedStatefulSet?.namespace
+            case .daemonSet: return state.selectedDaemonSet?.namespace
+            case .job: return state.selectedJob?.namespace
+            case .cronJob: return state.selectedCronJob?.namespace
+            case .replicaSet: return state.selectedReplicaSet?.namespace
+            case .horizontalPodAutoscaler: return state.selectedHorizontalPodAutoscaler?.namespace
+            default: return nil
+            }
+        case .networking:
+            switch state.selectedWorkloadKind {
+            case .service: return state.selectedService?.namespace
+            case .endpoint: return state.selectedEndpoint?.namespace
+            case .ingress: return state.selectedIngress?.namespace
+            case .networkPolicy: return state.selectedNetworkPolicy?.namespace
+            default: return nil
+            }
+        case .config:
+            switch state.selectedWorkloadKind {
+            case .configMap: return state.selectedConfigMap?.namespace
+            case .secret: return state.selectedSecret?.namespace
+            default: return nil
+            }
+        case .storage:
+            switch state.selectedWorkloadKind {
+            case .persistentVolumeClaim: return state.selectedPersistentVolumeClaim?.namespace
+            case .persistentVolume: return state.selectedPersistentVolume?.namespace
+            case .storageClass: return state.selectedStorageClass?.namespace
+            case .node: return state.selectedNode?.namespace
+            default: return nil
+            }
+        case .rbac:
+            return state.selectedRBACResource?.namespace
+        case .events:
+            return state.selectedEvent?.involvedNamespace
+        case .helm:
+            return state.selectedHelmRelease?.namespace ?? state.selectedOperatorResource?.namespace
+        default:
+            return nil
+        }
+    }
+}

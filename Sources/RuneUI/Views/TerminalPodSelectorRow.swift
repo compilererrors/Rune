@@ -189,15 +189,17 @@ struct TerminalPodSelectorControl: View {
         guard let status = terminalSessionStatus(for: pod) else {
             return pod.displayStatus
         }
-        return "\(pod.displayStatus) - \(status)"
+        return "\(pod.displayStatus) · \(status)"
     }
 
+    /// Names the shell, so the pod's own status and the session's never read
+    /// as one contradicting phrase ("Running - Failed").
     private func terminalSessionStatus(for pod: PodSummary) -> String? {
         let matching = terminalSessions.filter { $0.namespace == pod.namespace && $0.podName == pod.name }
-        if matching.contains(where: { $0.status == .connected }) { return "Connected" }
-        if matching.contains(where: { $0.status == .connecting }) { return "Connecting" }
-        if matching.contains(where: { $0.status == .failed }) { return "Failed" }
-        if matching.contains(where: { $0.status == .disconnected }) { return "Disconnected" }
+        if matching.contains(where: { $0.status == .connected }) { return "shell connected" }
+        if matching.contains(where: { $0.status == .connecting }) { return "shell connecting" }
+        if matching.contains(where: { $0.status == .failed }) { return "shell failed" }
+        if matching.contains(where: { $0.status == .disconnected }) { return "shell disconnected" }
         return nil
     }
 }

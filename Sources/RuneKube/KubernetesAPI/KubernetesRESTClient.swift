@@ -301,7 +301,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
         ] + (resourceVersion.map { [URLQueryItem(name: "resourceVersion", value: $0)] } ?? [])
         let apiPath = components.percentEncodedPath
             + (components.percentEncodedQuery.map { "?\($0)" } ?? "")
-        guard let url = URL(string: apiPath, relativeTo: resolved.serverURL)?.absoluteURL else {
+        guard let url = KubernetesRESTServerPath.url(server: resolved.serverURL, apiPath: apiPath) else {
             throw RuneError.invalidInput(message: "Invalid Kubernetes watch path.")
         }
 
@@ -1599,7 +1599,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
             if sessionKey == nil { restSession.session.invalidateAndCancel() }
         }
 
-        guard let url = URL(string: apiPath, relativeTo: resolved.serverURL)?.absoluteURL else {
+        guard let url = KubernetesRESTServerPath.url(server: resolved.serverURL, apiPath: apiPath) else {
             throw RuneError.invalidInput(message: "Invalid Kubernetes API path: \(apiPath)")
         }
 
@@ -1904,7 +1904,9 @@ final class KubernetesRESTClient: @unchecked Sendable {
         }
         components.scheme = components.scheme == "http" ? "ws" : "wss"
         let pathAndQuery = apiPath.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
-        components.path = String(pathAndQuery.first ?? "")
+        // After the server URL's own path, as every other request.
+        let serverPath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
+        components.path = serverPath + String(pathAndQuery.first ?? "")
         if pathAndQuery.count > 1 {
             components.percentEncodedQuery = String(pathAndQuery[1])
         }
@@ -4444,6 +4446,37 @@ private struct RESTCredentialResolution: Sendable {
     }
 }
 
+/// Where an API path is on a server. The server URL of a kubeconfig may
+/// carry a path of its own: a proxy that reaches several clusters serves
+/// each under one (Rancher's /k8s/clusters/<id>, the GKE Connect Gateway).
+/// The API path goes after it, as kubectl's requests do. Resolving the API
+/// path against the server URL replaced that path, so every request went to
+/// the proxy itself instead of the cluster behind it.
+enum KubernetesRESTServerPath {
+    /// The server URL's own path, percent-encoded and without a trailing
+    /// slash. Empty for a server at the root.
+    static func prefix(of server: URL) -> String {
+        guard let path = URLComponents(url: server, resolvingAgainstBaseURL: true)?.percentEncodedPath else {
+            return ""
+        }
+        return path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
+    /// The URL of `apiPath`, which may carry a query, on `server`.
+    static func url(server: URL, apiPath: String) -> URL? {
+        let prefix = prefix(of: server)
+        guard !prefix.isEmpty else {
+            return URL(string: apiPath, relativeTo: server)?.absoluteURL
+        }
+        guard var origin = URLComponents(url: server, resolvingAgainstBaseURL: true) else { return nil }
+        origin.percentEncodedPath = ""
+        origin.query = nil
+        origin.fragment = nil
+        guard let originText = origin.string else { return nil }
+        return URL(string: originText + prefix + (apiPath.hasPrefix("/") ? apiPath : "/" + apiPath))
+    }
+}
+
 struct KubernetesRESTRequestCoalescingKey: Hashable, Sendable {
     let method: String
     let server: String
@@ -4487,8 +4520,9 @@ struct KubernetesRESTRequestCoalescingKey: Hashable, Sendable {
 
 actor KubernetesRESTRequestCoalescer {
     private struct Entry {
-        var task: Task<RESTResponse, Error>
-        var waiters: Set<UUID>
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<RESTResponse, Error>]
     }
 
     private var inFlight: [KubernetesRESTRequestCoalescingKey: Entry] = [:]
@@ -4497,55 +4531,53 @@ actor KubernetesRESTRequestCoalescer {
         for key: KubernetesRESTRequestCoalescingKey,
         operation: @escaping @Sendable () async throws -> RESTResponse
     ) async throws -> RESTResponse {
+        try Task.checkCancellation()
         let waiterID = UUID()
-        let task: Task<RESTResponse, Error>
-
-        if var existing = inFlight[key] {
-            existing.waiters.insert(waiterID)
-            inFlight[key] = existing
-            task = existing.task
-        } else {
-            let newTask = Task {
-                try await operation()
-            }
-            inFlight[key] = Entry(task: newTask, waiters: [waiterID])
-            task = newTask
-        }
-
-        do {
-            let value = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                Task {
-                    await self.cancelWaiter(waiterID, for: key)
+        let response = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if inFlight[key] != nil {
+                    inFlight[key]?.waiters[waiterID] = continuation
+                    return
                 }
+                let task = Task {
+                    let result: Result<RESTResponse, Error>
+                    do {
+                        result = .success(try await operation())
+                    } catch {
+                        result = .failure(error)
+                    }
+                    finish(result, id: waiterID, for: key)
+                }
+                inFlight[key] = Entry(id: waiterID, task: task, waiters: [waiterID: continuation])
             }
-            finishWaiter(waiterID, for: key)
-            return value
-        } catch {
-            finishWaiter(waiterID, for: key)
-            throw error
+        } onCancel: {
+            Task { await self.cancelWaiter(waiterID, for: key) }
         }
+        try Task.checkCancellation()
+        return response
     }
 
     private func cancelWaiter(_ waiterID: UUID, for key: KubernetesRESTRequestCoalescingKey) {
-        guard var entry = inFlight[key] else { return }
-        entry.waiters.remove(waiterID)
+        guard var entry = inFlight[key],
+              let continuation = entry.waiters.removeValue(forKey: waiterID) else { return }
         if entry.waiters.isEmpty {
-            entry.task.cancel()
             inFlight[key] = nil
+            entry.task.cancel()
         } else {
             inFlight[key] = entry
         }
+        continuation.resume(throwing: CancellationError())
     }
 
-    private func finishWaiter(_ waiterID: UUID, for key: KubernetesRESTRequestCoalescingKey) {
-        guard var entry = inFlight[key] else { return }
-        entry.waiters.remove(waiterID)
-        if entry.waiters.isEmpty || entry.task.isCancelled {
-            inFlight[key] = nil
-        } else {
-            inFlight[key] = entry
+    private func finish(
+        _ result: Result<RESTResponse, Error>,
+        id: UUID,
+        for key: KubernetesRESTRequestCoalescingKey
+    ) {
+        guard let entry = inFlight[key], entry.id == id else { return }
+        inFlight[key] = nil
+        for continuation in entry.waiters.values {
+            continuation.resume(with: result)
         }
     }
 }
@@ -5553,7 +5585,8 @@ private final class LegacySPDYPortForwardHandle: RunningCommandControlling, @unc
         }
         let rawPort = resolved.serverURL.port ?? (resolved.serverURL.scheme == "http" ? 80 : 443)
         let hostHeader = (rawPort == 80 || rawPort == 443) ? host : "\(host):\(rawPort)"
-        let path = "/api/v1/namespaces/\(namespace.runePercentEncodedPathSegment)/pods/\(podName.runePercentEncodedPathSegment)/portforward"
+        let path = KubernetesRESTServerPath.prefix(of: resolved.serverURL)
+            + "/api/v1/namespaces/\(namespace.runePercentEncodedPathSegment)/pods/\(podName.runePercentEncodedPathSegment)/portforward"
 
         var lines = [
             "POST \(path) HTTP/1.1",

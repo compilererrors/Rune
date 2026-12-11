@@ -436,6 +436,20 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
 
     public var id: String { "\(namespace)/\(name)" }
 
+    /// Whether `candidate` is this pod's id. Finding a pod in a long list asks
+    /// this of every pod, so it is answered in place instead of building each
+    /// pod's id first. Ids are compared byte for byte.
+    public func hasID(_ candidate: String) -> Bool {
+        let candidate = candidate.utf8
+        let namespace = namespace.utf8
+        let name = name.utf8
+        guard candidate.count == namespace.count + name.count + 1 else { return false }
+        let separator = candidate.index(candidate.startIndex, offsetBy: namespace.count)
+        return candidate[separator] == UInt8(ascii: "/")
+            && candidate[..<separator].elementsEqual(namespace)
+            && candidate[candidate.index(after: separator)...].elementsEqual(name)
+    }
+
     public var displayStatus: String { statusReason ?? status }
 
     /// The container a shell opens in when none is chosen, as kubectl
@@ -542,6 +556,27 @@ public enum KubernetesAgeFormatting: Sendable {
     }
 }
 
+/// How many of a workload's wanted replicas are ready, as lists and
+/// inspectors colour it.
+public enum WorkloadReadiness: Hashable, Sendable {
+    case scaledToZero
+    case ready
+    case partial
+    case unavailable
+
+    public init(ready: Int, desired: Int) {
+        if desired <= 0 {
+            self = .scaledToZero
+        } else if ready >= desired {
+            self = .ready
+        } else if ready > 0 {
+            self = .partial
+        } else {
+            self = .unavailable
+        }
+    }
+}
+
 public struct DeploymentSummary: Identifiable, Hashable, Codable, Sendable {
     public let name: String
     public let namespace: String
@@ -573,6 +608,10 @@ public struct DeploymentSummary: Identifiable, Hashable, Codable, Sendable {
 
     public var replicaText: String {
         "\(readyReplicas)/\(desiredReplicas)"
+    }
+
+    public var readiness: WorkloadReadiness {
+        WorkloadReadiness(ready: readyReplicas, desired: desiredReplicas)
     }
 }
 
@@ -1035,6 +1074,13 @@ public struct PodTerminalSession: Identifiable, Hashable, Codable, Sendable {
         self.status = status
         self.lastExitCode = lastExitCode
         self.lastDiagnostic = lastDiagnostic
+    }
+
+    /// Whether the transcript holds anything but white space. Asked on every
+    /// update while a shell prints, so it stops at the first such character
+    /// instead of trimming a copy of the whole transcript.
+    public var hasTranscriptText: Bool {
+        transcript.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
     }
 
     public func targets(

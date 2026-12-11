@@ -59,8 +59,7 @@ fi
   echo "cpu_model=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unavailable)"
 } > "$METADATA_FILE"
 
-# Typing, terminal output, tab switching, resizing, scrolling, logs and
-# YAML editing: what people feel in every session.
+# Interaction, launch, and the functional checks that keep loading responsive.
 fast_kpi_filters=(
   "RuneTerminalTypingSafeguardTests/testKeystrokesStayFastKPI"
   "TerminalFeaturePerformanceKPITests/testTerminalKeystrokeHandlingKPI"
@@ -76,6 +75,16 @@ fast_kpi_filters=(
   "RuneResourceTableScaleBenchmarkTests/testLargePodTableMountFilterAndLiveResizeBenchmarkKPI"
   "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI"
   "RunePerformanceBenchmarksTests/testFakeRESTRapidViewSwitchBenchmarkKPI"
+  "RuneFakeClusterViewModelIntegrationTests/testOverviewFinishesWhileClusterUsageIsWaiting"
+  "RuneFakeClusterViewModelIntegrationTests/testResourceListFinishesWhileInspectorIsWaiting"
+  "RuneFakeClusterViewModelIntegrationTests/testPodLogsPublishAndReloadWhileManifestIsWaiting"
+  "RuneFakeClusterViewModelIntegrationTests/testPodRowsFinishWhilePodMetricsAreWaiting"
+  "RuneFakeClusterViewModelIntegrationTests/testDelayedPodMetricsCannotReplaceRowsAfterNamespaceSwitch"
+  "SnapshotRefreshConcurrencyLimiterLeakTests/testInterruptedLoadsNeverLoseAPermit"
+  "KubernetesClientTests/testRESTRequestCoalescerKeepsSharedReadAliveForRemainingWaiter"
+  "OverviewSnapshotCacheRemovalTests/testShortFreshnessCheckKeepsTheNewestSnapshotForWarmDisplay"
+  "RuneCoreTests/testSessionLogCacheBoundsTotalBytesAndLeavesActiveSnapshotComplete"
+  "RuneLiveScrollActivityTests/testCancelledWaiterReturnsWhileScrollingContinues"
   "RunePerformanceBenchmarksTests/testLargeLogInspectorInitialMountBenchmarkKPI"
   "RunePerformanceBenchmarksTests/testLogSearchBenchmarkKPI"
 )
@@ -144,9 +153,11 @@ for run in $(seq 1 "$RUNS"); do
     if (
       cd "$REPO_ROOT"
       swift "${swift_args[@]}"
-    ) 2>&1 | tee "$log_file"; then
+    ) 2>&1 | tee "$log_file" &&
+      awk '/^Test Case .* passed \(/ { passed = 1 } END { exit !passed }' "$log_file"; then
       status="pass"
     else
+      echo "Selected check failed or did not run successfully: $filter" >&2
       status="fail"
       overall_status=1
     fi

@@ -198,6 +198,41 @@ final class OIDCNativeAuthTests: XCTestCase {
         XCTAssertEqual(requestCount, 2)
     }
 
+    /// Issuers that accept public clients often list only the secret-based
+    /// methods. kubectl never reads the list; neither may a refresh fail on it.
+    func testPublicClientRefreshesWhenDiscoveryDoesNotListNone() async throws {
+        let idToken = try jwt(
+            issuer: issuer.absoluteString,
+            audiences: ["synthetic-client"],
+            expiration: now.addingTimeInterval(900)
+        )
+        let http = ScriptedOIDCHTTPClient { [issuer, tokenEndpoint] _, index in
+            if index == 1 {
+                return Self.jsonResponse([
+                    "issuer": issuer.absoluteString,
+                    "token_endpoint": tokenEndpoint.absoluteString,
+                    "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "private_key_jwt"]
+                ])
+            }
+            return Self.jsonResponse(["id_token": idToken])
+        }
+        let configuration = try OIDCAuthProviderConfiguration(
+            issuerURL: issuer,
+            clientID: "synthetic-client",
+            refreshToken: "synthetic-refresh"
+        )
+        let client = OIDCNativeAuthClient(httpClient: http, clock: FixedOIDCClock(now: now))
+
+        let result = try await client.refresh(configuration: configuration)
+
+        XCTAssertEqual(result.credential.idToken, idToken)
+        let requests = await http.capturedRequests()
+        let tokenRequest = try XCTUnwrap(requests.last)
+        let body = String(decoding: tokenRequest.body ?? Data(), as: UTF8.self)
+        XCTAssertTrue(body.contains("client_id=synthetic-client"))
+        XCTAssertNil(tokenRequest.headers["Authorization"])
+    }
+
     func testRefreshReturnsIDTokenAndRotatesRefreshToken() async throws {
         let idToken = try jwt(
             issuer: issuer.absoluteString,

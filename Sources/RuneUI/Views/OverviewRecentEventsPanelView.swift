@@ -5,7 +5,7 @@ struct OverviewRecentEventsPanelView: View {
     @Environment(\.runeThemePalette) private var runeThemePalette
     let events: [EventSummary]
     let onOpenEventSource: (EventSummary) -> Void
-    @AppStorage(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
+    @RuneSetting(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {

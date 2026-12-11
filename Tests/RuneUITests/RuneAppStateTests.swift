@@ -117,35 +117,6 @@ final class RuneAppStateTests: XCTestCase {
         XCTAssertEqual(publishCount, 3)
     }
 
-    func testPodJSONEnrichmentIsSkippedWhenPodListAlreadyHasJSONDetails() {
-        let detailedPods = [
-            PodSummary(
-                name: "api-0",
-                namespace: "default",
-                status: "Running",
-                podIP: "10.0.0.12",
-                nodeName: "node-a",
-                qosClass: "Burstable",
-                containersReady: "1/1",
-                containerNamesLine: "app",
-                labels: ["app": "api"],
-                containerImagesLine: "example.invalid/app:v1",
-                ownerReferencesLine: "ReplicaSet/api-123"
-            )
-        ]
-
-        XCTAssertFalse(RuneAppViewModel.podListNeedsJSONEnrichment(detailedPods))
-    }
-
-    func testPodJSONEnrichmentStillRunsForSparsePodRows() {
-        let sparsePods = [
-            PodSummary(name: "api-0", namespace: "default", status: "Running")
-        ]
-
-        XCTAssertTrue(RuneAppViewModel.podListNeedsJSONEnrichment(sparsePods))
-        XCTAssertFalse(RuneAppViewModel.podListNeedsJSONEnrichment([]))
-    }
-
     func testKubeConfigDiscovererUsesKUBECONFIGAndDefaultPathWithoutWritingFiles() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("RuneAppStateTests.kubeconfigDiscovery.\(UUID().uuidString)", isDirectory: true)

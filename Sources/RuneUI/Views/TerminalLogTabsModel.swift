@@ -55,17 +55,28 @@ struct TerminalPodLogTabState: Equatable {
     func activePod(in pods: [PodSummary], fallback: PodSummary?) -> PodSummary? {
         if let activeTabID,
            let tab = tabs.first(where: { $0.id == activeTabID }),
-           let pod = pods.first(where: { $0.id == tab.podID }) {
+           let pod = pods.first(where: { $0.hasID(tab.podID) }) {
             return pod
         }
-        return pods.first { $0.id == selectedPodID } ?? fallback
+        return pods.first { $0.hasID(selectedPodID) } ?? fallback
     }
 
     func presentations(
         pods: [PodSummary],
         isFavorite: (PodSummary) -> Bool
     ) -> [TerminalLogTabPresentation] {
-        let podsByID = Dictionary(uniqueKeysWithValues: pods.map { ($0.id, $0) })
+        presentations(
+            podsByID: Dictionary(pods.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            isFavorite: isFavorite
+        )
+    }
+
+    /// The tab bar asks on every update of the root view; it hands in the
+    /// pod index the view model keeps instead of building one each time.
+    func presentations(
+        podsByID: [String: PodSummary],
+        isFavorite: (PodSummary) -> Bool
+    ) -> [TerminalLogTabPresentation] {
         // Pinned tabs sit first, as pinned tabs do in Safari and Xcode.
         let ordered = Self.pinnedFirst(tabs) { tab in podsByID[tab.podID].map(isFavorite) ?? false }
         return ordered.map { tab in

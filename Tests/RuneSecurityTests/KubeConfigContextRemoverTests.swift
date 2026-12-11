@@ -45,6 +45,30 @@ final class KubeConfigContextRemoverTests: XCTestCase {
         XCTAssertEqual(backupAttributes[.posixPermissions] as? NSNumber, NSNumber(value: 0o600))
     }
 
+    /// A context whose cluster was already deleted, or lives in another
+    /// file, must not stop a different context from being removed.
+    func testRemovalWorksInAFileThatAlreadyHasADanglingContext() throws {
+        let dangling = """
+        - name: context-stale
+          context:
+            cluster: cluster-in-another-file
+            user: shared-user
+        """
+        let fixture = try makeFixture(contents: kubeConfig + "\n" + dangling + "\n")
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+
+        _ = try remover(for: fixture.directory).removeContext(
+            named: "context-one",
+            from: [KubeConfigSource(url: fixture.config)]
+        )
+
+        let updated = try String(contentsOf: fixture.config, encoding: .utf8)
+        XCTAssertFalse(updated.contains("name: context-one"))
+        XCTAssertTrue(updated.contains("name: context-two"))
+        XCTAssertTrue(updated.contains("name: context-stale"))
+        XCTAssertTrue(updated.contains("cluster: cluster-in-another-file"))
+    }
+
     func testRemovalDeletesUnusedUserAndPreservesFilePermissions() throws {
         let fixture = try makeFixture(contents: kubeConfig.replacingOccurrences(
             of: "user: shared-user\n    namespace: one",

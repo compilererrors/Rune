@@ -18,19 +18,9 @@ public struct RuneRootView: View {
     let forcedInitialDetailWidth: Double?
     let workspaceChromeMountDelayNanoseconds: UInt64 = 80_000_000
 
-    @AppStorage(RuneSettingsKeys.layoutSidebarWidth) var persistedSidebarWidth = 280.0
-    @AppStorage(RuneSettingsKeys.layoutDetailWidth) var persistedDetailWidth = 440.0
-    @AppStorage(RuneSettingsKeys.layoutPodNameColumnWidth) var persistedPodNameColumnWidth = Double(PodTableLayout.nameColumnDefaultWidth)
-    @AppStorage(RuneSettingsKeys.saveLastAppState) var saveLastAppState = true
-    @AppStorage(RuneSettingsKeys.showHoverTooltips) var showHoverTooltips = true
-    @AppStorage(RuneSettingsKeys.showSplitResizeHandles) var showSplitResizeHandles = false
-    @AppStorage(RuneSettingsKeys.simpleMode) var simpleMode = false
-    @AppStorage(RuneSettingsKeys.skipClusterOnTabNavigationFromSections) var skipClusterOnTabNavigationFromSections = false
-    @AppStorage(RuneSettingsKeys.appearanceTheme) var appearanceThemeRaw = RuneSettingsKeys.appearanceThemeDefault
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) var interfaceLanguageRaw =
-        RuneSettingsKeys.interfaceLanguageDefault
-    @AppStorage(RuneSettingsKeys.terminalFontSize) var configuredAppFontSize =
-        RuneSettingsKeys.terminalFontSizeDefault
+    /// The root's settings. Not `@AppStorage`: that runs this whole body on
+    /// every settings write, whichever key changed.
+    @StateObject var preferences = RuneRootPreferences()
     @State var layoutGeneration = 0
     @State var layoutProbeFrames: [RuneRootLayoutProbeKind: CGRect] = [:]
     @State var lastLayoutSnapshot: RuneRootLayoutSnapshot?
@@ -78,6 +68,18 @@ public struct RuneRootView: View {
     @State var isAuthDoctorPanelExpanded = false
     @State var isConfirmingPendingWriteActionFromDialog = false
     @FocusState var textInputFocus: RuneRootTextInputFocus?
+
+    var persistedSidebarWidth: Double { preferences.values.sidebarWidth }
+    var persistedDetailWidth: Double { preferences.values.detailWidth }
+    var persistedPodNameColumnWidth: Double { preferences.values.podNameColumnWidth }
+    var saveLastAppState: Bool { preferences.values.saveLastAppState }
+    var showHoverTooltips: Bool { preferences.values.showHoverTooltips }
+    var showSplitResizeHandles: Bool { preferences.values.showSplitResizeHandles }
+    var simpleMode: Bool { preferences.values.simpleMode }
+    var skipClusterOnTabNavigationFromSections: Bool { preferences.values.skipClusterOnTabNavigationFromSections }
+    var appearanceThemeRaw: String { preferences.values.appearanceThemeRaw }
+    var interfaceLanguageRaw: String { preferences.values.interfaceLanguageRaw }
+    var configuredAppFontSize: Double { preferences.values.terminalFontSize }
 
     var interfaceLanguage: RuneLanguage {
         RuneLanguage.resolved(interfaceLanguageRaw)

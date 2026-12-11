@@ -1086,7 +1086,9 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         let logsViewSource = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
         let rootViewSource = try RuneRootViewSource.text()
 
-        XCTAssertTrue(logsViewSource.contains("ResourceLogsErrorView(message: errorMessage, onReload: onReload)"))
+        XCTAssertTrue(logsViewSource.contains("ResourceLogsErrorView(message: message, onReload: onReload)"))
+        // With lines on screen the failure is shown above them (ResourceLogsOutputWhileLoadingTests).
+        XCTAssertTrue(logsViewSource.contains("ResourceLogsFailedReadNotice(message: error, onReload: onReload)"))
         XCTAssertTrue(logsViewSource.contains("RuneContentStateAction("))
         XCTAssertTrue(logsViewSource.contains("\"Retry\","))
         XCTAssertTrue(logsViewSource.contains("perform: onReload"))
@@ -1380,7 +1382,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
     func testSimpleModeSkipsStructuredLogSummaryAnalysis() throws {
         let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("@AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
+        XCTAssertTrue(source.contains("@RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
         XCTAssertTrue(source.contains("!simpleMode && !hidesInsightsLine"))
         XCTAssertTrue(source.contains(".onChange(of: simpleMode)"))
         XCTAssertTrue(source.contains("scheduleStructuredSummary(for: logText, debounced: false)"))

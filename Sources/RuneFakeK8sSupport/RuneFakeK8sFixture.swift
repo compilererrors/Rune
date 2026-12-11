@@ -10,6 +10,13 @@ public struct RuneFakeK8sFixture: Sendable {
     /// Resource versions a watch may not start from: answered with 410 Gone.
     public var expiredWatchResourceVersions: Set<String> = []
     public var watchSendsResourceChanges = true
+    /// A path the cluster is served under, as behind a proxy that reaches
+    /// several clusters ("/k8s/clusters/c-sample"). Requests outside it are
+    /// answered with 404; the kubeconfig's server URL ends with it.
+    public var serverPathPrefix = ""
+    /// Pod name to the log reads of it that are refused with 403, counted
+    /// from 1: a log that can be read, then cannot, then can again.
+    public var podLogReadsThatFail: [String: Set<Int>] = [:]
 
     public init(
         contexts: [RuneFakeK8sCluster] = RuneFakeK8sFixture.defaultContexts,

@@ -97,9 +97,9 @@ struct ResourceYAMLInspectorPane: View {
     var documentState: ManifestDocumentState? = nil
     var editorRestorationRequest: ResourceYAMLEditorRestorationRequest?
     var onEditorEdit: ((String, ResourceYAMLEditorPresentation?) -> Void)?
-    @AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault) private var hidesManagedFields = true
-    @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+    @RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault) private var hidesManagedFields = true
+    @RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
     @State private var issueNavigationRequest: YAMLTextNavigationRequest?
     @State private var issueNavigationSequence = 0
@@ -270,7 +270,7 @@ struct ResourceYAMLInspectorPane: View {
 }
 
 struct ManifestUnsavedEditsChip: View {
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
     @Environment(\.runeThemePalette) private var runeThemePalette
 
@@ -336,7 +336,7 @@ struct ManifestInlineNote<Accessory: View>: View {
 struct ManifestManagedFieldsToggle: View {
     @Binding var hidesManagedFields: Bool
     let isDisabled: Bool
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
 
     var body: some View {
@@ -389,7 +389,7 @@ struct ResourceYAMLEditorSheetView: View {
     var documentState: ManifestDocumentState? = nil
     var editorRestorationRequest: ResourceYAMLEditorRestorationRequest?
     var onEditorEdit: ((String, ResourceYAMLEditorPresentation?) -> Void)?
-    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
     @State private var issueNavigationRequest: YAMLTextNavigationRequest?
     @State private var issueNavigationSequence = 0

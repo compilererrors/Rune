@@ -60,6 +60,12 @@ struct KubeConfigContextRemovalSheet: View {
                             detail: "Rune saves a private copy of the original configuration before removing these entries.",
                             systemImage: "lock.shield"
                         )
+
+                        safetyRow(
+                            "Stored credentials go with it",
+                            detail: "Keys or tokens Rune saved in the Keychain for this context are deleted.",
+                            systemImage: "key"
+                        )
                     }
                     .padding(RuneUILayoutMetrics.dialogContentPadding)
                     .frame(maxWidth: .infinity, alignment: .leading)

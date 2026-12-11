@@ -110,7 +110,7 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
     }
 
     public func kubeconfigYAML(serverURL: String? = nil) -> String {
-        let endpoint = serverURL ?? "http://127.0.0.1:\(port)"
+        let endpoint = serverURL ?? "http://127.0.0.1:\(port)\(fixture.serverPathPrefix)"
         return RuneFakeK8sKubeconfig.render(
             fixture: fixture,
             currentContext: contextName,
@@ -153,6 +153,17 @@ private final class RuneFakeK8sRequestRecorder: @unchecked Sendable {
         lock.lock()
         let value = requests.filter { request in
             request.requestLine.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init) == target
+        }.count
+        lock.unlock()
+        return value
+    }
+
+    /// Requests whose path, without its query, ends with `pathSuffix`.
+    func count(pathSuffix: String) -> Int {
+        lock.lock()
+        let value = requests.filter { request in
+            guard let target = request.requestLine.split(separator: " ", maxSplits: 2).dropFirst().first else { return false }
+            return target.split(separator: "?", maxSplits: 1).first?.hasSuffix(pathSuffix) == true
         }.count
         lock.unlock()
         return value
@@ -371,7 +382,13 @@ private struct RuneFakeK8sRouter {
             return .json(status: 404, object: status(message: "Unknown fake context \(contextName)."))
         }
 
-        let target = parts[1]
+        var target = parts[1]
+        if !fixture.serverPathPrefix.isEmpty {
+            guard target.hasPrefix(fixture.serverPathPrefix + "/") else {
+                return .json(status: 404, object: status(message: "\(target) is outside \(fixture.serverPathPrefix)."))
+            }
+            target = String(target.dropFirst(fixture.serverPathPrefix.count))
+        }
         if fixture.transientFailureTargets.contains(target), requestRecorder.count(target: target) == 1 {
             return .json(status: 503, object: status(message: "Synthetic transient failure for \(target)."))
         }
@@ -659,6 +676,10 @@ private struct RuneFakeK8sRouter {
             }
             if namespace.failingLogPodNames.contains(pod.name) {
                 return .json(status: 500, object: status(message: "Synthetic forced pod log failure for \(pod.name)."))
+            }
+            if let refusedReads = fixture.podLogReadsThatFail[pod.name],
+               refusedReads.contains(requestRecorder.count(pathSuffix: "/pods/\(pod.name)/log")) {
+                return .json(status: 403, object: status(message: "pods/log is forbidden for \(pod.name) (synthetic refused read)."))
             }
             let requestedContainer = query["container"]?.trimmingCharacters(in: .whitespacesAndNewlines)
             if pod.containers.count > 1, requestedContainer?.isEmpty != false {

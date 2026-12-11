@@ -3886,31 +3886,31 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
             for sample in resizeSamples {
                 for column in podTable.tableColumns where touchedColumnsByTable["pods"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    podCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    podCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
                 for column in deploymentTable.tableColumns where touchedColumnsByTable["deployments"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    deploymentCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    deploymentCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
                 for column in serviceTable.tableColumns where touchedColumnsByTable["services"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    serviceCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    serviceCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
                 for column in genericTable.tableColumns where touchedColumnsByTable["genericResources.configMap"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    genericCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    genericCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
                 for column in helmTable.tableColumns where touchedColumnsByTable["helmReleases"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    helmCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    helmCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
                 for column in eventTable.tableColumns where touchedColumnsByTable["events"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    eventCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    eventCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
                 for column in operatorTable.tableColumns where touchedColumnsByTable["operatorResources"]?.contains(column.identifier.rawValue) == true {
                     column.width = sample
-                    operatorCoordinator.tableViewColumnDidResize(resizeNotification(for: column))
+                    operatorCoordinator.commitUserColumnResize(resizeNotification(for: column))
                 }
             }
         }
@@ -6867,6 +6867,7 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
         }
         let selectedPod = pods[10]
         let activeSession = sessions[10]
+        let transcripts = TerminalTranscripts(sessions: sessions)
 
         measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) {
             for _ in 0..<500 {
@@ -6874,6 +6875,7 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
                     session: activeSession,
                     sessions: sessions,
                     activeSessionID: activeSession.id,
+                    transcripts: transcripts,
                     isComposingNewSession: false,
                     selectedPod: selectedPod,
                     availablePods: pods,
@@ -6909,6 +6911,7 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
                 session: activeSession,
                 sessions: sessions,
                 activeSessionID: activeSession.id,
+                transcripts: transcripts,
                 isComposingNewSession: false,
                 selectedPod: selectedPod,
                 availablePods: pods,

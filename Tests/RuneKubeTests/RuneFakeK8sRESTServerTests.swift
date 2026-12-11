@@ -39,6 +39,87 @@ final class RuneFakeK8sRESTServerTests: XCTestCase {
         )
     }
 
+    /// A cluster reached through a proxy has a path in its server URL
+    /// (Rancher's /k8s/clusters/<id>, the GKE Connect Gateway). Every request
+    /// goes after that path, as kubectl's do.
+    func testRequestsKeepThePathOfTheServerURL() async throws {
+        var fixture = RuneFakeK8sFixture()
+        fixture.serverPathPrefix = "/k8s/clusters/c-sample"
+        let server = try await RuneFakeK8sRESTServer.start(fixture: fixture)
+        defer { server.stop() }
+        let kubeconfig = try writeKubeconfig(server.kubeconfigYAML())
+        defer { try? FileManager.default.removeItem(at: kubeconfig) }
+        let client = KubernetesClient(commandTimeout: 2)
+        let sources = [KubeConfigSource(url: kubeconfig)]
+        let context = KubeContext(name: RuneFakeK8sFixture.defaultContextName)
+
+        let pods = try await client.listPodStatuses(from: sources, context: context, namespace: "alpha-zone")
+        XCTAssertEqual(pods.map(\.name).sorted(), ["ember-gate-75c9f746b8-kq2wm", "orbit-lens-6f58d7d89b-hx9q2"])
+
+        let logs = try await client.podLogs(
+            from: sources,
+            context: context,
+            namespace: "alpha-zone",
+            podName: "orbit-lens-6f58d7d89b-hx9q2",
+            container: "lens",
+            filter: .tailLines(20),
+            previous: false,
+            showTimestamps: false
+        )
+        XCTAssertTrue(logs.contains("synthetic REST fake log"))
+
+        let stream = try await client.watchResourceChanges(
+            from: sources,
+            context: context,
+            namespace: "alpha-zone",
+            kind: .pod,
+            resourceVersion: "synthetic-1",
+            timeoutSeconds: 30
+        )
+        var events: [KubernetesResourceWatchEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        XCTAssertEqual(events.map(\.type), [.modified, .bookmark])
+
+        let lines = server.requestLines()
+        XCTAssertFalse(lines.isEmpty)
+        XCTAssertTrue(
+            lines.allSatisfy { $0.contains(" /k8s/clusters/c-sample/api") },
+            "\(lines.filter { !$0.contains(" /k8s/clusters/c-sample/api") })"
+        )
+    }
+
+    func testAServerURLWithoutAPathIsRequestedAsBefore() throws {
+        let server = try XCTUnwrap(URL(string: "https://cluster.example.test:6443"))
+        XCTAssertEqual(
+            KubernetesRESTServerPath.url(server: server, apiPath: "/api/v1/namespaces/default/pods?limit=500")?.absoluteString,
+            "https://cluster.example.test:6443/api/v1/namespaces/default/pods?limit=500"
+        )
+        XCTAssertEqual(KubernetesRESTServerPath.prefix(of: server), "")
+
+        let withSlash = try XCTUnwrap(URL(string: "https://cluster.example.test/"))
+        XCTAssertEqual(
+            KubernetesRESTServerPath.url(server: withSlash, apiPath: "/version")?.absoluteString,
+            "https://cluster.example.test/version"
+        )
+        XCTAssertEqual(KubernetesRESTServerPath.prefix(of: withSlash), "")
+    }
+
+    func testAServerURLWithAPathPutsItBeforeTheAPIPath() throws {
+        for server in ["https://proxy.example.test/k8s/clusters/c-sample", "https://proxy.example.test/k8s/clusters/c-sample/"] {
+            let url = try XCTUnwrap(URL(string: server))
+            XCTAssertEqual(
+                KubernetesRESTServerPath.url(
+                    server: url,
+                    apiPath: "/api/v1/namespaces/default/events?fieldSelector=involvedObject.name%3Dsample,involvedObject.kind%3DPod"
+                )?.absoluteString,
+                "https://proxy.example.test/k8s/clusters/c-sample/api/v1/namespaces/default/events?fieldSelector=involvedObject.name%3Dsample,involvedObject.kind%3DPod"
+            )
+            XCTAssertEqual(KubernetesRESTServerPath.prefix(of: url), "/k8s/clusters/c-sample")
+        }
+    }
+
     func testFakeServerRefusesWhatTheAPIServerRefusesOnAWatch() async throws {
         var fixture = RuneFakeK8sFixture()
         fixture.expiredWatchResourceVersions = ["synthetic-old"]
@@ -1425,7 +1506,12 @@ final class RuneFakeK8sRESTServerTests: XCTestCase {
             XCTFail("Expected CancellationError, got \(error).")
         }
 
-        let scopedReport = await recorder.report(contextName: RuneFakeK8sFixture.defaultContextName)
+        // The waiting caller is released before URLSession records its cancellation.
+        var scopedReport = await recorder.report(contextName: RuneFakeK8sFixture.defaultContextName)
+        for _ in 0..<100 where scopedReport.metrics.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+            scopedReport = await recorder.report(contextName: RuneFakeK8sFixture.defaultContextName)
+        }
         let unrelatedReport = await recorder.report(contextName: "synthetic-unrelated-context")
         let podMetrics = scopedReport.metrics
             .filter { $0.apiPath == "/api/v1/namespaces/<namespace>/pods" }

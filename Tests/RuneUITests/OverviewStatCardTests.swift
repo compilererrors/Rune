@@ -18,6 +18,19 @@ final class OverviewStatCardTests: XCTestCase {
         XCTAssertGreaterThan(try renderedPNG(from: regular).count, 1_500)
     }
 
+    /// Symbols differ in height; the count and title under them must not.
+    func testCardsWithDifferentSymbolsHaveTheSameHeight() {
+        let symbols = [
+            "cube.box.fill", "point.3.connected.trianglepath.dotted", "globe",
+            "doc.text.fill", "calendar.badge.clock", "server.rack", "bolt.horizontal"
+        ]
+        let heights = symbols.map { renderHost(card(symbol: $0), width: 160).frame.height }
+
+        for (symbol, height) in zip(symbols, heights) {
+            XCTAssertEqual(height, heights[0], accuracy: 0.01, "\(symbol) changes the card's height")
+        }
+    }
+
     func testLoadingAndRefreshingStatesRenderWithoutMaterialHeightShift() throws {
         let idle = renderHost(card(count: 0), width: 160)
         let loading = renderHost(card(count: 0, isLoading: true), width: 160)
@@ -131,6 +144,7 @@ final class OverviewStatCardTests: XCTestCase {
 
     private func card(
         count: Int = 12,
+        symbol: String = "cube.box.fill",
         isLoading: Bool = false,
         isKeyboardFocused: Bool = false,
         onOpen: @escaping () -> Void = {}
@@ -138,7 +152,7 @@ final class OverviewStatCardTests: XCTestCase {
         OverviewStatCard(
             title: "Pods",
             count: count,
-            symbol: "cube.box.fill",
+            symbol: symbol,
             tint: .cyan,
             isLoading: isLoading,
             isKeyboardFocused: isKeyboardFocused,
