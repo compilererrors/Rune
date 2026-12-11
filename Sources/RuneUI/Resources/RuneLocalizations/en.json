@@ -25,7 +25,7 @@
   "exportFullUnfilteredZip": "Export Full Unfiltered ZIP",
   "exportVisibleResultsZip": "Export Visible Results ZIP",
   "file": "File",
-  "findInDescribe": "Find in describe",
+  "findInDescribe": "Find in Describe",
   "findInLogs": "Find in logs",
   "findInYAML": "Find in YAML",
   "helm": "Helm",
@@ -86,10 +86,10 @@
   "settingsGeneral": "General",
   "settingsGeneralSubtitle": "Runtime behavior and local data.",
   "settingsHideManagedFieldsByDefault": "Hide managed fields by default",
-  "settingsHideManagedFieldsByDefaultHelp": "Hides Kubernetes managedFields in Describe and YAML inspector surfaces unless the toolbar toggle is turned off.",
+  "settingsHideManagedFieldsByDefaultHelp": "Hides Kubernetes managedFields in Describe and YAML unless you turn off the toggle in the toolbar.",
   "settingsKeyBindings": "Key Bindings",
   "settingsKeyBindingsSubtitle": "k9s-inspired action keys for the selected resource or release.",
-  "settingsLanguageDetail": "Applies to migrated UI strings. English is used as fallback for missing translations.",
+  "settingsLanguageDetail": "Rune follows your Mac's language until you choose one here. Text that is not translated yet is shown in English.",
   "settingsLogs": "Logs",
   "settingsLogsSubtitle": "Custom presets for log windows and dropdown defaults.",
   "settingsMaintenance": "Maintenance",
@@ -110,7 +110,7 @@
   "settingsShowSplitResizeHandlesHelp": "Shows a small grab handle on the column edges next to each divider. Dragging the divider works either way.",
   "settingsSimpleMode": "Simple mode",
   "settingsSimpleModeHelp": "Uses a lighter interface for fast navigation: advanced optional panels are skipped, Kubernetes managedFields stay hidden in read-only YAML and Describe output, and terminal logs stay closer to a compact k9s-style workflow.",
-  "settingsSimpleModeManagedFieldsNote": "Simple mode keeps the UI lean: managedFields stay hidden in read-only YAML and Describe views, and heavyweight troubleshooting panels are available again when Simple mode is off.",
+  "settingsSimpleModeManagedFieldsNote": "Simple mode keeps the interface lean: managedFields stay hidden in read-only YAML and Describe views, and the heavier troubleshooting panels return when Simple mode is off.",
   "settingsThemes": "Themes",
   "settingsThemesSubtitle": "Rune palettes and custom themes.",
   "startTailHelp": "Start live log refresh and append each read to the session cache.",
@@ -126,6 +126,12 @@
   "workloads": "Workloads",
   "window": "Window",
   "yaml": "YAML",
-  "yamlEditsStayLocal": "YAML edits stay local until Apply YAML.",
-  "yamlManifest": "YAML manifest"
+  "yamlEditsStayLocal": "YAML edits stay local until you choose Apply YAML.",
+  "yamlManifest": "YAML manifest",
+  "matchPosition": "{index} of {total}",
+  "noResults": "No results",
+  "lineCount": {
+    "one": "{count} line",
+    "other": "{count} lines"
+  }
 }

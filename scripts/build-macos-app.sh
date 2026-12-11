@@ -69,6 +69,43 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<'PLIST'
 	<string>Rune</string>
 	<key>CFBundleDisplayName</key>
 	<string>Rune</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>es</string>
+		<string>de</string>
+		<string>fr</string>
+		<string>hi</string>
+		<string>zh-Hans</string>
+		<string>sv</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>pt-BR</string>
+		<string>it</string>
+		<string>nl</string>
+		<string>zh-Hant</string>
+		<string>pl</string>
+		<string>da</string>
+		<string>nb</string>
+		<string>fi</string>
+		<string>tr</string>
+		<string>uk</string>
+		<string>ru</string>
+		<string>cs</string>
+		<string>vi</string>
+		<string>id</string>
+		<string>el</string>
+		<string>hu</string>
+		<string>ro</string>
+		<string>ca</string>
+		<string>hr</string>
+		<string>sk</string>
+		<string>th</string>
+		<string>ms</string>
+		<string>pt-PT</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>RuneApp</string>
 	<key>CFBundleIdentifier</key>

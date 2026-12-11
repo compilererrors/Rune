@@ -238,6 +238,7 @@ struct RuneApplication: App {
 
     init() {
         RuneSettingsKeys.registerDefaults()
+        RuneLanguage.registerSystemDefault()
         RuneLaunchEnvironment.applyProcessOverrides()
         _viewModel = StateObject(
             wrappedValue: RuneAppViewModel(

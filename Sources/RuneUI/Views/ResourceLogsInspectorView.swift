@@ -1337,6 +1337,8 @@ struct ResourceStructuredLogSummaryPanel: View {
     let onSearchDuplicate: (ResourceDuplicateLogLine) -> Void
     var presentationStyle: ResourceLogsPresentationStyle = .regular
     @State private var isCompactSummaryExpanded = false
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+        RuneSettingsKeys.interfaceLanguageDefault
     @Environment(\.runeThemePalette) private var runeThemePalette
 
     var body: some View {
@@ -1444,7 +1446,11 @@ struct ResourceStructuredLogSummaryPanel: View {
         if let duplicate = summary.duplicateLines.first {
             return "Top duplicate appears \(duplicate.count) times"
         }
-        return "\(summary.totalLineCount) lines"
+        return RuneLocalizedStrings.shared.string(
+            .lineCount,
+            count: summary.totalLineCount,
+            language: RuneLanguage.resolved(interfaceLanguageRaw)
+        )
     }
 
     private func fieldMenu(_ field: ResourceStructuredLogField) -> some View {
@@ -2210,6 +2216,8 @@ struct ResourceLogsSearchBar: View {
     let findHelp: String
     let matchCaseHelp: String
     var onNavigate: () -> Void = {}
+    @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
+        RuneSettingsKeys.interfaceLanguageDefault
     @State private var isJumpPopoverPresented = false
     @State private var jumpText = ""
     @State private var jumpMatchCount = 0
@@ -2327,8 +2335,13 @@ struct ResourceLogsSearchBar: View {
     private var matchStatusText: String {
         guard !normalizedQuery.isEmpty else { return "\u{00a0}" }
         guard let searchSummary else { return "…" }
-        guard searchSummary.hasMatches else { return "No results" }
-        return searchSummary.matchPositionText(selectedIndex: selectedMatchIndex)
+        guard searchSummary.hasMatches else {
+            return RuneLocalizedStrings.shared.string(.noResults, language: RuneLanguage.resolved(interfaceLanguageRaw))
+        }
+        return searchSummary.matchPositionText(
+            selectedIndex: selectedMatchIndex,
+            language: RuneLanguage.resolved(interfaceLanguageRaw)
+        )
     }
 
     private var matchStatusColor: Color {
@@ -2451,9 +2464,16 @@ struct ResourceLogSearchResult: Equatable, Sendable {
             && self.matchCase == matchCase
     }
 
-    func matchPositionText(selectedIndex: Int) -> String {
-        guard hasMatches else { return "0 of 0" }
-        return "\(clampedMatchIndex(selectedIndex) + 1) of \(matchRanges.count)"
+    func matchPositionText(selectedIndex: Int, language: RuneLanguage = .english) -> String {
+        let index = hasMatches ? clampedMatchIndex(selectedIndex) + 1 : 0
+        return RuneLocalizedStrings.shared.string(
+            .matchPosition,
+            language: language,
+            arguments: [
+                "index": index.formatted(.number.locale(language.numberLocale)),
+                "total": matchRanges.count.formatted(.number.locale(language.numberLocale))
+            ]
+        )
     }
 
     var summaryText: String {

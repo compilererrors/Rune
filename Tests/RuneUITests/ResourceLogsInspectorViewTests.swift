@@ -1394,7 +1394,8 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
 
         XCTAssertTrue(source.contains("matchPositionText(selectedIndex: selectedMatchIndex)"))
-        XCTAssertTrue(source.contains("guard searchSummary.hasMatches else { return \"No results\" }"))
+        XCTAssertTrue(source.contains("RuneLocalizedStrings.shared.string(.noResults, language: RuneLanguage.resolved(interfaceLanguageRaw))"))
+        XCTAssertTrue(source.contains("language: RuneLanguage.resolved(interfaceLanguageRaw)"))
         XCTAssertFalse(source.contains("ResourceLogsSearchSummaryBar("))
         XCTAssertTrue(source.contains("selectedMatchIndex: $selectedSearchMatchIndex"))
         XCTAssertTrue(source.contains(".monospacedDigit()"))
