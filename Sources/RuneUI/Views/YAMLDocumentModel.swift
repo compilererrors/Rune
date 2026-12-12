@@ -163,7 +163,7 @@ private struct YAMLDocumentParser {
                         YAMLValidationIssue(
                             source: .syntax,
                             severity: .error,
-                            message: "Unexpected indentation. The previous line does not start a nested YAML block.",
+                            message: RuneLanguage.current.text(.yamlUnexpectedIndentation),
                             line: documentLine.number,
                             column: 1,
                             range: YAMLValidationRange(
@@ -236,7 +236,7 @@ private struct YAMLDocumentParser {
                 YAMLValidationIssue(
                     source: .syntax,
                     severity: .error,
-                    message: "Tabs are not allowed in YAML indentation.",
+                    message: RuneLanguage.current.text(.yamlTabsInIndentation),
                     line: number,
                     column: offset + 1,
                     range: YAMLValidationRange(location: absoluteLocation + offset, length: 1)
@@ -251,7 +251,7 @@ private struct YAMLDocumentParser {
                 YAMLValidationIssue(
                     source: .syntax,
                     severity: .warning,
-                    message: "Indentation is not aligned to a two-space YAML level.",
+                    message: RuneLanguage.current.text(.yamlIndentationNotAligned),
                     line: number,
                     column: 1,
                     range: YAMLValidationRange(
@@ -401,7 +401,7 @@ private struct YAMLDocumentParser {
                         YAMLValidationIssue(
                             source: .syntax,
                             severity: .error,
-                            message: "Unclosed double-quoted string.",
+                            message: RuneLanguage.current.text(.yamlUnclosedDoubleQuotedString),
                             line: lineNumber,
                             column: consumed.range.location + 1,
                             range: YAMLValidationRange(
@@ -425,7 +425,7 @@ private struct YAMLDocumentParser {
                         YAMLValidationIssue(
                             source: .syntax,
                             severity: .error,
-                            message: "Unclosed single-quoted string.",
+                            message: RuneLanguage.current.text(.yamlUnclosedSingleQuotedString),
                             line: lineNumber,
                             column: consumed.range.location + 1,
                             range: YAMLValidationRange(

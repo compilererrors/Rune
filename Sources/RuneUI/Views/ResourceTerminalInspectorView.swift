@@ -113,6 +113,7 @@ struct ResourceTerminalWorkspaceView: View {
     /// one per mouse event.
     @State private var draggedShellHeight: CGFloat?
     @State private var availableHeight: CGFloat = 0
+    @Environment(\.runeLanguage) private var language
 
     private var isComposingNewShellTab: Bool {
         get { composingNewShellTab?.wrappedValue ?? localComposingNewShellTab }
@@ -225,7 +226,7 @@ struct ResourceTerminalWorkspaceView: View {
                 )
 
                 RuneResizeGrip(
-                    help: "Drag to resize the terminal. Double-click to reset.",
+                    help: language.text(.terminalResizeGripHelp),
                     onDragChanged: { translation in
                         let start = shellHeightAtDragStart ?? shellHeight(availableHeight: availableHeight)
                         shellHeightAtDragStart = start
@@ -340,7 +341,7 @@ struct TerminalSessionDetailPresentation: Hashable, Sendable {
             targetTitle: "\(session.namespace)/\(session.podName)",
             containerTitle: trimmedContainer.isEmpty ? nil : trimmedContainer,
             shellTitle: session.shell,
-            statusTitle: session.status.rawValue.capitalized,
+            statusTitle: TerminalStatusStyling.title(session.status),
             lastExitCodeTitle: session.lastExitCode.map(String.init)
         )
     }
@@ -354,6 +355,7 @@ struct ResourceTerminalCommonCommandRow: View {
     let copyHelp: String
     let onInsert: (String) -> Void
     let onCopy: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         HStack(spacing: RuneSpacing.xs) {
@@ -384,8 +386,8 @@ struct ResourceTerminalCommonCommandRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RuneToolbarButtonStyle(fillsWidth: true))
-            .help("Insert into terminal prompt: \(command)")
-            .accessibilityLabel("Insert \(command) into terminal prompt")
+            .help(language.text(.terminalInsertCommandHelp, ["command": command]))
+            .accessibilityLabel(language.text(.terminalInsertCommandAccessibility, ["command": command]))
 
             Button(action: copyCommand) {
                 Image(systemName: "doc.on.doc")
@@ -418,6 +420,7 @@ struct ResourceTerminalDetailsView: View {
     @RuneSetting(RuneSettingsKeys.terminalCommandHistoryExpanded) private var isCommandHistoryExpanded = true
     @RuneSetting(RuneSettingsKeys.terminalCommandHistoryLimit) private var commandHistoryLimit = RuneSettingsKeys.terminalCommandHistoryLimitDefault
     @RuneSetting(RuneSettingsKeys.terminalCommandHistoryEnabled) private var isCommandHistoryEnabled = true
+    @Environment(\.runeLanguage) private var language
 
     private let commonCommands = [
         "pwd",
@@ -435,28 +438,28 @@ struct ResourceTerminalDetailsView: View {
                 Label(presentation.targetTitle, systemImage: "terminal")
                     .runeText(.micro, weight: .medium)
                 if let containerTitle = presentation.containerTitle {
-                    Text("Container: \(containerTitle)")
+                    Text(language.text(.terminalDetailContainer, ["container": containerTitle]))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                 }
-                Text("Shell: \(presentation.shellTitle)")
+                Text(language.text(.terminalDetailShell, ["shell": presentation.shellTitle]))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
-                Text("Status: \(presentation.statusTitle)")
+                Text(language.text(.terminalDetailStatus, ["status": presentation.statusTitle]))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                 if let lastExitCodeTitle = presentation.lastExitCodeTitle {
-                    Text("Last exit code: \(lastExitCodeTitle)")
+                    Text(language.text(.terminalDetailLastExitCode, ["code": lastExitCodeTitle]))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                 }
             } else if let selectedPod {
-                Label("Ready for \(selectedPod.namespace)/\(selectedPod.name)", systemImage: "terminal")
+                Label(language.text(.terminalReadyForPod, ["pod": "\(selectedPod.namespace)/\(selectedPod.name)"]), systemImage: "terminal")
                     .runeText(.micro, weight: .medium)
-                Text("Start a shell session to use the terminal.")
+                Text(language.text(.terminalStartShellHint))
                     .foregroundStyle(.runeSecondary)
             } else {
-                Text("Select a pod in Workloads > Pods to start an interactive shell.")
+                Text(language.text(.terminalSelectPodHint))
                     .foregroundStyle(.runeSecondary)
             }
 
@@ -467,29 +470,29 @@ struct ResourceTerminalDetailsView: View {
 
             Divider()
 
-            RuneDisclosureSection("Common Commands", isExpanded: $isCommonCommandsExpanded) {
+            RuneDisclosureSection(language.text(.terminalCommonCommands), isExpanded: $isCommonCommandsExpanded) {
                 VStack(alignment: .leading, spacing: RuneSpacing.xs) {
                     ForEach(commonCommands, id: \.self) { command in
                         ResourceTerminalCommonCommandRow(
                             command: command,
-                            copyHelp: session == nil ? "Copy shell command" : "Copy kubectl exec command",
+                            copyHelp: language.text(session == nil ? .terminalCopyShellCommand : .terminalCopyKubectlExecCommand),
                             onInsert: onFillCommand,
                             onCopy: { copySuggestedCommand(command) }
                         )
                     }
                 }
             } label: {
-                Text("Common Commands")
+                Text(language.text(.terminalCommonCommands))
                     .runeText(.headline)
             }
 
             Divider()
 
-            RuneDisclosureSection("Command History", isExpanded: $isCommandHistoryExpanded) {
+            RuneDisclosureSection(language.text(.terminalCommandHistory), isExpanded: $isCommandHistoryExpanded) {
                 commandHistoryContent
             } label: {
                 HStack(spacing: RuneSpacing.xs) {
-                    Text("Command History")
+                    Text(language.text(.terminalCommandHistory))
                         .runeText(.headline)
                     if !commandHistory.isEmpty {
                         RuneBadge("\(commandHistory.count)")
@@ -500,13 +503,13 @@ struct ResourceTerminalDetailsView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-                Text("Notes")
+                Text(language.text(.terminalNotes))
                     .runeText(.headline)
-                Text("CPU/MEM chips in the top header are cluster-level overview metrics, not pod-shell metrics.")
+                Text(language.text(.terminalNoteMetrics))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Select a command row to prefill the prompt, then edit before sending if needed.")
+                Text(language.text(.terminalNotePrefill))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -524,12 +527,12 @@ struct ResourceTerminalDetailsView: View {
     private var commandHistoryContent: some View {
         LazyVStack(alignment: .leading, spacing: RuneSpacing.xs) {
             if !isCommandHistoryEnabled || commandHistoryLimit <= 0 {
-                Text("Command history is off. Turn it on in Settings > Performance > Terminal.")
+                Text(language.text(.terminalHistoryOff))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else if commandHistory.isEmpty {
-                Text("Commands you run in a pod shell appear here.")
+                Text(language.text(.terminalHistoryEmpty))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -538,14 +541,18 @@ struct ResourceTerminalDetailsView: View {
                     ResourceTerminalCommonCommandRow(
                         command: entry.command,
                         detail: Self.historyDetail(for: entry),
-                        copyHelp: "Copy command",
+                        copyHelp: language.text(.terminalCopyCommand),
                         onInsert: onFillCommand,
                         onCopy: { TerminalKubectlCommandBuilder.copyToPasteboard(entry.command) }
                     )
-                    .help("\(entry.command)\nRan in \(entry.namespace)/\(entry.podName) on \(entry.contextName)")
+                    .help(language.text(.terminalHistoryEntryHelp, [
+                        "command": entry.command,
+                        "pod": "\(entry.namespace)/\(entry.podName)",
+                        "context": entry.contextName
+                    ]))
                 }
                 if let onClearCommandHistory {
-                    Button("Clear History", role: .destructive, action: onClearCommandHistory)
+                    Button(language.text(.terminalClearHistory), role: .destructive, action: onClearCommandHistory)
                         .buttonStyle(RuneCompactButtonStyle())
                         .accessibilityIdentifier("terminal-command-history-clear")
                 }

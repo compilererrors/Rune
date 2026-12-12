@@ -154,7 +154,7 @@ final class AddClusterProcessE2EContractTests: XCTestCase {
         XCTAssertTrue(driver.contains("role: kAXMenuItemRole as String"))
         XCTAssertTrue(driver.contains("invoke native Paste Kubeconfig command"))
         XCTAssertTrue(driver.contains("postKey(36, to: processID)"))
-        XCTAssertTrue(app.contains("Button(\"Paste Kubeconfig\")"))
+        XCTAssertTrue(app.contains("Button(language.text(.menuPasteKubeconfig))"))
         XCTAssertFalse(app.contains(".keyboardShortcut(\"v\", modifiers: [.command, .shift])"))
         XCTAssertTrue(onboarding.contains(".accessibilityIdentifier(\"rune.onboarding.connection-methods\")"))
         XCTAssertTrue(onboarding.contains(".accessibilityIdentifier(\"rune.onboarding.paste-kubeconfig\")"))
@@ -163,7 +163,7 @@ final class AddClusterProcessE2EContractTests: XCTestCase {
         XCTAssertTrue(review.contains(".accessibilityIdentifier(\"rune.kubeconfig-import.status\")"))
         XCTAssertTrue(review.contains(".accessibilityIdentifier(\"rune.kubeconfig-import.context.\\(context.name)\")"))
         XCTAssertTrue(contextRow.contains(".accessibilityIdentifier(\"rune.context.\\(rawName)\")"))
-        XCTAssertTrue(contextRow.contains(".accessibilityValue(isSelected ? \"Selected\" : \"Not selected\")"))
+        XCTAssertTrue(contextRow.contains(".accessibilityValue(language.text(isSelected ? .selected : .notSelected))"))
     }
 
     private func source(_ relativePath: String) throws -> String {

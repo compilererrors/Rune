@@ -27,6 +27,7 @@ struct TerminalTranscriptSurface: View {
     @State private var gridReporter = TerminalGridReporter()
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     private var shouldUseLargeTextSurface: Bool {
         text.utf8.count > 250_000
@@ -69,7 +70,7 @@ struct TerminalTranscriptSurface: View {
                     if let displayedTextIndex {
                         RuneLargeTextSurface(
                             index: displayedTextIndex,
-                            placeholder: "No terminal output",
+                            placeholder: language.text(.terminalNoOutput),
                             scrollTargetLine: largeTextScrollTargetLine,
                             scrollTargetRevision: Self.largeTextSearchNavigationRevision(
                                 normalizedQuery: normalizedQuery,
@@ -91,7 +92,7 @@ struct TerminalTranscriptSurface: View {
                         ProgressView()
                             .controlSize(.small)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .accessibilityLabel("Preparing terminal output")
+                            .accessibilityLabel(language.text(.terminalPreparingOutput))
                     }
                 } else {
                     TerminalTranscriptTextView(
@@ -141,7 +142,7 @@ struct TerminalTranscriptSurface: View {
                 )
                     .padding(RuneUILayoutMetrics.inspectorOverlayInset)
             } else {
-                RuneIconButton("Find in terminal", systemImage: "magnifyingglass") {
+                RuneIconButton(language.text(.terminalFindInTerminal), systemImage: "magnifyingglass") {
                     isSearchVisible = true
                 }
                 .background(
@@ -159,10 +160,10 @@ struct TerminalTranscriptSurface: View {
         }
         .overlay(alignment: .topLeading) {
             if hasTrimmedScrollback {
-                RuneBadge("Scrollback trimmed", systemImage: "scissors", tone: .warning)
+                RuneBadge(language.text(.terminalScrollbackTrimmed), systemImage: "scissors", tone: .warning)
                     .padding(RuneUILayoutMetrics.inspectorOverlayInset)
-                    .help("Older terminal output was discarded by the scrollback limit")
-                    .accessibilityLabel("Scrollback trimmed")
+                    .help(language.text(.terminalScrollbackTrimmedHelp))
+                    .accessibilityLabel(language.text(.terminalScrollbackTrimmed))
                     .runePointerCursor()
             }
         }
@@ -292,9 +293,10 @@ struct TerminalTranscriptSearchBar: View {
     let onNext: () -> Void
     let onClose: () -> Void
     @FocusState private var isSearchFieldFocused: Bool
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
-        RuneFindBarChrome("Terminal find controls") {
+        RuneFindBarChrome(language.text(.terminalFindControls)) {
             searchField
         } secondary: {
             navigationControls
@@ -313,7 +315,7 @@ struct TerminalTranscriptSearchBar: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.runeSecondary)
         } content: {
-            TextField("Find in terminal", text: $query)
+            TextField(language.text(.terminalFindInTerminal), text: $query)
                 .textFieldStyle(RuneControlTextFieldStyle())
                 .frame(
                     minWidth: RuneFindBarMetrics.minimumSearchFieldWidth,
@@ -338,14 +340,14 @@ struct TerminalTranscriptSearchBar: View {
                 .frame(minWidth: 56, alignment: .trailing)
 
             RuneIconButton(
-                "Previous match",
+                language.text(.findPreviousMatch),
                 systemImage: "chevron.up",
                 isDisabled: searchIndex?.ranges.isEmpty != false,
                 action: { navigate(onPrevious) }
             )
 
             RuneIconButton(
-                "Next match",
+                language.text(.findNextMatch),
                 systemImage: "chevron.down",
                 isDisabled: searchIndex?.ranges.isEmpty != false,
                 action: { navigate(onNext) }
@@ -353,7 +355,7 @@ struct TerminalTranscriptSearchBar: View {
 
             RuneMatchCaseButton(isSelected: $matchCase)
 
-            RuneIconButton("Close find", systemImage: "xmark", action: onClose)
+            RuneIconButton(language.text(.findCloseFind), systemImage: "xmark", action: onClose)
         }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -361,7 +363,7 @@ struct TerminalTranscriptSearchBar: View {
     private var statusText: String {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
         guard let searchIndex else { return "…" }
-        return searchIndex.statusText(selectedIndex: resolvedSearchMatchIndex)
+        return searchIndex.statusText(selectedIndex: resolvedSearchMatchIndex, language: language)
     }
 
     private func navigate(_ action: () -> Void) {
@@ -523,10 +525,10 @@ struct TerminalTranscriptSearchIndex: Equatable, Sendable {
         return min(max(index, 0), ranges.count - 1)
     }
 
-    func statusText(selectedIndex: Int) -> String {
+    func statusText(selectedIndex: Int, language: RuneLanguage = .current) -> String {
         guard hasQuery else { return "" }
-        guard !ranges.isEmpty else { return "No matches" }
-        return "\(clampedIndex(selectedIndex) + 1) of \(ranges.count)"
+        guard !ranges.isEmpty else { return language.text(.findNoMatches) }
+        return language.text(.matchPosition, ["index": "\(clampedIndex(selectedIndex) + 1)", "total": "\(ranges.count)"])
     }
 
     func matchLineNumber(selectedIndex: Int) -> Int? {
@@ -944,27 +946,28 @@ private final class TerminalTranscriptInteractionTextView: NSTextView, RuneKeybo
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
+        let language = RuneLanguage.current
         let hasSelection = selectedRange().length > 0
         let hasPasteText = NSPasteboard.general.string(forType: .string)?.isEmpty == false
 
-        let copyItem = NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "")
+        let copyItem = NSMenuItem(title: language.text(.copy), action: #selector(NSText.copy(_:)), keyEquivalent: "")
         copyItem.target = self
         copyItem.isEnabled = hasSelection
         menu.addItem(copyItem)
 
-        let pasteItem = NSMenuItem(title: "Paste to Prompt", action: #selector(paste(_:)), keyEquivalent: "")
+        let pasteItem = NSMenuItem(title: language.text(.terminalPasteToPrompt), action: #selector(paste(_:)), keyEquivalent: "")
         pasteItem.target = self
         pasteItem.isEnabled = hasPasteText && onPasteText != nil
         menu.addItem(pasteItem)
 
         menu.addItem(.separator())
 
-        let selectAllItem = NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "")
+        let selectAllItem = NSMenuItem(title: language.text(.selectAll), action: #selector(NSText.selectAll(_:)), keyEquivalent: "")
         selectAllItem.target = self
         selectAllItem.isEnabled = !string.isEmpty
         menu.addItem(selectAllItem)
 
-        let clearSelectionItem = NSMenuItem(title: "Clear Selection", action: #selector(clearSelection(_:)), keyEquivalent: "")
+        let clearSelectionItem = NSMenuItem(title: language.text(.clearSelection), action: #selector(clearSelection(_:)), keyEquivalent: "")
         clearSelectionItem.target = self
         clearSelectionItem.isEnabled = hasSelection
         menu.addItem(clearSelectionItem)

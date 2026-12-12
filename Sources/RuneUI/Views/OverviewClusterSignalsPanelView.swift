@@ -19,6 +19,7 @@ struct OverviewClusterSignalsPanelView: View {
     let onOpenDependency: (OverviewDependencyItem) -> Void
     @RuneSetting(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     private var activeCount: Int {
         unhealthy.count + gitOpsRollups.count + incidents.count + dependencies.count
@@ -27,14 +28,16 @@ struct OverviewClusterSignalsPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.inset) {
             RuneSectionHeader(
-                "Cluster Signals",
+                language.text(.clusterSignals),
                 systemImage: activeCount == 0 ? "checkmark.seal" : "exclamationmark.triangle",
                 tint: activeCount == 0
                     ? Color.secondary
                     : RuneSemanticColorRole.warning.color(in: runeThemePalette)
             ) {
                 RuneHeaderCapsule(
-                    activeCount == 0 ? "Clear" : "\(activeCount) item\(activeCount == 1 ? "" : "s")",
+                    activeCount == 0
+                        ? language.text(.clusterSignalsClear)
+                        : language.text(.clusterSignalsItemCount, count: activeCount),
                     role: .value
                 )
             }
@@ -43,9 +46,9 @@ struct OverviewClusterSignalsPanelView: View {
             VStack(spacing: 0) {
                 signalSection(
                     id: .unhealthy,
-                    title: "Unhealthy",
+                    title: language.text(.clusterSignalsUnhealthy),
                     symbol: "exclamationmark.octagon",
-                    emptyText: "No unhealthy pods or deployments in the current snapshot.",
+                    emptyText: language.text(.clusterSignalsUnhealthyEmpty),
                     items: unhealthy
                 )
 
@@ -57,9 +60,9 @@ struct OverviewClusterSignalsPanelView: View {
 
                 signalSection(
                     id: .incidents,
-                    title: "Incident Timeline",
+                    title: language.text(.clusterSignalsIncidentTimeline),
                     symbol: "waveform.path.ecg",
-                    emptyText: "No warning events in the current snapshot.",
+                    emptyText: language.text(.clusterSignalsIncidentTimelineEmpty),
                     items: incidents
                 )
 
@@ -94,7 +97,7 @@ struct OverviewClusterSignalsPanelView: View {
                 id: id,
                 title: title,
                 symbol: symbol,
-                badge: items.isEmpty ? "Clean" : "\(items.count)",
+                badge: items.isEmpty ? language.text(.clusterSignalsClean) : "\(items.count)",
                 summary: summary,
                 severity: severity,
                 isExpanded: isExpanded,
@@ -125,15 +128,15 @@ struct OverviewClusterSignalsPanelView: View {
         items: [OverviewGitOpsRollupItem]
     ) -> some View {
         let isExpanded = expandedPanels.contains(id)
-        let summary = items.first?.detail ?? "No Flux or ArgoCD resources loaded."
+        let summary = items.first?.detail ?? language.text(.clusterSignalsGitOpsEmpty)
         let severity = items.first?.severity ?? .info
 
         return VStack(alignment: .leading, spacing: RuneSpacing.xs) {
             disclosureHeader(
                 id: id,
-                title: "GitOps",
+                title: language.text(.clusterSignalsGitOps),
                 symbol: "arrow.triangle.2.circlepath",
-                badge: items.isEmpty ? "None" : "\(items.count)",
+                badge: items.isEmpty ? language.text(.overviewBadgeNone) : "\(items.count)",
                 summary: summary,
                 severity: severity,
                 isExpanded: isExpanded,
@@ -142,7 +145,7 @@ struct OverviewClusterSignalsPanelView: View {
 
             if isExpanded {
                 if items.isEmpty {
-                    emptyTextView("No Flux or ArgoCD resources loaded.")
+                    emptyTextView(language.text(.clusterSignalsGitOpsEmpty))
                 } else {
                     VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                         ForEach(items) { item in
@@ -164,14 +167,16 @@ struct OverviewClusterSignalsPanelView: View {
         items: [OverviewDependencyItem]
     ) -> some View {
         let isExpanded = expandedPanels.contains(id)
-        let summary = items.first.map { $0.source + " to " + $0.target } ?? "No service or workload relationships loaded."
+        let summary = items.first.map {
+            language.text(.clusterSignalsDependencySummary, ["source": $0.source, "target": $0.target])
+        } ?? language.text(.clusterSignalsDependencyEmpty)
 
         return VStack(alignment: .leading, spacing: RuneSpacing.xs) {
             disclosureHeader(
                 id: id,
-                title: "Dependency Map",
+                title: language.text(.clusterSignalsDependencyMap),
                 symbol: "point.3.connected.trianglepath.dotted",
-                badge: items.isEmpty ? "None" : "\(items.count)",
+                badge: items.isEmpty ? language.text(.overviewBadgeNone) : "\(items.count)",
                 summary: summary,
                 severity: .info,
                 isExpanded: isExpanded,
@@ -180,7 +185,7 @@ struct OverviewClusterSignalsPanelView: View {
 
             if isExpanded {
                 if items.isEmpty {
-                    emptyTextView("No service or workload relationships loaded.")
+                    emptyTextView(language.text(.clusterSignalsDependencyEmpty))
                 } else {
                     VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                         ForEach(items) { item in
@@ -208,7 +213,10 @@ struct OverviewClusterSignalsPanelView: View {
         help: String
     ) -> some View {
         RuneDisclosureRow(
-            "\(title), \(severity.rawValue), \(badge). \(summary)",
+            language.text(
+                .clusterSignalsSectionAccessibility,
+                ["title": title, "severity": severityText(severity), "badge": badge, "summary": summary]
+            ),
             isExpanded: isExpanded,
             action: {
                 if isExpanded {
@@ -362,34 +370,50 @@ struct OverviewClusterSignalsPanelView: View {
         }
     }
 
+    private func severityText(_ severity: OverviewSignalSeverity) -> String {
+        switch severity {
+        case .critical: return language.text(.signalSeverityCritical)
+        case .warning: return language.text(.signalSeverityWarning)
+        case .info: return language.text(.signalSeverityInfo)
+        }
+    }
+
     private var overviewClusterSignalsHelp: String {
-        "Cluster Signals is a triage summary from the current snapshot. Unhealthy shows current resource health, GitOps summarizes Flux and ArgoCD controllers, Incident Timeline promotes warning events, and Dependency Map shows loaded service/workload relationships."
+        language.text(.clusterSignalsHelp)
     }
 
     private func overviewInsightHelp(for id: OverviewInsightPanelID) -> String {
         switch id {
         case .unhealthy:
-            return "Current-state health signals from pods and deployments, such as failed status, readiness gaps, or restarts. These are not raw Kubernetes Events."
+            return language.text(.clusterSignalsUnhealthyHelp)
         case .gitOps:
-            return "Flux and ArgoCD rollups from loaded custom resources. Open a row to focus the operator browser on all GitOps, Flux, ArgoCD, or unhealthy GitOps resources."
+            return language.text(.clusterSignalsGitOpsHelp)
         case .incidents:
-            return "Warning Kubernetes Events promoted into a short incident timeline. Use Events for the full raw event list."
+            return language.text(.clusterSignalsIncidentTimelineHelp)
         case .dependencies:
-            return "Loaded relationships between Services, Deployments, and Pods. This is a snapshot-based map, not a live network trace."
+            return language.text(.clusterSignalsDependencyMapHelp)
         }
     }
 
     private func overviewSignalRowHelp(_ item: OverviewSignalItem) -> String {
-        let targetText = item.target.map { "\($0.kind.singularTypeName) \($0.name)" } ?? "the related resource"
-        return "Open \(targetText). This row is derived from current health state or a warning Event, depending on the section."
+        guard let target = item.target else {
+            return language.text(.clusterSignalsRowRelatedHelp)
+        }
+        return language.text(
+            .clusterSignalsRowHelp,
+            ["resource": "\(target.kind.singularTypeName) \(target.name)"]
+        )
     }
 
     private func overviewGitOpsRowHelp(_ item: OverviewGitOpsRollupItem) -> String {
-        "Open the operator browser focused on \(item.title). This rollup is derived from loaded Flux and ArgoCD custom resources."
+        language.text(.clusterSignalsGitOpsRowHelp, ["title": item.title])
     }
 
     private func overviewDependencyRowHelp(_ item: OverviewDependencyItem) -> String {
         let targetText = item.primaryTarget.map { "\($0.kind.singularTypeName) \($0.name)" } ?? item.target
-        return "Open \(targetText). This row explains a loaded relationship: \(item.source) \(item.relation) \(item.target)."
+        return language.text(
+            .clusterSignalsDependencyRowHelp,
+            ["resource": targetText, "source": item.source, "relation": item.relation, "target": item.target]
+        )
     }
 }

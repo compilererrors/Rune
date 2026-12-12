@@ -11,6 +11,7 @@ enum DeploymentRolloutHistoryLayoutMetrics {
 
 struct DeploymentRolloutHistoryView: View {
     let history: String
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         let rows = DeploymentRolloutHistoryPresentation.rows(from: history)
@@ -29,8 +30,8 @@ struct DeploymentRolloutHistoryView: View {
     private var emptyState: some View {
         RuneContentStateView(
             .empty(
-                title: "No rollout history loaded",
-                message: "Revision history will appear after it is returned by the cluster."
+                title: language.text(.noRolloutHistoryLoaded),
+                message: language.text(.revisionHistoryEmptyMessage)
             ),
             variant: .card
         )
@@ -61,6 +62,7 @@ struct DeploymentRolloutHistoryView: View {
 
 struct DeploymentRolloutHistoryTable: View {
     let rows: [DeploymentRolloutHistoryRow]
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -85,7 +87,7 @@ struct DeploymentRolloutHistoryTable: View {
 
     private var compactTable: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-            Text("Rollout revisions")
+            Text(language.text(.rolloutRevisions))
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
 
@@ -98,7 +100,7 @@ struct DeploymentRolloutHistoryTable: View {
     private var header: some View {
         HStack(spacing: DeploymentRolloutHistoryLayoutMetrics.columnSpacing) {
             columnText(
-                "Revision",
+                language.text(.revision),
                 width: DeploymentRolloutHistoryLayoutMetrics.revisionWidth,
                 weight: .semibold
             )
@@ -110,7 +112,7 @@ struct DeploymentRolloutHistoryTable: View {
                     maxWidth: .infinity,
                     alignment: .leading
                 )
-            Text("Change Cause")
+            Text(language.text(.changeCause))
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
                 .frame(width: DeploymentRolloutHistoryLayoutMetrics.changeCauseWidth, alignment: .leading)
@@ -142,7 +144,7 @@ struct DeploymentRolloutHistoryTable: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-                .help(row.changeCause.isEmpty ? "No change cause" : row.changeCause)
+                .help(row.changeCause.isEmpty ? language.text(.noChangeCause) : row.changeCause)
                 .frame(width: DeploymentRolloutHistoryLayoutMetrics.changeCauseWidth, alignment: .leading)
         }
         .padding(.vertical, RuneSpacing.xxs)
@@ -150,9 +152,9 @@ struct DeploymentRolloutHistoryTable: View {
 
     private func compactRow(_ row: DeploymentRolloutHistoryRow) -> some View {
         VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-            compactField("Revision", value: row.revision, weight: .semibold)
+            compactField(language.text(.revision), value: row.revision, weight: .semibold)
             compactField("ReplicaSet", value: row.replicaSet, weight: .semibold)
-            compactField("Change Cause", value: row.changeCause.isEmpty ? "-" : row.changeCause)
+            compactField(language.text(.changeCause), value: row.changeCause.isEmpty ? "-" : row.changeCause, lineLimit: 2)
         }
         .padding(.horizontal, RuneSpacing.xs)
         .padding(.vertical, RuneSpacing.tight)
@@ -163,7 +165,8 @@ struct DeploymentRolloutHistoryTable: View {
     private func compactField(
         _ title: String,
         value: String,
-        weight: Font.Weight = .regular
+        weight: Font.Weight = .regular,
+        lineLimit: Int = 1
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: RuneSpacing.xs) {
             Text(title)
@@ -174,7 +177,7 @@ struct DeploymentRolloutHistoryTable: View {
             Text(value)
                 .runeText(.micro, weight: weight)
                 .foregroundStyle(.runeSecondary)
-                .lineLimit(title == "Change Cause" ? 2 : 1)
+                .lineLimit(lineLimit)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .help(value)

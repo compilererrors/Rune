@@ -167,6 +167,7 @@ struct TerminalPodSelectorControl: View {
     let isFavoritePod: (PodSummary) -> Bool
     let onToggleFavoritePod: (PodSummary) -> Void
     @Binding var selection: String
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         FavoritePodPicker(
@@ -196,10 +197,10 @@ struct TerminalPodSelectorControl: View {
     /// as one contradicting phrase ("Running - Failed").
     private func terminalSessionStatus(for pod: PodSummary) -> String? {
         let matching = terminalSessions.filter { $0.namespace == pod.namespace && $0.podName == pod.name }
-        if matching.contains(where: { $0.status == .connected }) { return "shell connected" }
-        if matching.contains(where: { $0.status == .connecting }) { return "shell connecting" }
-        if matching.contains(where: { $0.status == .failed }) { return "shell failed" }
-        if matching.contains(where: { $0.status == .disconnected }) { return "shell disconnected" }
+        if matching.contains(where: { $0.status == .connected }) { return language.text(.terminalPodShellConnected) }
+        if matching.contains(where: { $0.status == .connecting }) { return language.text(.terminalPodShellConnecting) }
+        if matching.contains(where: { $0.status == .failed }) { return language.text(.terminalPodShellFailed) }
+        if matching.contains(where: { $0.status == .disconnected }) { return language.text(.terminalPodShellDisconnected) }
         return nil
     }
 }
@@ -310,6 +311,7 @@ struct TerminalPodSelectorRow: View {
     let onToggleFavoritePod: (PodSummary) -> Void
     let onAction: (() -> Void)?
     @Binding var selection: String
+    @Environment(\.runeLanguage) private var language
 
     init(
         title: String,
@@ -339,7 +341,7 @@ struct TerminalPodSelectorRow: View {
 
     var body: some View {
         TerminalPodControlLayout(
-            accessibilityLabel: "\(title) controls",
+            accessibilityLabel: language.text(.terminalControlsAccessibility, ["title": title]),
             title: title,
             systemImage: systemImage,
             hasActions: actionTitle != nil && actionSystemImage != nil && onAction != nil

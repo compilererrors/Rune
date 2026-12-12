@@ -198,10 +198,10 @@ final class RuneAdaptiveToolbarTests: XCTestCase {
             encoding: .utf8
         )
 
-        XCTAssertTrue(rbac.contains("RuneAdaptiveToolbar(\"RBAC access review actions\")"))
-        XCTAssertTrue(rbac.contains("RuneAdaptiveToolbar(\"RBAC access review request\")"))
+        XCTAssertTrue(rbac.contains("RuneAdaptiveToolbar(language.text(.rbacCanIActionsAccessibility))"))
+        XCTAssertTrue(rbac.contains("RuneAdaptiveToolbar(language.text(.rbacCanIRequestAccessibility))"))
         XCTAssertTrue(portForward.contains("TerminalPortForwardReservedActionRailLayout("))
-        XCTAssertTrue(portForward.contains(".accessibilityLabel(\"Port-forward controls\")"))
+        XCTAssertTrue(portForward.contains(".accessibilityLabel(language.text(.portForwardControlsAccessibility))"))
         XCTAssertTrue(portForward.contains("PortForwardEndpointFields("))
         XCTAssertTrue(portForwardControls.contains("PortForwardEndpointLayout"))
         XCTAssertFalse(portForwardControls.contains("ScrollView(.horizontal"))

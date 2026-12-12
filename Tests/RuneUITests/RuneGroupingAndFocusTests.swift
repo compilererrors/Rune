@@ -20,6 +20,7 @@ final class RuneGroupingAndFocusTests: XCTestCase {
     func testStatusIsAPillNotAFactRow() throws {
         let source = try RuneRootViewSource.text()
         XCTAssertFalse(source.contains("inspectorInfoRow(\"Status\""), "status is the header pill")
+        XCTAssertFalse(source.contains("inspectorInfoRow(appString(.status)"), "status is the header pill")
         XCTAssertFalse(source.contains("inspectorInfoRow(\"Namespace\""), "the namespace is in the subtitle")
         XCTAssertTrue(source.contains("status: RuneInspectorStatus(pod.displayStatus)"))
         XCTAssertTrue(source.contains("status: deploymentInspectorStatus(deployment)"))
@@ -39,11 +40,11 @@ final class RuneGroupingAndFocusTests: XCTestCase {
     func testEventsInspectorFocusesOnTheMessageAndLinksTheObject() throws {
         let source = try RuneRootViewSource.text()
         let events = try XCTUnwrap(source.slice(from: "var eventDetails: some View {", to: "func eventGoToResourceButtonTitle"))
-        XCTAssertTrue(events.contains("RuneSectionLabel(\"Message\")"))
+        XCTAssertTrue(events.contains("RuneSectionLabel(appString(.inspectorMessage))"))
         XCTAssertTrue(events.contains(".runeText(.body)"), "the message is readable body text, not a code strip")
         XCTAssertTrue(events.contains("RuneFactLink(object"), "the object is a link that opens it")
         XCTAssertTrue(events.contains("showsActions: false"), "no separate Go to button")
-        let message = try XCTUnwrap(events.range(of: "RuneSectionLabel(\"Message\")")).lowerBound
+        let message = try XCTUnwrap(events.range(of: "RuneSectionLabel(appString(.inspectorMessage))")).lowerBound
         let facts = try XCTUnwrap(events.range(of: "eventInspectorCoreInfo(event)")).lowerBound
         XCTAssertLessThan(message, facts, "the message comes first")
         XCTAssertFalse(source.contains("Label(\"Event stream\""), "no label standing in for a kind picker")
@@ -108,7 +109,7 @@ final class RuneGroupingAndFocusTests: XCTestCase {
         XCTAssertFalse(pane.contains("ManifestManagedFieldsToggle("))
         let describe = try sourceText("Sources/RuneUI/Views/ResourceDescribeInspectorView.swift")
         XCTAssertFalse(describe.contains("ManifestManagedFieldsToggle("))
-        XCTAssertTrue(describe.contains("Label(\"More\", systemImage: \"ellipsis.circle\")"))
+        XCTAssertTrue(describe.contains("Label(t(.more), systemImage: \"ellipsis.circle\")"))
         let shell = try sourceText("Sources/RuneUI/Views/TerminalShellPanelView.swift")
         XCTAssertFalse(shell.contains("RuneBorderedIconButton("), "the shell header has one overflow menu, not a row of icons")
         let portForward = try sourceText("Sources/RuneUI/Views/TerminalPortForwardPanelView.swift")
@@ -120,11 +121,11 @@ final class RuneGroupingAndFocusTests: XCTestCase {
         let header = try XCTUnwrap(logs.slice(from: "private var logViewerHeader: some View {", to: "private var hasSourcePickers: Bool {"))
         XCTAssertTrue(header.contains("LogSourceRowLayout("), "captions come and go; the pickers stay")
         XCTAssertTrue(header.contains("LogActionRowLayout("), "labels or icons; one search field")
-        XCTAssertTrue(header.contains("LogHeaderLabeledField(\"Range\""))
+        XCTAssertTrue(header.contains("LogHeaderLabeledField(t(.logsRange)"))
         XCTAssertTrue(header.contains("showsFavoriteButton: false"), "pinning lives in the picker list")
-        XCTAssertTrue(logs.contains("RuneStableLabel(followTitle, reserving: [\"Follow\", \"Following\", \"Paused\"])"))
-        XCTAssertTrue(logs.contains("Label(\"Save\", systemImage: \"square.and.arrow.down\")"))
-        XCTAssertTrue(logs.contains("Label(\"Include Previous Container\", systemImage: \"clock.arrow.circlepath\")"))
+        XCTAssertTrue(logs.contains("RuneStableLabel(followTitle, reserving: [t(.logsFollow), t(.logsFollowing), t(.logsPaused)])"))
+        XCTAssertTrue(logs.contains("Label(t(.logsSaveMenu), systemImage: \"square.and.arrow.down\")"))
+        XCTAssertTrue(logs.contains("Label(t(.logsIncludePreviousContainer), systemImage: \"clock.arrow.circlepath\")"))
         let root = try RuneRootViewSource.text()
         let terminal = try XCTUnwrap(root.slice(from: "var terminalDetails: some View {", to: "var terminalInspectorPod: PodSummary? {"))
         XCTAssertTrue(terminal.contains("showsActions: false"), "no floating Use in Pod Shell button")

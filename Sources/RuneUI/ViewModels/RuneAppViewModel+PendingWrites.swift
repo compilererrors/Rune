@@ -17,56 +17,64 @@ extension RuneAppViewModel {
     }
 
     public var pendingWriteActionTitle: String {
-        guard let pendingWriteAction else { return "Confirm write action" }
+        guard let pendingWriteAction else { return RuneLanguage.current.text(.writeConfirmDefaultTitle) }
         return pendingWriteAction.title
     }
 
     public var pendingWriteActionMessage: String {
         guard let pendingWriteAction else { return "" }
+        let language = RuneLanguage.current
         var message = pendingWriteAction.message
         if let pendingWriteDryRunStatus, !pendingWriteDryRunStatus.isEmpty {
-            message += "\n\nServer dry-run:\n\(pendingWriteDryRunStatus)"
+            message += "\n\n\(language.text(.writeConfirmServerDryRunHeading))\n\(pendingWriteDryRunStatus)"
         }
         if let pendingRollbackPlan, !pendingRollbackPlan.isEmpty {
-            message += "\n\nRollback plan:\n\(pendingRollbackPlan)"
+            message += "\n\n\(language.text(.writeConfirmRollbackPlanHeading))\n\(pendingRollbackPlan)"
         }
         if state.isReadOnlyMode {
-            return "READ-ONLY MODE: turn off read-only before running write actions."
+            return language.text(.writeConfirmReadOnlyMode)
         }
         if pendingWriteScopeSnapshot?.isProduction == true {
             if pendingWriteAction.isDestructive {
                 guard requiresProductionSecondConfirmation else {
-                    return "PRODUCTION CONTEXT: \(message)"
+                    return language.text(.writeConfirmProductionMessage, ["message": message])
                 }
                 if pendingProductionDestructiveConfirmation == pendingWriteAction,
                    pendingProductionDestructiveConfirmationScopeID == pendingWriteScopeSnapshot?.id {
-                    return "PRODUCTION CONTEXT: Final confirmation required. \(message)"
+                    return language.text(.writeConfirmProductionFinalMessage, ["message": message])
                 }
-                return "PRODUCTION CONTEXT: \(message)\n\nDestructive production actions require a second confirmation before Rune sends anything to Kubernetes."
+                return language.text(.writeConfirmProductionSecondConfirmationMessage, ["message": message])
             }
-            return "PRODUCTION CONTEXT: \(message)"
+            return language.text(.writeConfirmProductionMessage, ["message": message])
         }
         return message
     }
 
     public var pendingWriteActionTargetSummary: String {
         guard let action = pendingWriteAction, let scope = pendingWriteScopeSnapshot else { return "" }
+        let language = RuneLanguage.current
         let target: String
         switch action {
         case let .delete(kind, _), let .apply(kind, _, _, _), let .controllerRolloutUndo(kind, _, _):
-            target = kind.isNamespaced ? "Namespace: \(scope.namespace)" : "Cluster-wide resource"
+            target = kind.isNamespaced
+                ? language.text(.writeTargetNamespace, ["namespace": scope.namespace])
+                : language.text(.writeTargetClusterWide)
         case let .deleteMany(resources):
             let namespaces = Set(resources.filter { $0.kind.isNamespaced }.map(\.namespace)).sorted()
             let hasClusterResources = resources.contains { !$0.kind.isNamespaced }
-            var parts = namespaces.isEmpty ? [] : ["Namespaces: \(namespaces.joined(separator: ", "))"]
-            if hasClusterResources { parts.append("Includes cluster-wide resources") }
+            var parts = namespaces.isEmpty
+                ? []
+                : [language.text(.writeTargetNamespaces, ["namespaces": namespaces.joined(separator: ", ")])]
+            if hasClusterResources { parts.append(language.text(.writeTargetIncludesClusterWide)) }
             target = parts.joined(separator: "\n")
         case let .helmRollback(_, namespace, _, _, _, _):
-            target = "Namespace: \(namespace)"
+            target = language.text(.writeTargetNamespace, ["namespace": namespace])
         default:
-            target = "Namespace: \(scope.namespace)"
+            target = language.text(.writeTargetNamespace, ["namespace": scope.namespace])
         }
-        return ["Context: \(scope.context.name)", target].filter { !$0.isEmpty }.joined(separator: "\n")
+        return [language.text(.writeTargetContext, ["context": scope.context.name]), target]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
     }
 
     public var pendingWriteActionKubectlCommand: String {
@@ -78,14 +86,14 @@ extension RuneAppViewModel {
     }
 
     public var pendingWriteActionConfirmLabel: String {
-        guard let pendingWriteAction else { return "Confirm" }
+        guard let pendingWriteAction else { return RuneLanguage.current.text(.writeConfirmDefaultLabel) }
         if pendingWriteScopeSnapshot?.isProduction == true,
            pendingWriteAction.isDestructive,
            requiresProductionSecondConfirmation,
            (pendingProductionDestructiveConfirmation != pendingWriteAction
                || pendingProductionDestructiveConfirmationScopeID != pendingWriteScopeSnapshot?.id)
         {
-            return "Review Production Action"
+            return RuneLanguage.current.text(.writeConfirmReviewProductionAction)
         }
         return pendingWriteAction.confirmLabel
     }
@@ -167,7 +175,7 @@ extension RuneAppViewModel {
         )
         state.setResourceYAMLValidationIssues(localIssues)
         guard !localIssues.contains(where: { $0.severity == .error }) else {
-            resourceYAMLDryRunStatus = "Fix local YAML errors before running a dry run."
+            resourceYAMLDryRunStatus = RuneLanguage.current.text(.yamlDryRunFixLocalErrors)
             return
         }
 
@@ -181,12 +189,12 @@ extension RuneAppViewModel {
             let targetIssue = YAMLValidationIssue(
                 source: .kubernetes,
                 severity: .error,
-                message: error.localizedDescription
+                message: error.runeDisplayDescription
             )
             state.setResourceYAMLValidationIssues(
                 Self.deduplicatedYAMLValidationIssues(localIssues + [targetIssue])
             )
-            resourceYAMLDryRunStatus = "Dry run blocked: \(error.localizedDescription)"
+            resourceYAMLDryRunStatus = RuneLanguage.current.text(.yamlDryRunBlocked, ["message": error.runeDisplayDescription])
             return
         }
 
@@ -206,7 +214,7 @@ extension RuneAppViewModel {
         activeResourceYAMLDryRunRequestID = requestID
         resourceYAMLDryRunScope = dryRunScope
         isRunningResourceYAMLDryRun = true
-        resourceYAMLDryRunStatus = "Checking with Kubernetes API…"
+        resourceYAMLDryRunStatus = RuneLanguage.current.text(.yamlDryRunChecking)
 
         resourceYAMLDryRunTask = Task { [weak self] in
             guard let self else { return }
@@ -233,17 +241,17 @@ extension RuneAppViewModel {
                 if let firstError = serverIssues.first(where: { $0.severity == .error }) {
                     self.finishResourceYAMLDryRun(
                         requestID,
-                        status: "Dry run blocked: \(firstError.message)"
+                        status: RuneLanguage.current.text(.yamlDryRunBlocked, ["message": firstError.message])
                     )
                 } else if let firstTransportIssue = transportIssues.first {
                     self.finishResourceYAMLDryRun(
                         requestID,
-                        status: "Dry run could not complete: \(firstTransportIssue.message)"
+                        status: RuneLanguage.current.text(.yamlDryRunCouldNotComplete, ["message": firstTransportIssue.message])
                     )
                 } else {
                     self.finishResourceYAMLDryRun(
                         requestID,
-                        status: "Dry run passed. Nothing was applied."
+                        status: RuneLanguage.current.text(.yamlDryRunPassed)
                     )
                 }
             } catch is CancellationError {
@@ -257,9 +265,9 @@ extension RuneAppViewModel {
                 }
                 self.finishResourceYAMLDryRun(
                     requestID,
-                    status: "Dry run could not complete: \(error.localizedDescription)"
+                    status: RuneLanguage.current.text(.yamlDryRunCouldNotComplete, ["message": error.runeDisplayDescription])
                 )
-                self.diagnostics.log("manual YAML dry-run failed: \(error.localizedDescription)")
+                self.diagnostics.log("manual YAML dry-run failed: \(error.runeSupportDescription)")
             }
         }
     }
@@ -278,7 +286,7 @@ extension RuneAppViewModel {
         )
         state.setResourceYAMLValidationIssues(validationIssues)
         guard !validationIssues.contains(where: { $0.severity == .error }) else {
-            state.setError(RuneError.invalidInput(message: "Fix YAML errors before applying."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.writeFixYAMLErrorsBeforeApplying)))
             return
         }
         do {
@@ -311,7 +319,7 @@ extension RuneAppViewModel {
         guard let (kind, name) = currentWritableResource() else { return }
         guard loadedResourceDetailScopeMatchesCurrentSelection() else { return }
         guard kind != .secret else {
-            state.setError(RuneError.invalidInput(message: "Apply last fetched YAML is disabled for Secrets. Review the diff and apply YAML explicitly."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.writeReapplyBaselineDisabledForSecrets)))
             return
         }
         guard canReapplyResourceYAMLBaseline else { return }
@@ -418,7 +426,10 @@ extension RuneAppViewModel {
             pendingWriteAction = action
             pendingRollbackPlan = controllerRollbackPlan(for: resource, revision: revision, action: action)
             if UserDefaults.standard.runeWriteSafetyRequireRolloutDryRun {
-                pendingWriteDryRunStatus = "\(resource.kind.singularTypeName) rollback dry-run is not available through Rune's native backend yet. Rune will not run this rollback automatically; copy the command and run it explicitly after review."
+                pendingWriteDryRunStatus = RuneLanguage.current.text(
+                    .writeControllerRollbackDryRunUnavailable,
+                    ["kind": resource.kind.singularTypeName]
+                )
             } else {
                 pendingWriteDryRunStatus = nil
             }
@@ -510,7 +521,7 @@ extension RuneAppViewModel {
             pendingWriteAction = nil
             pendingWriteDryRunStatus = nil
             pendingRollbackPlan = nil
-            state.setError(RuneError.invalidInput(message: "The write target is unavailable. Arm the action again."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.writeTargetUnavailable)))
             return
         }
         do {
@@ -562,7 +573,7 @@ extension RuneAppViewModel {
                     guard !YAMLLanguageService.analyze(yaml).validationIssues.contains(where: {
                         $0.severity == .error
                     }) else {
-                        throw RuneError.invalidInput(message: "Fix YAML errors before applying.")
+                        throw RuneError.invalidInput(message: RuneLanguage.current.text(.writeFixYAMLErrorsBeforeApplying))
                     }
                     try Self.validateResourceYAMLTarget(
                         yaml,
@@ -582,7 +593,10 @@ extension RuneAppViewModel {
                         }
                         guard blockingIssues.isEmpty else {
                             throw RuneError.invalidInput(
-                                message: "Server dry-run blocked Apply: \(blockingIssues.map(\.message).joined(separator: " "))"
+                                message: RuneLanguage.current.text(
+                                    .writeServerDryRunBlockedApply,
+                                    ["message": blockingIssues.map(\.message).joined(separator: " ")]
+                                )
                             )
                         }
                     }
@@ -689,7 +703,7 @@ extension RuneAppViewModel {
                                 loadDetails: false
                             )
                         } catch {
-                            diagnostics.trace("helm", "post-rollback release refresh error=\(error.localizedDescription)")
+                            diagnostics.trace("helm", "post-rollback release refresh error=\(error.runeSupportDescription)")
                         }
                     }
                     appendWriteAudit(
@@ -777,7 +791,7 @@ extension RuneAppViewModel {
         guard let identity = scope.sourceIdentity,
               kubeConfigSourceFingerprint(for: scope.kubeConfigSources) == scope.sourceFingerprint,
               (try? ReviewedKubeConfigSourceIdentity(sources: scope.kubeConfigSources)) == identity else {
-            throw RuneError.invalidInput(message: "The kubeconfig changed after this action was reviewed. Review the target and confirm the action again.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.writeKubeconfigChangedAfterReview))
         }
     }
 
@@ -805,7 +819,7 @@ extension RuneAppViewModel {
             return
         }
 
-        pendingWriteDryRunStatus = "Checking with Kubernetes API..."
+        pendingWriteDryRunStatus = RuneLanguage.current.text(.writeDryRunChecking)
 
         Task { [weak self] in
             guard let self else { return }
@@ -825,17 +839,26 @@ extension RuneAppViewModel {
                     self.state.setResourceYAMLValidationIssues(
                         Self.deduplicatedYAMLValidationIssues(localIssues + errors)
                     )
-                    self.pendingWriteDryRunStatus = "Blocked: \(errors.map(\.message).joined(separator: " "))"
+                    self.pendingWriteDryRunStatus = RuneLanguage.current.text(
+                        .writeDryRunBlocked,
+                        ["message": errors.map(\.message).joined(separator: " ")]
+                    )
                 } else if !transportIssues.isEmpty {
-                    self.pendingWriteDryRunStatus = "Could not complete: \(transportIssues.map(\.message).joined(separator: " "))"
+                    self.pendingWriteDryRunStatus = RuneLanguage.current.text(
+                        .writeDryRunCouldNotComplete,
+                        ["message": transportIssues.map(\.message).joined(separator: " ")]
+                    )
                 } else {
-                    self.pendingWriteDryRunStatus = "Passed. Kubernetes accepted the server-side dry-run."
+                    self.pendingWriteDryRunStatus = RuneLanguage.current.text(.writeDryRunPassed)
                 }
             } catch {
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
-                self.pendingWriteDryRunStatus = "Could not complete: \(error.localizedDescription)"
-                self.diagnostics.log("pending apply dry-run failed: \(error.localizedDescription)")
+                self.pendingWriteDryRunStatus = RuneLanguage.current.text(
+                    .writeDryRunCouldNotComplete,
+                    ["message": error.runeDisplayDescription]
+                )
+                self.diagnostics.log("pending apply dry-run failed: \(error.runeSupportDescription)")
             }
         }
     }
@@ -850,11 +873,14 @@ extension RuneAppViewModel {
             return
         }
         guard !scope.kubeConfigSources.isEmpty else {
-            pendingWriteDryRunStatus = "Could not complete: No kubeconfig selected."
+            pendingWriteDryRunStatus = RuneLanguage.current.text(
+                .writeDryRunCouldNotComplete,
+                ["message": RuneError.missingKubeConfig.localizedDisplayDescription()]
+            )
             return
         }
 
-        pendingWriteDryRunStatus = "Checking with Kubernetes API..."
+        pendingWriteDryRunStatus = RuneLanguage.current.text(.writeDryRunChecking)
         Task {
             do {
                 try await kubeClient.dryRunRollbackDeploymentRollout(
@@ -866,12 +892,15 @@ extension RuneAppViewModel {
                 )
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
-                self.pendingWriteDryRunStatus = "Server accepted rollback dry-run."
+                self.pendingWriteDryRunStatus = RuneLanguage.current.text(.writeRollbackDryRunAccepted)
             } catch {
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
-                self.pendingWriteDryRunStatus = "Could not complete: \(error.localizedDescription)"
-                self.diagnostics.log("pending rollout rollback dry-run failed: \(error.localizedDescription)")
+                self.pendingWriteDryRunStatus = RuneLanguage.current.text(
+                    .writeDryRunCouldNotComplete,
+                    ["message": error.runeDisplayDescription]
+                )
+                self.diagnostics.log("pending rollout rollback dry-run failed: \(error.runeSupportDescription)")
             }
         }
     }
@@ -890,11 +919,14 @@ extension RuneAppViewModel {
             return
         }
         guard !scope.kubeConfigSources.isEmpty else {
-            pendingWriteDryRunStatus = "Could not complete: No kubeconfig selected."
+            pendingWriteDryRunStatus = RuneLanguage.current.text(
+                .writeDryRunCouldNotComplete,
+                ["message": RuneError.missingKubeConfig.localizedDisplayDescription()]
+            )
             return
         }
 
-        pendingWriteDryRunStatus = "Checking with Helm dry-run..."
+        pendingWriteDryRunStatus = RuneLanguage.current.text(.writeHelmDryRunChecking)
         Task {
             do {
                 _ = try await helmCommandRunner.rollback(
@@ -913,12 +945,15 @@ extension RuneAppViewModel {
                 )
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
-                self.pendingWriteDryRunStatus = "Helm accepted rollback dry-run."
+                self.pendingWriteDryRunStatus = RuneLanguage.current.text(.writeHelmRollbackDryRunAccepted)
             } catch {
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
-                self.pendingWriteDryRunStatus = "Could not complete: \(error.localizedDescription)"
-                self.diagnostics.log("pending helm rollback dry-run failed: \(error.localizedDescription)")
+                self.pendingWriteDryRunStatus = RuneLanguage.current.text(
+                    .writeDryRunCouldNotComplete,
+                    ["message": error.runeDisplayDescription]
+                )
+                self.diagnostics.log("pending helm rollback dry-run failed: \(error.runeSupportDescription)")
             }
         }
     }
@@ -929,7 +964,8 @@ extension RuneAppViewModel {
         action: PendingWriteAction
     ) -> String? {
         guard UserDefaults.standard.runeWriteSafetyShowRollbackPlan else { return nil }
-        let targetRevision = revision.map(String.init) ?? "previous revision"
+        let language = RuneLanguage.current
+        let targetRevision = revision.map(String.init) ?? language.text(.rollbackPlanPreviousRevision)
         let selector = deployment.selector?
             .sorted { $0.key < $1.key }
             .map { "\($0.key)=\($0.value)" }
@@ -940,15 +976,18 @@ extension RuneAppViewModel {
         )
 
         var rows = [
-            "Target resource: deployment/\(deployment.name)",
-            "Namespace: \(deployment.namespace)",
-            "Current revision: \(currentDeploymentRevisionText())",
-            "Target revision: \(targetRevision)",
-            "Affected selector/pods: \(selector?.isEmpty == false ? selector! : "unknown")",
-            "Command: \(command)"
+            language.text(.rollbackPlanTargetResource, ["resource": "deployment/\(deployment.name)"]),
+            language.text(.writeTargetNamespace, ["namespace": deployment.namespace]),
+            language.text(.rollbackPlanCurrentRevision, ["revision": currentDeploymentRevisionText()]),
+            language.text(.rollbackPlanTargetRevision, ["revision": targetRevision]),
+            language.text(
+                .rollbackPlanAffectedSelector,
+                ["selector": selector?.isEmpty == false ? selector! : language.text(.rollbackPlanUnknown)]
+            ),
+            language.text(.rollbackPlanCommand, ["command": command])
         ]
         if !deployment.replicaText.isEmpty {
-            rows.insert("Current replicas: \(deployment.replicaText)", at: 3)
+            rows.insert(language.text(.rollbackPlanCurrentReplicas, ["replicas": deployment.replicaText]), at: 3)
         }
         return rows.joined(separator: "\n")
     }
@@ -959,13 +998,15 @@ extension RuneAppViewModel {
         action: PendingWriteAction
     ) -> String? {
         guard UserDefaults.standard.runeWriteSafetyShowRollbackPlan else { return nil }
+        let language = RuneLanguage.current
+        let command = action.kubectlCommand(contextName: pendingWriteScopeSnapshot?.context.name ?? "", namespace: release.namespace)
         return [
-            "Target release: \(release.namespace)/\(release.name)",
-            "Current revision: \(release.revision)",
-            "Target revision: \(revision)",
-            "Current status: \(release.status)",
-            "Chart: \(release.chart)",
-            "Command: \(action.kubectlCommand(contextName: pendingWriteScopeSnapshot?.context.name ?? "", namespace: release.namespace))"
+            language.text(.rollbackPlanTargetRelease, ["release": "\(release.namespace)/\(release.name)"]),
+            language.text(.rollbackPlanCurrentRevision, ["revision": "\(release.revision)"]),
+            language.text(.rollbackPlanTargetRevision, ["revision": "\(revision)"]),
+            language.text(.rollbackPlanCurrentStatus, ["status": release.status]),
+            language.text(.rollbackPlanChart, ["chart": release.chart]),
+            language.text(.rollbackPlanCommand, ["command": command])
         ].joined(separator: "\n")
     }
 
@@ -980,12 +1021,18 @@ extension RuneAppViewModel {
             contextName: pendingWriteScopeSnapshot?.context.name ?? "",
             namespace: namespace
         )
+        let language = RuneLanguage.current
+        let namespaceText = resource.namespace ?? pendingWriteScopeSnapshot?.namespace
+            ?? language.text(.rollbackPlanUnknownNamespace)
         return [
-            "Target resource: \(resource.kind.kubernetesResourceName)/\(resource.name)",
-            "Namespace: \(resource.namespace ?? pendingWriteScopeSnapshot?.namespace ?? "<unknown>")",
-            "Target revision: \(revision.map(String.init) ?? "previous revision")",
-            "Current status: \(resource.primaryText)",
-            "Command: \(command)"
+            language.text(.rollbackPlanTargetResource, ["resource": "\(resource.kind.kubernetesResourceName)/\(resource.name)"]),
+            language.text(.writeTargetNamespace, ["namespace": namespaceText]),
+            language.text(
+                .rollbackPlanTargetRevision,
+                ["revision": revision.map(String.init) ?? language.text(.rollbackPlanPreviousRevision)]
+            ),
+            language.text(.rollbackPlanCurrentStatus, ["status": resource.primaryText]),
+            language.text(.rollbackPlanCommand, ["command": command])
         ].joined(separator: "\n")
     }
 
@@ -996,7 +1043,7 @@ extension RuneAppViewModel {
                 let first = line.split(whereSeparator: \.isWhitespace).first
                 return first.flatMap { Int($0) }
             }
-        guard let current = revisions.max() else { return "unknown" }
+        guard let current = revisions.max() else { return RuneLanguage.current.text(.rollbackPlanUnknown) }
         return "\(current)"
     }
 
@@ -1078,7 +1125,7 @@ extension RuneAppViewModel {
                     return "Post-action verification failed: \(result.message)"
                 }
             } catch {
-                diagnostics.log("post-action rollout verification failed: \(error.localizedDescription)")
+                diagnostics.log("post-action rollout verification failed: \(error.runeSupportDescription)")
             }
 
             guard pendingWriteScopeMatchesCurrentSelection(scope) else {
@@ -1184,7 +1231,7 @@ extension RuneAppViewModel {
     func parsePort(_ value: String, fieldName: String) throws -> Int {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let port = Int(trimmed), (1...65535).contains(port) else {
-            throw RuneError.invalidInput(message: "\(fieldName) must be a number between 1 and 65535.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.inputPortOutOfRange, ["field": fieldName]))
         }
         return port
     }
@@ -1196,7 +1243,7 @@ extension RuneAppViewModel {
         }
 
         guard let revision = Int(trimmed), revision > 0 else {
-            throw RuneError.invalidInput(message: "Revision must be a positive integer.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.inputRevisionNotPositive))
         }
 
         return revision
@@ -1205,7 +1252,7 @@ extension RuneAppViewModel {
     private func parseCommandInput(_ input: String) throws -> [String] {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw RuneError.invalidInput(message: "Exec command cannot be empty.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.inputExecCommandEmpty))
         }
 
         var tokens: [String] = []
@@ -1239,7 +1286,7 @@ extension RuneAppViewModel {
         }
 
         if let activeQuote {
-            throw RuneError.invalidInput(message: "missing closing quote \(activeQuote).")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.inputExecMissingClosingQuote, ["quote": String(activeQuote)]))
         }
 
         if !current.isEmpty {
@@ -1247,7 +1294,7 @@ extension RuneAppViewModel {
         }
 
         guard !tokens.isEmpty else {
-            throw RuneError.invalidInput(message: "the exec command could not be parsed.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.inputExecCommandUnparsable))
         }
 
         return tokens

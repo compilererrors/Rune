@@ -401,14 +401,14 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         XCTAssertTrue(findSource.contains("struct InspectorFindBar"))
         XCTAssertTrue(findSource.contains(".keyboardShortcut(\"f\", modifiers: [.command])"))
         XCTAssertTrue(findSource.contains("RuneMatchCaseButton(isSelected: $matchCase)"))
-        XCTAssertTrue(findSource.contains("RuneIconButton(\"Close find\", systemImage: \"xmark\")"))
-        XCTAssertTrue(findSource.contains("RuneIconButton(\n                \"Previous match\""))
-        XCTAssertTrue(findSource.contains("RuneIconButton(\n                \"Next match\""))
+        XCTAssertTrue(findSource.contains("RuneIconButton(language.text(.findClose), systemImage: \"xmark\")"))
+        XCTAssertTrue(findSource.contains("RuneIconButton(\n                language.text(.findPreviousMatch)"))
+        XCTAssertTrue(findSource.contains("RuneIconButton(\n                language.text(.findNextMatch)"))
         XCTAssertTrue(findSource.contains("@State private var isJumpPopoverPresented = false"))
         XCTAssertTrue(findSource.contains("prepareJumpPopover()"))
         XCTAssertTrue(findSource.contains("private var jumpToMatchPopover: some View"))
         XCTAssertTrue(findSource.contains("private func commitJump()"))
-        XCTAssertTrue(findSource.contains("Button(\"Go\", action: commitJump)"))
+        XCTAssertTrue(findSource.contains("Button(language.text(.findGo), action: commitJump)"))
         XCTAssertTrue(appKitManifestSource.contains("func applySearchHighlights"))
         XCTAssertTrue(appKitManifestSource.contains("precomputedRanges"))
         XCTAssertTrue(appKitManifestSource.contains("centerSearchRange("))
@@ -470,7 +470,7 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
 
         XCTAssertTrue(describePaneSource.contains("ManifestActionToolbar("))
         XCTAssertTrue(describePaneSource.contains("ManifestUpdatedNote(text: statusText)"))
-        XCTAssertTrue(describePaneSource.contains("Label(\"Edit YAML…\", systemImage: \"square.and.pencil\")"))
+        XCTAssertTrue(describePaneSource.contains("Label(t(.editYAMLEllipsis), systemImage: \"square.and.pencil\")"))
         XCTAssertFalse(describePaneSource.contains(".confirmationDialog("))
         XCTAssertTrue(describePaneSource.contains("if let staleContentState = documentState.staleContentState"))
         XCTAssertTrue(describePaneSource.contains("RuneContentStateView(staleContentState, variant: .inline)"))
@@ -482,10 +482,10 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
     func testDescribeOpensClearlyLabeledYAMLEditorWithoutRedundantConfirmation() throws {
         let describeSource = try String(contentsOfFile: resourceDescribeInspectorViewPath, encoding: .utf8)
 
-        XCTAssertTrue(describeSource.contains("Label(\"Edit YAML…\", systemImage: \"square.and.pencil\")"))
+        XCTAssertTrue(describeSource.contains("Label(t(.editYAMLEllipsis), systemImage: \"square.and.pencil\")"))
         XCTAssertTrue(describeSource.contains(".accessibilityIdentifier(\"resource-describe-edit-yaml\")"))
         XCTAssertTrue(describeSource.contains("onOpenYAMLEditor()"))
-        XCTAssertTrue(describeSource.contains("Changes stay local until you choose Apply."))
+        XCTAssertTrue(describeSource.contains(".help(t(.editYAMLHelp))"))
         XCTAssertFalse(describeSource.contains("isDescribeReadOnlyDialogPresented"))
         XCTAssertFalse(describeSource.contains(".confirmationDialog("))
     }
@@ -515,8 +515,8 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         XCTAssertTrue(describeSource.contains("let effectiveHidesManagedFields = simpleMode || hidesManagedFields"))
         XCTAssertTrue(describeSource.contains("let presentedDescribeText = effectiveHidesManagedFields ? managedFieldsFilter.text : describeText"))
         XCTAssertTrue(describeSource.contains("Button(\"\\(t(.exportDescribe))...\", action: onExport)"))
-        XCTAssertTrue(describeSource.contains("Button(\"Save Describe to Export Folder\", action: onExportToExportFolder)"))
-        XCTAssertTrue(describeSource.contains("Button(\"Save Describe and Open\", action: onExportAndOpen)"))
+        XCTAssertTrue(describeSource.contains("Button(t(.describeSaveToExportFolder), action: onExportToExportFolder)"))
+        XCTAssertTrue(describeSource.contains("Button(t(.describeSaveAndOpen), action: onExportAndOpen)"))
         XCTAssertTrue(describeSource.contains("text: presentedDescribeText"))
     }
 
@@ -554,14 +554,14 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         XCTAssertEqual(yamlSource.occurrences(of: "ManifestYAMLActionMenus("), 1)
         XCTAssertEqual(yamlSource.occurrences(of: "ManifestYAMLMoreMenu("), 1)
         XCTAssertTrue(presentationSource.contains("Label(draftTitle, systemImage: \"clock.arrow.circlepath\")"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Apply Last Fetched YAML\", action: onReapplySnapshot)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlApplyLastFetched), action: onReapplySnapshot)"))
         XCTAssertFalse(presentationSource.contains("Button(\"Undo Draft Edit\", action: onUndoEdit)"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Revert Draft\", action: onRevert)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlRevertDraft), action: onRevert)"))
         XCTAssertTrue(presentationSource.contains("Label(fileTitle, systemImage: \"doc\")"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Import YAML…\", action: onImport)"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Export YAML…\", action: onExport)"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Save YAML to Export Folder\", action: onExportToExportFolder)"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Save YAML and Open\", action: onExportAndOpen)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlImport), action: onImport)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlExport), action: onExport)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlSaveToExportFolder), action: onExportToExportFolder)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlSaveAndOpen), action: onExportAndOpen)"))
         XCTAssertFalse(presentationSource.contains("Re-apply Snapshot"))
     }
 
@@ -588,10 +588,10 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         XCTAssertTrue(yamlPaneSource.contains("if inlineEditorImplementation.supportsInlineEditing {\n                    ManifestEditorUndoButton("))
         XCTAssertTrue(yamlPaneSource.contains("canUndo: isInlineEditing && canUndoEdit"))
         XCTAssertTrue(yamlSheetSource.contains("ManifestEditorUndoButton("))
-        XCTAssertTrue(presentationSource.contains("Label(\"Undo\", systemImage: \"arrow.uturn.backward\")"))
+        XCTAssertTrue(presentationSource.contains("Label(language.text(.undo), systemImage: \"arrow.uturn.backward\")"))
         XCTAssertTrue(presentationSource.contains(".keyboardShortcut(\"z\", modifiers: [.command])"))
         XCTAssertTrue(presentationSource.contains(".disabled(!canUndo)"))
-        XCTAssertTrue(presentationSource.contains("Button(\"Revert Draft\", action: onRevert)"))
+        XCTAssertTrue(presentationSource.contains("Button(language.text(.yamlRevertDraft), action: onRevert)"))
         XCTAssertFalse(presentationSource.contains("Button(\"Undo Draft Edit\""))
         XCTAssertEqual(yamlSource.occurrences(of: "onUndoCommand: onUndoEdit"), 2)
         XCTAssertTrue(appKitSource.contains("if let onUndoCommand, shouldHandleUndoCommand(event)"))
@@ -950,15 +950,13 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         ))
 
         XCTAssertTrue(fullEditorSheet.contains("let onDryRun: () -> Void"))
-        XCTAssertTrue(fullEditorSheet.contains("Label(\"Dry Run\", systemImage: \"checkmark.shield\")"))
+        XCTAssertTrue(fullEditorSheet.contains("Label(t(.yamlDryRun), systemImage: \"checkmark.shield\")"))
         XCTAssertTrue(fullEditorSheet.contains(".disabled(!canDryRun || isRunningDryRun)"))
         XCTAssertTrue(fullEditorSheet.contains(
             ".accessibilityIdentifier(\"resource-yaml-server-dry-run\")"
         ))
         XCTAssertTrue(fullEditorSheet.contains("statusText: dryRunStatus"))
-        XCTAssertTrue(fullEditorSheet.contains(
-            "Dry Run sends this draft to Kubernetes for validation but never applies it."
-        ))
+        XCTAssertTrue(fullEditorSheet.contains("Text(t(.yamlDryRunNote))"))
         XCTAssertTrue(fullEditorWiring.contains(
             "canDryRun: viewModel.canDryRunSelectedResourceYAML"
         ))
@@ -968,7 +966,7 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
 
         XCTAssertFalse(quickEditPane.contains("onDryRun"))
         XCTAssertFalse(quickEditPane.contains("resource-yaml-server-dry-run"))
-        XCTAssertFalse(quickEditPane.contains("Label(\"Dry Run\""))
+        XCTAssertFalse(quickEditPane.contains("Label(t(.yamlDryRun)"))
         XCTAssertFalse(quickEditWiring.contains("requestDryRunSelectedResourceYAML"))
         XCTAssertFalse(quickEditWiring.contains("resourceYAMLDryRunStatus"))
     }

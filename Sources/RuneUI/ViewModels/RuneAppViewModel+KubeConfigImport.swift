@@ -34,7 +34,7 @@ extension RuneAppViewModel {
                 )
             } catch {
                 pendingKubeConfigSourceAccess.releaseAll()
-                diagnostics.log("importKubeConfig failed: \(error.localizedDescription)")
+                diagnostics.log("importKubeConfig failed: \(error.runeSupportDescription)")
                 state.setError(error)
             }
         }
@@ -43,7 +43,7 @@ extension RuneAppViewModel {
     public func importKubeConfigFromPasteboard() {
         guard let raw = NSPasteboard.general.string(forType: .string),
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            state.setError(RuneError.invalidInput(message: "Pasteboard does not contain kubeconfig YAML."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.kubeConfigImportPasteboardEmpty)))
             return
         }
 
@@ -59,7 +59,7 @@ extension RuneAppViewModel {
                 pendingKubeConfigSourceAccess.retainAccess(to: folder)
                 let files = try kubeConfigFiles(in: folder)
                 guard !files.isEmpty else {
-                    throw RuneError.invalidInput(message: "No kubeconfig files were found in \(folder.lastPathComponent).")
+                    throw RuneError.invalidInput(message: RuneLanguage.current.text(.kubeConfigImportNoFilesInFolder, ["folder": folder.lastPathComponent]))
                 }
 
                 let payloads = try files.map { file in
@@ -76,7 +76,7 @@ extension RuneAppViewModel {
                 )
             } catch {
                 pendingKubeConfigSourceAccess.releaseAll()
-                diagnostics.log("importKubeConfigFolder failed: \(error.localizedDescription)")
+                diagnostics.log("importKubeConfigFolder failed: \(error.runeSupportDescription)")
                 state.setError(error)
             }
         }
@@ -93,7 +93,7 @@ extension RuneAppViewModel {
                 )
             } catch {
                 pendingKubeConfigSourceAccess.releaseAll()
-                diagnostics.log("importKubeConfigPaste failed: \(error.localizedDescription)")
+                diagnostics.log("importKubeConfigPaste failed: \(error.runeSupportDescription)")
                 state.setError(error)
             }
         }
@@ -119,7 +119,7 @@ extension RuneAppViewModel {
                 )
             } catch {
                 pendingKubeConfigSourceAccess.releaseAll()
-                diagnostics.log("importManualTokenKubeConfig failed: \(error.localizedDescription)")
+                diagnostics.log("importManualTokenKubeConfig failed: \(error.runeSupportDescription)")
                 state.setError(error)
             }
         }
@@ -136,7 +136,7 @@ extension RuneAppViewModel {
               !isConnectingNativeKubernetesAuth,
               !isRunningCloudKubeConfigImport else {
             state.setError(RuneError.invalidInput(
-                message: "Wait for the current kubeconfig import to finish before starting another import."
+                message: RuneLanguage.current.text(.kubeConfigImportBusy)
             ))
             return false
         }
@@ -181,7 +181,7 @@ extension RuneAppViewModel {
     ) async throws {
         try Task.checkCancellation()
         guard !isCommittingKubeConfigImport else {
-            throw RuneError.invalidInput(message: "Wait for the current kubeconfig import to finish before starting another import.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.kubeConfigImportBusy))
         }
         discardPendingKubeConfigImport(clearReview: false)
         for url in securityScopedURLs {
@@ -243,7 +243,7 @@ extension RuneAppViewModel {
             canConfirmKubeConfigImport = AddClusterCloudImportWorkflow.blockingFailure(in: resolution.reviews) == nil
         } catch {
             canConfirmKubeConfigImport = false
-            diagnostics.log("kubeconfig import duplicate resolution failed: \(error.localizedDescription)")
+            diagnostics.log("kubeconfig import duplicate resolution failed: \(error.runeSupportDescription)")
         }
     }
 
@@ -326,14 +326,14 @@ extension RuneAppViewModel {
                             pendingNativeCredential,
                             resolution: resolution
                         ) != nil {
-                            finalNativeCredentialStatus = "Cluster imported and native credentials connected."
+                            finalNativeCredentialStatus = RuneLanguage.current.text(.kubeConfigImportNativeCredentialsConnected)
                         } else {
-                            finalNativeCredentialStatus = "No context was added. Import again and choose Update existing in the review to connect credentials."
+                            finalNativeCredentialStatus = RuneLanguage.current.text(.kubeConfigImportNoContextAdded)
                         }
                     } catch {
-                        finalNativeCredentialStatus = "Cluster imported, but Keychain storage failed. Import again and choose Update existing in the review to retry."
+                        finalNativeCredentialStatus = RuneLanguage.current.text(.kubeConfigImportKeychainFailed)
                         nativeCredentialBindingError = error
-                        self.diagnostics.log("native credential bind after import failed: \(error.localizedDescription)")
+                        self.diagnostics.log("native credential bind after import failed: \(error.runeSupportDescription)")
                         self.state.setError(error)
                     }
                 }
@@ -348,7 +348,7 @@ extension RuneAppViewModel {
                     if Self.isBenignCancellationError(error) {
                         self.diagnostics.trace("kubeconfig.import", "activation superseded by a newer cluster reload")
                     } else {
-                        self.diagnostics.log("activateCommittedKubeConfigImport failed: \(error.localizedDescription)")
+                        self.diagnostics.log("activateCommittedKubeConfigImport failed: \(error.runeSupportDescription)")
                         self.state.setError(error)
                     }
                 }
@@ -360,16 +360,16 @@ extension RuneAppViewModel {
                 }
                 if publication.reusedCount > 0 {
                     self.state.setInfoNotice(
-                        title: "Connections reused",
+                        title: RuneLanguage.current.text(.kubeConfigImportConnectionsReused),
                         message: publication.reusedCount == 1
-                            ? "Reused an unchanged imported configuration."
-                            : "Reused \(publication.reusedCount) unchanged imported configurations."
+                            ? RuneLanguage.current.text(.kubeConfigImportReusedOne)
+                            : RuneLanguage.current.text(.kubeConfigImportReusedCount, count: publication.reusedCount)
                     )
                 }
             } catch {
                 guard self.pendingKubeConfigImport?.id == transaction.id else { return }
                 self.canConfirmKubeConfigImport = true
-                self.diagnostics.log("confirmKubeConfigImport failed: \(error.localizedDescription)")
+                self.diagnostics.log("confirmKubeConfigImport failed: \(error.runeSupportDescription)")
                 self.state.setError(error)
             }
         }
@@ -398,7 +398,7 @@ extension RuneAppViewModel {
         let confirmationIssue = KubeConfigImportIssue(
             id: "loaded-registry-changed-reconfirmation-required",
             severity: .warning,
-            message: "Loaded kubeconfig sources changed after preflight. Rune refreshed this review; review it again and confirm once more."
+            message: RuneLanguage.current.text(.kubeConfigImportReconfirmationRequired)
         )
         let refreshedReviews = resolution.reviews.map { review in
             KubeConfigImportReview(
@@ -447,7 +447,7 @@ extension RuneAppViewModel {
         }
         guard let request else {
             throw RuneError.invalidInput(
-                message: "Rune could not match the imported cluster to its native credential profile."
+                message: RuneLanguage.current.text(.kubeConfigImportNativeProfileMismatch)
             )
         }
 
@@ -481,7 +481,7 @@ extension RuneAppViewModel {
         if wasNativeImport {
             cloudKubeConfigImportStatus = nil
             cloudKubeConfigImportDiagnostic = nil
-            nativeKubernetesAuthStatus = "Import cancelled. Credentials were not stored."
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.kubeConfigImportCancelledNoCredentials)
         }
     }
 
@@ -597,10 +597,10 @@ extension RuneAppViewModel {
                         if status.isConnected {
                             try await reloadContexts()
                         } else {
-                            nativeKubernetesAuthStatus = "Kubeconfig imported. Connect \(request.provider.displayName) credentials for the selected context."
+                            nativeKubernetesAuthStatus = RuneLanguage.current.text(.kubeConfigImportConnectProviderCredentials, ["provider": request.provider.displayName])
                         }
                     } else {
-                        nativeKubernetesAuthStatus = "Kubeconfig imported. Its exec plugin is not available in the App Store build; use a supported native profile or Rune's direct build."
+                        nativeKubernetesAuthStatus = RuneLanguage.current.text(.kubeConfigImportExecPluginUnavailable)
                     }
                     return
                 }
@@ -748,7 +748,7 @@ extension RuneAppViewModel {
                     selectedURL = pickedURL
                 } else {
                     guard FileManager.default.fileExists(atPath: url.path) else {
-                        throw RuneError.invalidInput(message: "Default kubeconfig was not found at \(url.path)")
+                        throw RuneError.invalidInput(message: RuneLanguage.current.text(.kubeConfigImportDefaultNotFound, ["path": url.path]))
                     }
                     selectedURL = url
                 }
@@ -769,7 +769,7 @@ extension RuneAppViewModel {
                     diagnostics.trace("kubeconfig", "default kubeconfig reload superseded")
                     return
                 }
-                diagnostics.log("addDefaultKubeConfig failed: \(error.localizedDescription)")
+                diagnostics.log("addDefaultKubeConfig failed: \(error.runeSupportDescription)")
                 state.setError(error)
             }
         }
@@ -811,7 +811,7 @@ extension RuneAppViewModel {
                     .init(
                         id: "kubeconfig-source-missing",
                         severity: .error,
-                        message: "No kubeconfig sources are loaded."
+                        message: RuneLanguage.current.text(.kubeConfigImportNoSourcesLoaded)
                     )
                 ],
                 redactedPreview: ""
@@ -833,7 +833,7 @@ extension RuneAppViewModel {
                         .init(
                             id: "kubeconfig-source-unreadable",
                             severity: .error,
-                            message: "Could not read kubeconfig source \(source.displayName)."
+                            message: RuneLanguage.current.text(.kubeConfigImportSourceUnreadable, ["source": source.displayName])
                     )
                 ],
                 redactedPreview: "",

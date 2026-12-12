@@ -58,16 +58,16 @@ extension AddClusterProviderIdentifier {
         switch self {
         case .local:
             return [
-                ("Status", "kind get clusters && minikube status && k3d cluster list && k3s kubectl config current-context"),
-                ("K3s config", "sudo cat /etc/rancher/k3s/k3s.yaml"),
-                ("K3d config", "k3d kubeconfig get <cluster-name>"),
-                ("Kind config", "kind get kubeconfig --name <cluster-name>"),
+                (localized(.addClusterLocalStatus), "kind get clusters && minikube status && k3d cluster list && k3s kubectl config current-context"),
+                (localized(.addClusterToolConfig, ["tool": "K3s"]), "sudo cat /etc/rancher/k3s/k3s.yaml"),
+                (localized(.addClusterToolConfig, ["tool": "K3d"]), "k3d kubeconfig get <cluster-name>"),
+                (localized(.addClusterToolConfig, ["tool": "Kind"]), "kind get kubeconfig --name <cluster-name>"),
                 ("Docker", "kubectl config use-context docker-desktop && kubectl config view --minify --raw"),
                 ("OrbStack", "kubectl config use-context orbstack && kubectl config view --minify --raw"),
                 ("OpenShift", "oc login <api-server> && oc config view --minify --raw"),
                 ("CRC", "crc start && crc oc-env"),
-                ("Start", "minikube start"),
-                ("Stop", "minikube stop")
+                (localized(.addClusterLocalStart), "minikube start"),
+                (localized(.addClusterLocalStop), "minikube stop")
             ]
         case .aks, .eks, .gke:
             return []
@@ -133,23 +133,23 @@ struct CloudCredentialDraft {
         }
 
         if !hasValue(clusterName) {
-            appendMissing("cluster name")
+            appendMissing(localized(.addClusterMissingClusterName))
         }
         switch provider {
         case .aks:
             if !hasValue(resourceGroup) {
-                appendMissing("resource group")
+                appendMissing(localized(.addClusterMissingResourceGroup))
             }
         case .eks:
             if !hasValue(regionOrLocation) {
-                appendMissing("region")
+                appendMissing(localized(.addClusterMissingRegion))
             }
         case .gke:
             if !hasValue(regionOrLocation) {
-                appendMissing("location")
+                appendMissing(localized(.addClusterMissingLocation))
             }
             if !hasValue(projectID) {
-                appendMissing("project ID")
+                appendMissing(localized(.addClusterMissingProjectID))
             }
         }
         return summary.isEmpty ? nil : summary
@@ -184,21 +184,21 @@ struct CloudCredentialDraft {
 
     func missingRequiredNativeFieldSummary(for provider: CloudKubeConfigProvider) -> String? {
         var fields: [String] = []
-        if !hasValue(clusterName) { fields.append("cluster name") }
+        if !hasValue(clusterName) { fields.append(localized(.addClusterMissingClusterName)) }
         switch provider {
         case .aks:
-            if !hasValue(resourceGroup) { fields.append("resource group") }
-            if !hasValue(profileOrSubscription) { fields.append("subscription ID") }
-            if !hasValue(nativeAKSTenantID) { fields.append("tenant ID") }
-            if !hasValue(nativeAKSClientID) { fields.append("client ID") }
-            if !hasValue(nativeAKSClientSecret) { fields.append("client secret") }
+            if !hasValue(resourceGroup) { fields.append(localized(.addClusterMissingResourceGroup)) }
+            if !hasValue(profileOrSubscription) { fields.append(localized(.addClusterMissingSubscriptionID)) }
+            if !hasValue(nativeAKSTenantID) { fields.append(localized(.addClusterMissingTenantID)) }
+            if !hasValue(nativeAKSClientID) { fields.append(localized(.addClusterMissingClientID)) }
+            if !hasValue(nativeAKSClientSecret) { fields.append(localized(.addClusterMissingClientSecret)) }
         case .eks:
-            if !hasValue(regionOrLocation) { fields.append("region") }
-            if !hasValue(nativeAWSAccessKeyID) { fields.append("access key ID") }
-            if !hasValue(nativeAWSSecretAccessKey) { fields.append("secret access key") }
+            if !hasValue(regionOrLocation) { fields.append(localized(.addClusterMissingRegion)) }
+            if !hasValue(nativeAWSAccessKeyID) { fields.append(localized(.addClusterMissingAccessKeyID)) }
+            if !hasValue(nativeAWSSecretAccessKey) { fields.append(localized(.addClusterMissingSecretAccessKey)) }
         case .gke:
-            if !hasValue(regionOrLocation) { fields.append("location") }
-            if !hasValue(projectID) { fields.append("project ID") }
+            if !hasValue(regionOrLocation) { fields.append(localized(.addClusterMissingLocation)) }
+            if !hasValue(projectID) { fields.append(localized(.addClusterMissingProjectID)) }
         }
         return fields.isEmpty ? nil : fields.joined(separator: ", ")
     }
@@ -206,4 +206,8 @@ struct CloudCredentialDraft {
     private func trimmed(_ value: String) -> String {
         value.trimmingCharacters(in: Self.fieldWhitespace)
     }
+}
+
+private func localized(_ key: RuneLocalizedStringKey, _ arguments: [String: String] = [:]) -> String {
+    RuneLanguage.current.text(key, arguments)
 }

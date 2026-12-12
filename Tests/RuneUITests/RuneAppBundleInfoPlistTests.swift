@@ -379,7 +379,7 @@ final class RuneAppBundleInfoPlistTests: XCTestCase {
         // One main window: every window would share the view model and mirror
         // the others, so the command brings the window forward first and a
         // tab's "+" cannot open another.
-        XCTAssertTrue(contents.contains("openMainWindowCommandTitle = \"Show Rune Window\""))
+        XCTAssertTrue(contents.contains("RuneMainWindowCommands(openMainWindowTitle: language.text(.menuShowRuneWindow))"))
         XCTAssertTrue(contents.contains("if !RuneMainWindow.presentIfPresent() {"))
         XCTAssertTrue(contents.contains("NSWindow.allowsAutomaticWindowTabbing = false"))
         XCTAssertFalse(contents.contains("New Rune Window"))

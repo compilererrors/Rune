@@ -4,30 +4,35 @@ import SwiftUI
 struct ResourceListFreshnessBadge: View {
     let freshness: RuneResourceListFreshness
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneHeaderCapsule(
-            "List: \(ResourceListFreshnessPresentation.text(for: freshness.status))",
+            language.text(.resourceListFreshnessBadge, ["status": statusText]),
             role: .status,
             indicatorColor: ResourceListFreshnessPresentation.color(
                 for: freshness.status,
                 palette: runeThemePalette
             ),
             helpText: freshness.message,
-            accessibilityLabel: "Resource list status: \(ResourceListFreshnessPresentation.text(for: freshness.status))"
+            accessibilityLabel: language.text(.resourceListFreshnessAccessibility, ["status": statusText])
         )
+    }
+
+    private var statusText: String {
+        ResourceListFreshnessPresentation.text(for: freshness.status, language: language)
     }
 }
 
 enum ResourceListFreshnessPresentation {
-    static func text(for status: RuneSnapshotFreshnessStatus) -> String {
+    static func text(for status: RuneSnapshotFreshnessStatus, language: RuneLanguage = .current) -> String {
         switch status {
-        case .idle: return "No data"
-        case .refreshing: return "Refreshing"
-        case .reconnecting: return "Reconnecting"
-        case .live: return "Live"
-        case .stale: return "Stale"
-        case .failed: return "Failed"
+        case .idle: return language.text(.freshnessNoData)
+        case .refreshing: return language.text(.freshnessRefreshing)
+        case .reconnecting: return language.text(.freshnessReconnecting)
+        case .live: return language.text(.freshnessLive)
+        case .stale: return language.text(.freshnessStale)
+        case .failed: return language.text(.freshnessFailed)
         }
     }
 

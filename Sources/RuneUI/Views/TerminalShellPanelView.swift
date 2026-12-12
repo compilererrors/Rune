@@ -52,6 +52,7 @@ struct TerminalShellPanelView: View {
     @RuneSetting(RuneSettingsKeys.terminalFontSize) private var storedTerminalFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeThemePalette) private var runeThemePalette
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.runeLanguage) private var language
     @State private var isInputFocused = false
     @State private var commandHistory: [String] = []
     @State private var commandHistoryIndex: Int?
@@ -68,12 +69,12 @@ struct TerminalShellPanelView: View {
 
     private var activeTabLabel: String? {
         guard let session else { return nil }
-        var parts = [session.namespace, "shell \(session.shell)"]
+        var parts = [session.namespace, language.text(.terminalTabLabelShell, ["shell": session.shell])]
         if let containerName = session.containerName, !containerName.isEmpty {
-            parts.append("container \(containerName)")
+            parts.append(language.text(.terminalTabLabelContainer, ["container": containerName]))
         }
         if let exitCode = session.lastExitCode {
-            parts.append("exit \(exitCode)")
+            parts.append(language.text(.terminalTabLabelExit, ["code": String(exitCode)]))
         }
         return parts.joined(separator: " - ")
     }
@@ -119,15 +120,15 @@ struct TerminalShellPanelView: View {
 
     private var primaryActionTitle: String {
         guard let session else {
-            return selectedPodExistingSession == nil ? "Connect" : "Open Tab"
+            return language.text(selectedPodExistingSession == nil ? .terminalConnect : .terminalOpenTab)
         }
         switch session.status {
         case .connecting:
-            return "Cancel"
+            return language.text(.terminalCancel)
         case .connected:
-            return "Disconnect"
+            return language.text(.terminalDisconnect)
         case .disconnected, .failed:
-            return "Reconnect"
+            return language.text(.terminalReconnect)
         }
     }
 
@@ -176,9 +177,9 @@ struct TerminalShellPanelView: View {
 
     private var connectPromptActionTitle: String {
         switch session?.status {
-        case .connecting: return "Cancel"
-        case .failed, .disconnected: return "Reconnect"
-        default: return selectedPodExistingSession == nil ? "Connect" : "Open Tab"
+        case .connecting: return language.text(.terminalCancel)
+        case .failed, .disconnected: return language.text(.terminalReconnect)
+        default: return language.text(selectedPodExistingSession == nil ? .terminalConnect : .terminalOpenTab)
         }
     }
 
@@ -203,10 +204,10 @@ struct TerminalShellPanelView: View {
 
     private var transcriptPlaceholder: String {
         if selectedPod == nil && session == nil {
-            return "Select a pod in this namespace, then connect the new shell tab."
+            return language.text(.terminalPlaceholderSelectPod)
         }
-        if isComposingNewSession { return "New shell tab. Choose a pod and connect." }
-        return "No shell session yet."
+        if isComposingNewSession { return language.text(.terminalPlaceholderNewTab) }
+        return language.text(.terminalPlaceholderNoSession)
     }
 
     /// One container: a header line, then the terminal as a framed console:
@@ -220,7 +221,7 @@ struct TerminalShellPanelView: View {
             RuneDocumentFrame(role: .terminal) {
                 VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                     TerminalSessionControlRow(
-                        title: "Session",
+                        title: language.text(.terminalSessionTitle),
                         systemImage: "terminal",
                         pods: availablePods,
                         terminalSessions: sessions,
@@ -335,7 +336,7 @@ struct TerminalShellPanelView: View {
 
     private var titleBlock: some View {
         HStack(spacing: RuneSpacing.xs) {
-            Label("Pod Shell", systemImage: "terminal")
+            Label(language.text(.terminalPodShell), systemImage: "terminal")
                 .runeText(.headline)
             if let session {
                 statusBadge(session.status)
@@ -343,27 +344,27 @@ struct TerminalShellPanelView: View {
                 draftBadge
             }
         }
-        .help(activeTabLabel ?? (isComposingNewSession ? "New shell tab" : "No active shell tab"))
+        .help(activeTabLabel ?? language.text(isComposingNewSession ? .terminalNewShellTab : .terminalNoActiveShellTab))
     }
 
     private var exportMenu: some View {
         RuneToolbarMenu {
             if let selectedPod, onOpenSelectedPodLogs != nil {
-                Button("Show \(selectedPod.name) in Logs") {
+                Button(language.text(.terminalShowPodInLogs, ["pod": selectedPod.name])) {
                     openSelectedPodLogs()
                 }
-                .help("Show logs for \(selectedPod.namespace)/\(selectedPod.name)")
+                .help(language.text(.terminalShowLogsForPodHelp, ["pod": "\(selectedPod.namespace)/\(selectedPod.name)"]))
                 .accessibilityIdentifier("terminal-shell-open-pod-logs")
             }
 
             if canStopActiveSession {
-                Button("Disconnect") {
+                Button(language.text(.terminalDisconnect)) {
                     onDisconnect()
                 }
                 .accessibilityIdentifier("terminal-session-disconnect")
             }
 
-            Button("Clear Output") {
+            Button(language.text(.terminalClearOutput)) {
                 onClearTranscript()
             }
             .keyboardShortcut("k", modifiers: [.command])
@@ -372,43 +373,43 @@ struct TerminalShellPanelView: View {
 
             Divider()
 
-            Button("Save Active Transcript") {
+            Button(language.text(.terminalSaveActiveTranscript)) {
                 onSaveActiveTranscript()
             }
             .disabled(!canSaveActiveTranscript)
 
-            Button("Save Active to Export Folder") {
+            Button(language.text(.terminalSaveActiveToExportFolder)) {
                 onSaveActiveTranscriptToExportFolder()
             }
             .disabled(!canSaveActiveTranscript)
 
-            Button("Save Active and Open") {
+            Button(language.text(.terminalSaveActiveAndOpen)) {
                 onSaveActiveTranscriptAndOpen()
             }
             .disabled(!canSaveActiveTranscript)
 
             Divider()
 
-            Button("Save All Transcripts ZIP") {
+            Button(language.text(.terminalSaveAllTranscriptsZip)) {
                 onSaveAllTranscripts()
             }
             .disabled(!canSaveAllTranscripts)
 
-            Button("Save All ZIP to Export Folder") {
+            Button(language.text(.terminalSaveAllZipToExportFolder)) {
                 onSaveAllTranscriptsToExportFolder()
             }
             .disabled(!canSaveAllTranscripts)
 
-            Button("Save All ZIP and Open") {
+            Button(language.text(.terminalSaveAllZipAndOpen)) {
                 onSaveAllTranscriptsAndOpen()
             }
             .disabled(!canSaveAllTranscripts)
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            Label(language.text(.more), systemImage: "ellipsis.circle")
                 .labelStyle(.iconOnly)
         }
-        .help("Logs, clear and export")
-        .accessibilityLabel("More shell actions")
+        .help(language.text(.terminalMoreMenuHelp))
+        .accessibilityLabel(language.text(.terminalMoreShellActions))
     }
 
     func openSelectedPodLogs() {
@@ -421,13 +422,13 @@ struct TerminalShellPanelView: View {
         if shouldShowContainerPicker {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: RuneSpacing.inset) {
-                    Label("Container", systemImage: "shippingbox")
+                    Label(language.text(.container), systemImage: "shippingbox")
                         .runeText(.microEmphasis)
                         .foregroundStyle(.runeSecondary)
                         .frame(width: 116, alignment: .leading)
 
-                    Picker("Container", selection: $selectedTerminalContainerName) {
-                        Text("Default container").tag("")
+                    Picker(language.text(.container), selection: $selectedTerminalContainerName) {
+                        Text(language.text(.terminalDefaultContainer)).tag("")
                         ForEach(containerOptions, id: \.self) { containerName in
                             Text(containerName).tag(containerName)
                         }
@@ -437,7 +438,7 @@ struct TerminalShellPanelView: View {
                     .frame(width: 340, alignment: .leading)
                     .runeMinimumInteractiveTarget(alignment: .leading)
                     .help(selectedTerminalContainerName.isEmpty
-                        ? "Default container"
+                        ? language.text(.terminalDefaultContainer)
                         : selectedTerminalContainerName)
                 }
                 .fixedSize(horizontal: true, vertical: false)
@@ -465,7 +466,7 @@ struct TerminalShellPanelView: View {
                 )
 
                 if terminalInput.isEmpty {
-                    Text("Type a shell command and press Return")
+                    Text(language.text(.terminalPromptPlaceholder))
                         .font(.system(size: terminalFontSize, weight: .regular, design: .monospaced))
                         .foregroundStyle(.runeTertiary)
                         .padding(.leading, RuneSpacing.xs)
@@ -485,7 +486,7 @@ struct TerminalShellPanelView: View {
             )
             .opacity(canSendInput ? 1 : 0.62)
 
-            Button("Send") {
+            Button(language.text(.terminalSend)) {
                 sendPrompt()
             }
             .disabled(!canSendInput || terminalInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -498,7 +499,7 @@ struct TerminalShellPanelView: View {
     }
 
     private func statusBadge(_ status: PodTerminalSessionStatus) -> some View {
-        Text(TerminalStatusStyling.title(status))
+        Text(TerminalStatusStyling.title(status, language: language))
             .runeText(.microEmphasis)
             .padding(.horizontal, RuneSpacing.xs)
             .padding(.vertical, RuneSpacing.xxs)
@@ -510,7 +511,7 @@ struct TerminalShellPanelView: View {
     }
 
     private var draftBadge: some View {
-        Text("Ready")
+        Text(language.text(.terminalReady))
             .runeText(.microEmphasis)
             .padding(.horizontal, RuneSpacing.xs)
             .padding(.vertical, RuneSpacing.xxs)
@@ -734,6 +735,7 @@ struct TerminalLiveTranscriptSurface: View {
 
 struct TerminalMultilinePasteNotice: View {
     let isActive: Bool
+    @Environment(\.runeLanguage) private var language
 
     @ViewBuilder
     var body: some View {
@@ -741,13 +743,13 @@ struct TerminalMultilinePasteNotice: View {
             HStack(spacing: RuneSpacing.tight) {
                 Image(systemName: "return")
                     .runeText(.microEmphasis)
-                Text("Multiline paste staged. Press Return again to send.")
+                Text(language.text(.terminalMultilinePasteStaged))
                     .runeText(.microEmphasis)
                     .lineLimit(1)
             }
             .foregroundStyle(.runeAccent)
             .frame(height: 18, alignment: .leading)
-            .accessibilityLabel("Multiline paste staged. Press Return again to send.")
+            .accessibilityLabel(language.text(.terminalMultilinePasteStaged))
         }
     }
 }
@@ -1062,12 +1064,14 @@ struct TerminalConnectPrompt: View {
         case disconnected
         case failed
 
-        var title: String {
+        var title: String { title(.current) }
+
+        func title(_ language: RuneLanguage) -> String {
             switch self {
-            case .notConnected: return "Not connected"
-            case .connecting: return "Connecting…"
-            case .disconnected: return "Disconnected"
-            case .failed: return "Connection failed"
+            case .notConnected: return language.text(.terminalNotConnected)
+            case .connecting: return language.text(.terminalConnectingEllipsis)
+            case .disconnected: return language.text(.terminalStatusDisconnected)
+            case .failed: return language.text(.terminalConnectionFailed)
             }
         }
     }
@@ -1081,6 +1085,7 @@ struct TerminalConnectPrompt: View {
     let action: () -> Void
     @Environment(\.runeThemePalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         HStack(spacing: RuneSpacing.sm) {
@@ -1105,7 +1110,7 @@ struct TerminalConnectPrompt: View {
         .controlSize(.small)
         .animation(.easeOut(duration: 0.15), value: state)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(podTitle), \(state.title)")
+        .accessibilityLabel(language.text(.terminalConnectPromptAccessibility, ["pod": podTitle, "state": state.title(language)]))
         .accessibilityIdentifier("terminal-connect-prompt")
     }
 
@@ -1128,7 +1133,7 @@ struct TerminalConnectPrompt: View {
             }
             .frame(width: 14)
             // The tab above already names the pod.
-            Text(state.title)
+            Text(state.title(language))
                 .runeText(.caption, weight: .medium)
                 .foregroundStyle(.runeSecondary)
                 .lineLimit(1)

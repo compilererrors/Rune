@@ -337,8 +337,8 @@ final class CompactInspectorFormLayoutTests: XCTestCase {
         let rollout = try source("Sources/RuneUI/Views/DeploymentRolloutHistoryView.swift")
 
         XCTAssertTrue(terminal.contains("InspectorTextSurface(minHeight: height, role: .terminal)"))
-        XCTAssertTrue(terminal.contains("RuneFindBarChrome(\"Terminal find controls\")"))
-        XCTAssertTrue(inspector.contains("RuneFindBarChrome(\"Inspector find controls\")"))
+        XCTAssertTrue(terminal.contains("RuneFindBarChrome(language.text(.terminalFindControls))"))
+        XCTAssertTrue(inspector.contains("RuneFindBarChrome(language.text(.findControlsAccessibility))"))
         XCTAssertTrue(logs.contains("struct ResourceLogsExplorePanel"))
         XCTAssertTrue(logs.contains(".background(RuneSurfaceBackground(kind: .inset))"))
         XCTAssertTrue(logs.contains("struct LogToolbarScrollRow"))

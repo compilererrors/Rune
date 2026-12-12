@@ -152,21 +152,23 @@ extension RuneAppViewModel {
     }
 
     private func resourceDetailsFailureMessage(
-        action: String,
+        action: RuneLocalizedStringKey,
         kind: KubeResourceKind,
         name: String,
         error: Error
     ) -> String {
-        "Unable to \(action) \(kind.singularTypeName) \(name).\n\n\(error.localizedDescription)"
+        resourceDetailsFailureMessage(action: action, kind: kind.singularTypeName, name: name, error: error)
     }
 
+    /// `action` is a sentence with {kind} and {name}; the error text follows unchanged.
     private func resourceDetailsFailureMessage(
-        action: String,
+        action: RuneLocalizedStringKey,
         kind: String,
         name: String,
         error: Error
     ) -> String {
-        "Unable to \(action) \(kind) \(name).\n\n\(error.localizedDescription)"
+        let sentence = RuneLanguage.current.text(action, ["kind": kind, "name": name])
+        return "\(sentence)\n\n\(error.localizedDescription)"
     }
 
     private func isCurrentResourceDetailsRequest(_ requestID: UUID) -> Bool {
@@ -188,7 +190,7 @@ extension RuneAppViewModel {
 
     private func preserveNewerResourceYAMLDraftAfterRefresh() {
         state.setResourceYAMLRefreshError(
-            "Rune kept the newer local YAML draft. The refreshed cluster YAML was not applied; apply or revert the draft before refreshing again."
+            RuneLanguage.current.text(.yamlDraftKeptAfterRefresh)
         )
     }
 
@@ -208,7 +210,7 @@ extension RuneAppViewModel {
                 preserveNewerResourceYAMLDraftAfterRefresh()
             }
         case let .failure(error):
-            let message = resourceDetailsFailureMessage(action: "load YAML for", kind: kind, name: name, error: error)
+            let message = resourceDetailsFailureMessage(action: .resourceLoadYAMLFailed, kind: kind, name: name, error: error)
             if resourceDetailsRequestPreservingVisibleDocuments == requestID
                 || !resourceYAMLResponseCanReplaceDraft(for: requestID) {
                 state.setResourceYAMLRefreshError(message)
@@ -221,7 +223,7 @@ extension RuneAppViewModel {
         case let .success(describe):
             state.setResourceDescribe(normalizeLoadedResourceText(describe))
         case let .failure(error):
-            let message = resourceDetailsFailureMessage(action: "load describe for", kind: kind, name: name, error: error)
+            let message = resourceDetailsFailureMessage(action: .resourceLoadDescribeFailed, kind: kind, name: name, error: error)
             if resourceDetailsRequestPreservingVisibleDocuments == requestID {
                 state.setResourceDescribeRefreshError(message)
             } else {
@@ -376,7 +378,7 @@ extension RuneAppViewModel {
                     state.setDeploymentRolloutHistory(history)
                 case let .failure(error):
                     state.setDeploymentRolloutHistory(
-                        resourceDetailsFailureMessage(action: "load rollout history for", kind: .deployment, name: deployment.name, error: error)
+                        resourceDetailsFailureMessage(action: .resourceLoadRolloutHistoryFailed, kind: .deployment, name: deployment.name, error: error)
                     )
                 }
 
@@ -833,7 +835,7 @@ extension RuneAppViewModel {
                 preserveNewerResourceYAMLDraftAfterRefresh()
             }
         case let .failure(error):
-            let message = resourceDetailsFailureMessage(action: "load YAML for", kind: resource.kind, name: resource.name, error: error)
+            let message = resourceDetailsFailureMessage(action: .resourceLoadYAMLFailed, kind: resource.kind, name: resource.name, error: error)
             if resourceDetailsRequestPreservingVisibleDocuments == requestID
                 || !resourceYAMLResponseCanReplaceDraft(for: requestID) {
                 state.setResourceYAMLRefreshError(message)
@@ -846,7 +848,7 @@ extension RuneAppViewModel {
         case let .success(describe):
             state.setResourceDescribe(normalizeLoadedResourceText(describe))
         case let .failure(error):
-            let message = resourceDetailsFailureMessage(action: "load describe for", kind: resource.kind, name: resource.name, error: error)
+            let message = resourceDetailsFailureMessage(action: .resourceLoadDescribeFailed, kind: resource.kind, name: resource.name, error: error)
             if resourceDetailsRequestPreservingVisibleDocuments == requestID {
                 state.setResourceDescribeRefreshError(message)
             } else {

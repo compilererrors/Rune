@@ -98,92 +98,109 @@ public enum PendingWriteAction: Equatable, Sendable {
     case createJobFromCronJob(cronJobName: String, jobName: String)
 
     var title: String {
+        let language = RuneLanguage.current
         switch self {
         case let .delete(kind, _):
-            return "Do you want to delete this \(kind.singularTypeName)?"
+            return language.text(.writeTitleDelete, ["kind": kind.singularTypeName])
         case let .deleteMany(resources):
-            return "Do you want to delete \(resources.count) resources?"
+            return language.text(.writeTitleDeleteMany, count: resources.count)
         case let .apply(kind, name, _, _):
-            return "Apply YAML for \(kind.kubernetesResourceName) \(name)?"
+            return language.text(.writeTitleApply, ["kind": kind.kubernetesResourceName, "name": name])
         case let .scale(deploymentName, replicas):
-            return "Scale deployment \(deploymentName) to \(replicas)?"
+            return language.text(.writeTitleScaleDeployment, ["name": deploymentName, "replicas": "\(replicas)"])
         case let .scaleStatefulSet(name, replicas):
-            return "Scale statefulset \(name) to \(replicas)?"
+            return language.text(.writeTitleScaleStatefulSet, ["name": name, "replicas": "\(replicas)"])
         case let .rolloutRestart(deploymentName):
-            return "Restart rollout for deployment \(deploymentName)?"
+            return language.text(.writeTitleRestartDeployment, ["name": deploymentName])
         case let .rolloutRestartStatefulSet(name):
-            return "Restart rollout for statefulset \(name)?"
+            return language.text(.writeTitleRestartStatefulSet, ["name": name])
         case let .rolloutUndo(deploymentName, revision):
             if let revision {
-                return "Rollback deployment \(deploymentName) to revision \(revision)?"
+                return language.text(.writeTitleRollbackDeploymentToRevision, ["name": deploymentName, "revision": "\(revision)"])
             }
-            return "Rollback deployment \(deploymentName) to previous revision?"
+            return language.text(.writeTitleRollbackDeploymentToPrevious, ["name": deploymentName])
         case let .controllerRolloutUndo(kind, name, revision):
             if let revision {
-                return "Copy rollback command for \(kind.kubernetesResourceName) \(name) to revision \(revision)?"
+                return language.text(
+                    .writeTitleCopyRollbackCommandToRevision,
+                    ["kind": kind.kubernetesResourceName, "name": name, "revision": "\(revision)"]
+                )
             }
-            return "Copy rollback command for \(kind.kubernetesResourceName) \(name) to previous revision?"
+            return language.text(.writeTitleCopyRollbackCommandToPrevious, ["kind": kind.kubernetesResourceName, "name": name])
         case let .helmRollback(releaseName, namespace, revision, _, _, _):
-            return "Rollback Helm release \(namespace)/\(releaseName) to revision \(revision)?"
+            return language.text(.writeTitleHelmRollback, ["release": "\(namespace)/\(releaseName)", "revision": "\(revision)"])
         case let .exec(podName, command):
-            return "Run command in pod \(podName)? (\(command.joined(separator: " ")))"
+            return language.text(.writeTitleExec, ["name": podName, "command": command.joined(separator: " ")])
         case let .createJobFromCronJob(cronJobName, _):
-            return "Create a Job from CronJob \(cronJobName)?"
+            return language.text(.writeTitleCreateJob, ["name": cronJobName])
         }
     }
 
     var message: String {
+        let language = RuneLanguage.current
         switch self {
         case let .delete(_, name):
-            return "“\(name)” will be removed from the cluster. This cannot be undone."
+            return language.text(.writeMessageDelete, ["name": name])
         case let .deleteMany(resources):
             let scope = Set(resources.map { "\($0.namespace)/\($0.kind.kubernetesResourceName)" }).sorted().joined(separator: ", ")
             let visibleTargets = resources.prefix(8).map {
                 "\($0.kind.kubernetesResourceName)/\($0.name)"
             }
             let hiddenTargetCount = max(0, resources.count - visibleTargets.count)
-            let targetSummary = visibleTargets.joined(separator: ", ")
-                + (hiddenTargetCount > 0 ? ", and \(hiddenTargetCount) more" : "")
-            return "\(resources.count) selected resources will be removed from \(scope). This cannot be undone.\n\nSelected: \(targetSummary)"
+            let visibleTargetText = visibleTargets.joined(separator: ", ")
+            let targetSummary = hiddenTargetCount > 0
+                ? language.text(.writeBulkDeleteTargetsAndMore, count: hiddenTargetCount, ["targets": visibleTargetText])
+                : visibleTargetText
+            return language.text(
+                .writeMessageDeleteMany,
+                count: resources.count,
+                ["scope": scope, "targets": targetSummary]
+            )
         case let .apply(_, _, yaml, baseline):
             let diff = Self.diffPreview(from: baseline, to: yaml)
             guard !diff.isEmpty else {
-                return "This applies the current YAML to the active namespace/context."
+                return language.text(.writeMessageApply)
             }
-            return "This applies the current YAML to the active namespace/context.\n\nYAML diff preview:\n\(diff)"
+            return language.text(.writeMessageApplyWithDiff, ["diff": diff])
         case .scale, .scaleStatefulSet:
-            return "Replica count will be changed immediately."
+            return language.text(.writeMessageScale)
         case .rolloutRestart:
-            return "Pods in the deployment will be recreated according to rollout strategy."
+            return language.text(.writeMessageRestartDeployment)
         case .rolloutRestartStatefulSet:
-            return "Pods in the statefulset will be recreated according to rollout strategy."
+            return language.text(.writeMessageRestartStatefulSet)
         case .rolloutUndo:
-            return "Deployment rollout will be reverted to an earlier revision."
+            return language.text(.writeMessageRollbackDeployment)
         case .controllerRolloutUndo:
-            return "Rollout rollback command preview only. Rune will not run this controller rollback automatically yet."
+            return language.text(.writeMessageControllerRollback)
         case let .helmRollback(_, _, revision, wait, timeout, cleanupOnFail):
-            let waitText = wait ? "wait for Kubernetes resources" : "not wait for Kubernetes resources"
-            let cleanupText = cleanupOnFail ? "cleanup-on-fail enabled" : "cleanup-on-fail disabled"
-            return "Rune will run Helm rollback after confirmation. If Helm dry-run safety is enabled, Rune runs `helm rollback --dry-run` before the real rollback.\n\nTarget revision: \(revision)\nOptions: \(waitText), timeout \(timeout), \(cleanupText)."
+            let waitText = language.text(wait ? .writeHelmRollbackOptionWait : .writeHelmRollbackOptionNoWait)
+            let cleanupText = language.text(
+                cleanupOnFail ? .writeHelmRollbackOptionCleanupOnFailEnabled : .writeHelmRollbackOptionCleanupOnFailDisabled
+            )
+            return language.text(
+                .writeMessageHelmRollback,
+                ["revision": "\(revision)", "wait": waitText, "timeout": timeout, "cleanup": cleanupText]
+            )
         case .exec:
-            return "This runs a command inside the selected pod."
+            return language.text(.writeMessageExec)
         case let .createJobFromCronJob(_, jobName):
-            return "This creates Job \(jobName) from the selected CronJob template."
+            return language.text(.writeMessageCreateJob, ["name": jobName])
         }
     }
 
     var confirmLabel: String {
+        let language = RuneLanguage.current
         switch self {
-        case .delete: return "Delete"
-        case let .deleteMany(resources): return "Delete \(resources.count)"
-        case .apply: return "Apply"
-        case .scale, .scaleStatefulSet: return "Scale"
-        case .rolloutRestart, .rolloutRestartStatefulSet: return "Restart"
-        case .rolloutUndo: return "Rollback"
-        case .controllerRolloutUndo: return "Copy Command"
-        case .helmRollback: return "Rollback"
-        case .exec: return "Run"
-        case .createJobFromCronJob: return "Create Job"
+        case .delete: return language.text(.delete)
+        case let .deleteMany(resources): return language.text(.writeConfirmDeleteCount, count: resources.count)
+        case .apply: return language.text(.apply)
+        case .scale, .scaleStatefulSet: return language.text(.writeConfirmScale)
+        case .rolloutRestart, .rolloutRestartStatefulSet: return language.text(.writeConfirmRestart)
+        case .rolloutUndo: return language.text(.writeConfirmRollback)
+        case .controllerRolloutUndo: return language.text(.writeConfirmCopyCommand)
+        case .helmRollback: return language.text(.writeConfirmRollback)
+        case .exec: return language.text(.writeConfirmRun)
+        case .createJobFromCronJob: return language.text(.writeConfirmCreateJob)
         }
     }
 
@@ -280,7 +297,7 @@ public enum PendingWriteAction: Equatable, Sendable {
                 output.append("+ \(newLine)")
             }
             if output.count >= 24 {
-                output.append("… diff truncated")
+                output.append(RuneLanguage.current.text(.writeDiffTruncated))
                 break
             }
         }
@@ -421,11 +438,11 @@ public enum OperatorResourceFocus: String, CaseIterable, Identifiable, Sendable 
 
     public var title: String {
         switch self {
-        case .all: return "All"
+        case .all: return RuneLanguage.current.text(.operatorFocusAll)
         case .gitOps: return "GitOps"
         case .flux: return "Flux"
         case .argoCD: return "ArgoCD"
-        case .unhealthy: return "Unhealthy"
+        case .unhealthy: return RuneLanguage.current.text(.operatorFocusUnhealthy)
         }
     }
 }
@@ -448,8 +465,8 @@ public enum RBACCanIScope: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .namespace: return "Namespace"
-        case .cluster: return "Cluster"
+        case .namespace: return RuneLanguage.current.text(.rbacCanIScopeNamespace)
+        case .cluster: return RuneLanguage.current.text(.clusterScope)
         }
     }
 }
@@ -490,8 +507,10 @@ public struct RBACCanIRequest: Equatable, Sendable {
     public var summary: String {
         let group = apiGroup.map { " apiGroup=\($0)" } ?? ""
         let sub = subresource.map { "/\($0)" } ?? ""
-        let target = scope == .namespace ? "namespace \(namespace ?? "-")" : "cluster scope"
-        return "\(verb) \(resource)\(sub)\(group) in \(target)"
+        let request = "\(verb) \(resource)\(sub)\(group)"
+        return scope == .namespace
+            ? RuneLanguage.current.text(.rbacCanISummaryInNamespace, ["request": request, "namespace": namespace ?? "-"])
+            : RuneLanguage.current.text(.rbacCanISummaryInClusterScope, ["request": request])
     }
 }
 
@@ -510,9 +529,9 @@ public struct RBACCanIResult: Equatable, Sendable {
 
     public var statusText: String {
         if let allowed {
-            return allowed ? "Allowed" : "Denied"
+            return RuneLanguage.current.text(allowed ? .rbacCanIAllowed : .rbacCanIDenied)
         }
-        return "Could not verify"
+        return RuneLanguage.current.text(.rbacCanICouldNotVerify)
     }
 }
 

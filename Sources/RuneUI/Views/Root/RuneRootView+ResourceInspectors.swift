@@ -12,7 +12,7 @@ extension RuneRootView {
                     title: pod.name,
                     subtitle: inspectorSubtitle("Pod", namespace: pod.namespace),
                     status: RuneInspectorStatus(pod.displayStatus),
-                    copyAccessibilityLabel: "Copy Pod name",
+                    copyAccessibilityLabel: interfaceLanguage.text(.copyKindName, ["kind": "Pod"]),
                     bodyScrollBehavior: podInspectorTab == .overview ? .vertical : .selfManaged,
                     showsActions: podInspectorTab == .overview,
                     onCopy: { copyToClipboard(pod.name) },
@@ -22,10 +22,10 @@ extension RuneRootView {
                     },
                     tabs: {
                     RuneTabBar("", selection: $podInspectorTab, tabs: PodInspectorTab.allCases) { $0.localizedTitle(appString) }
-                    .accessibilityLabel("Inspector")
+                    .accessibilityLabel(appString(.inspectorAccessibility))
                     },
                     actions: {
-                        Button("Delete", role: .destructive) {
+                        Button(appString(.delete), role: .destructive) {
                             viewModel.requestDeleteSelectedResource()
                         }
                         .disabled(!viewModel.canApplyClusterMutations)
@@ -89,8 +89,8 @@ extension RuneRootView {
             } else {
                 inspectorEmptyState(
                     .unselected(
-                        title: "Select a pod",
-                        message: "Select an item in the center list to inspect details and actions here."
+                        title: appString(.selectPod),
+                        message: appString(.inspectorSelectItemMessage)
                     ),
                     symbol: "cube.box"
                 )
@@ -106,7 +106,7 @@ extension RuneRootView {
                     title: deployment.name,
                     subtitle: inspectorSubtitle("Deployment", namespace: deployment.namespace),
                     status: deploymentInspectorStatus(deployment),
-                    copyAccessibilityLabel: "Copy Deployment name",
+                    copyAccessibilityLabel: interfaceLanguage.text(.copyKindName, ["kind": "Deployment"]),
                     bodyScrollBehavior: deploymentInspectorTab == .overview ? .vertical : .selfManaged,
                     showsActions: deploymentInspectorTab == .overview,
                     onCopy: { copyToClipboard(deployment.name) },
@@ -116,7 +116,7 @@ extension RuneRootView {
                     },
                     tabs: {
                     RuneTabBar("", selection: $deploymentInspectorTab, tabs: DeploymentInspectorTab.allCases) { $0.localizedTitle(appString) }
-                    .accessibilityLabel("Inspector")
+                    .accessibilityLabel(appString(.inspectorAccessibility))
                     },
                     actions: {
                         deploymentInspectorActions
@@ -160,18 +160,18 @@ extension RuneRootView {
 
                         case .rollout:
                             VStack(alignment: .leading, spacing: RuneSpacing.inset) {
-                                RuneAdaptiveToolbar("Deployment rollout actions") {
-                                    TextField("Revision (optional)", text: $viewModel.rolloutRevisionInput)
+                                RuneAdaptiveToolbar(appString(.deploymentRolloutActions)) {
+                                    TextField(appString(.revisionOptionalPlaceholder), text: $viewModel.rolloutRevisionInput)
                                         .textFieldStyle(RuneControlTextFieldStyle())
                                         .frame(maxWidth: 160)
                                 } secondary: {
                                     HStack(spacing: RuneSpacing.xs) {
-                                        Button("Rollback") {
+                                        Button(appString(.rollback)) {
                                             viewModel.requestRolloutUndoSelectedDeployment()
                                         }
                                         .disabled(!viewModel.canApplyClusterMutations)
 
-                                        Button("Save History") {
+                                        Button(appString(.saveHistory)) {
                                             viewModel.saveCurrentRolloutHistory()
                                         }
                                     }
@@ -195,8 +195,8 @@ extension RuneRootView {
             } else {
                 inspectorEmptyState(
                     .unselected(
-                        title: "Select a deployment",
-                        message: "Select an item in the center list to inspect details and actions here."
+                        title: appString(.selectDeployment),
+                        message: appString(.inspectorSelectItemMessage)
                     ),
                     symbol: "shippingbox"
                 )
@@ -211,7 +211,7 @@ extension RuneRootView {
                 RuneInspectorScaffold(
                     title: service.name,
                     subtitle: inspectorSubtitle("Service", namespace: service.namespace),
-                    copyAccessibilityLabel: "Copy Service name",
+                    copyAccessibilityLabel: interfaceLanguage.text(.copyKindName, ["kind": "Service"]),
                     bodyScrollBehavior: serviceInspectorTab == .overview ? .vertical : .selfManaged,
                     showsActions: serviceInspectorTab == .overview,
                     onCopy: { copyToClipboard(service.name) },
@@ -221,7 +221,7 @@ extension RuneRootView {
                     },
                     tabs: {
                     RuneTabBar("", selection: $serviceInspectorTab, tabs: ServiceInspectorTab.allCases) { $0.localizedTitle(appString) }
-                    .accessibilityLabel("Inspector")
+                    .accessibilityLabel(appString(.inspectorAccessibility))
                     },
                     actions: {
                         serviceInspectorActions
@@ -238,7 +238,7 @@ extension RuneRootView {
                                 }
                                 let relatedIngresses = viewModel.selectedServiceRelatedIngresses
                                 if !relatedIngresses.isEmpty {
-                                    ResourceRelationshipSection(title: "Related Ingresses", rowCount: relatedIngresses.count) {
+                                    ResourceRelationshipSection(title: appString(.relatedIngresses), rowCount: relatedIngresses.count) {
                                         ForEach(relatedIngresses) { ingress in
                                             ResourceRelationshipLinkButton(
                                                 title: ingress.name,
@@ -305,8 +305,8 @@ extension RuneRootView {
             } else {
                 inspectorEmptyState(
                     .unselected(
-                        title: "Select a service",
-                        message: "Select an item in the center list to inspect details and actions here."
+                        title: appString(.selectService),
+                        message: appString(.inspectorSelectItemMessage)
                     ),
                     symbol: "point.3.connected.trianglepath.dotted"
                 )
@@ -316,9 +316,9 @@ extension RuneRootView {
     }
 
     func serviceInspectorCoreInfo(_ service: ServiceSummary) -> some View {
-        RuneFactGrid("Details") {
-            inspectorInfoRow("Type", value: service.type)
-            inspectorInfoRow("Cluster IP", value: service.clusterIP)
+        RuneFactGrid(appString(.details)) {
+            inspectorInfoRow(appString(.resourceType), value: service.type)
+            inspectorInfoRow(appString(.clusterIP), value: service.clusterIP)
         }
     }
 
@@ -330,12 +330,12 @@ extension RuneRootView {
         .buttonStyle(RuneToolbarButtonStyle())
         .disabled(!viewModel.canApplyClusterMutations)
 
-        Button("Export…") {
+        Button(appString(.exportEllipsis)) {
             viewModel.saveCurrentResourceYAML()
         }
         .buttonStyle(RuneToolbarButtonStyle())
 
-        Button("Delete", role: .destructive) {
+        Button(appString(.delete), role: .destructive) {
             viewModel.requestDeleteSelectedResource()
         }
         .disabled(!viewModel.canApplyClusterMutations)
@@ -350,7 +350,7 @@ extension RuneRootView {
                     title: event.reason,
                     subtitle: eventInspectorSubtitle(event),
                     status: RuneInspectorStatus(event.type, tone: event.type.lowercased() == "warning" ? .warning : .neutral),
-                    copyAccessibilityLabel: "Copy event reason",
+                    copyAccessibilityLabel: appString(.copyEventReason),
                     bodyScrollBehavior: .vertical,
                     showsTabs: false,
                     showsActions: false,
@@ -368,8 +368,8 @@ extension RuneRootView {
                     content: {
                         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.inspectorGroupSpacing) {
                             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                                RuneSectionLabel("Message")
-                                Text(event.message.isEmpty ? "No event message" : event.message)
+                                RuneSectionLabel(appString(.inspectorMessage))
+                                Text(event.message.isEmpty ? appString(.noEventMessage) : event.message)
                                     .runeText(.body)
                                     .foregroundStyle(event.message.isEmpty ? .runeSecondary : .runePrimary)
                                     .textSelection(.enabled)
@@ -385,8 +385,8 @@ extension RuneRootView {
             } else {
                 inspectorEmptyState(
                     .unselected(
-                        title: "Select an event",
-                        message: "Select an item in the center list to inspect details and actions here."
+                        title: appString(.selectEvent),
+                        message: appString(.inspectorSelectItemMessage)
                     ),
                     symbol: "bolt.badge.clock"
                 )
@@ -405,37 +405,38 @@ extension RuneRootView {
     }
 
     func eventInspectorCoreInfo(_ event: EventSummary) -> some View {
-        RuneFactGrid("Details") {
+        RuneFactGrid(appString(.details)) {
             let object = eventInvolvedObjectLabel(event)
             if !event.objectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                RuneInspectorInfoRow("Object", copyValue: object, onCopy: copyToClipboard) {
-                    RuneFactLink(object, help: "\(eventGoToResourceButtonTitle(for: event)): switches section and selects it when it appears in the list.") {
+                RuneInspectorInfoRow(appString(.eventObject), copyValue: object, onCopy: copyToClipboard) {
+                    RuneFactLink(object, help: interfaceLanguage.text(.eventGoToHelp, ["action": eventGoToResourceButtonTitle(for: event)])) {
                         viewModel.openEventSource(event)
                     }
                     .accessibilityLabel(eventGoToResourceButtonTitle(for: event))
                 }
             }
             if let timestamp = event.lastTimestamp?.trimmingCharacters(in: .whitespacesAndNewlines), !timestamp.isEmpty {
-                inspectorInfoRow("Time", value: timestamp)
+                inspectorInfoRow(appString(.eventTime), value: timestamp)
             }
         }
     }
 
     func eventGoToResourceButtonTitle(for event: EventSummary) -> String {
         let kind = event.involvedKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let kindName: String
         switch kind {
-        case "pod": return "Go to Pod"
-        case "deployment": return "Go to Deployment"
-        case "statefulset": return "Go to StatefulSet"
-        case "daemonset": return "Go to DaemonSet"
-        case "service": return "Go to Service"
-        case "ingress": return "Go to Ingress"
-        case "configmap": return "Go to ConfigMap"
-        case "secret": return "Go to Secret"
-        case "node": return "Go to Node"
-        case "": return "Go to resource"
-        default: return "Go to resource"
+        case "pod": kindName = "Pod"
+        case "deployment": kindName = "Deployment"
+        case "statefulset": kindName = "StatefulSet"
+        case "daemonset": kindName = "DaemonSet"
+        case "service": kindName = "Service"
+        case "ingress": kindName = "Ingress"
+        case "configmap": kindName = "ConfigMap"
+        case "secret": kindName = "Secret"
+        case "node": kindName = "Node"
+        default: return appString(.goToResource)
         }
+        return interfaceLanguage.text(.goToKind, ["kind": kindName])
     }
 
     func genericResourceDetails(resource: ClusterResourceSummary?) -> some View {
@@ -454,7 +455,7 @@ extension RuneRootView {
                     title: resource.name,
                     subtitle: inspectorSubtitle(resource.kind.singularTypeName, namespace: resource.namespace),
                     status: genericResourceStatus(resource),
-                    copyAccessibilityLabel: "Copy \(resource.kind.localizedTitle(appString)) name",
+                    copyAccessibilityLabel: interfaceLanguage.text(.copyKindName, ["kind": resource.kind.localizedTitle(appString)]),
                     bodyScrollBehavior: genericResourceManifestTab == .overview ? .vertical : .selfManaged,
                     showsActions: genericResourceManifestTab == .overview && resource.kind == .configMap,
                     onCopy: { copyToClipboard(resource.name) },
@@ -464,17 +465,17 @@ extension RuneRootView {
                     },
                     tabs: {
                         RuneTabBar(appString(.manifest), selection: $genericResourceManifestTab, tabs: GenericResourceManifestTab.allCases) { $0.localizedTitle(appString) }
-                        .accessibilityLabel("Inspector")
+                        .accessibilityLabel(appString(.inspectorAccessibility))
                     },
                     actions: {
                         if resource.kind == .configMap {
-                            Button("Edit ConfigMap YAML") {
+                            Button(appString(.editConfigMapYAML)) {
                                 genericResourceManifestTab = .yaml
                                 yamlManifestIsEditing = resolvedManifestInlineEditorImplementation.supportsInlineEditing
                             }
                             .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
                             .disabled(!viewModel.canApplyClusterMutations)
-                            .help("Switches to YAML and enables inline editing for this ConfigMap.")
+                            .help(appString(.editConfigMapYAMLHelp))
                         }
                     },
                     content: {
@@ -504,13 +505,13 @@ extension RuneRootView {
         @ViewBuilder supplementary: () -> Supplementary
     ) -> some View {
         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.inspectorGroupSpacing) {
-            RuneFactGrid("Details") {
+            RuneFactGrid(appString(.details)) {
                 let labels = resource.kind.summaryFieldLabels
                 // A status field is the header pill, not a row.
                 if genericResourceStatus(resource) == nil {
-                    inspectorInfoRow(labels.primary.title, value: resource.primaryText)
+                    inspectorInfoRow(labels.primary.localizedTitle(interfaceLanguage), value: resource.primaryText)
                 }
-                inspectorInfoRow(labels.secondary.title, value: resource.secondaryText)
+                inspectorInfoRow(labels.secondary.localizedTitle(interfaceLanguage), value: resource.secondaryText)
             }
 
             supplementary()
@@ -522,11 +523,11 @@ extension RuneRootView {
 
             if resource.kind == .statefulSet || resource.kind == .daemonSet {
                 HStack(spacing: RuneSpacing.inset) {
-                    TextField("Revision (optional)", text: $viewModel.rolloutRevisionInput)
+                    TextField(appString(.revisionOptionalPlaceholder), text: $viewModel.rolloutRevisionInput)
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .frame(maxWidth: 160)
 
-                    Button("Rollback") {
+                    Button(appString(.rollback)) {
                         viewModel.requestRolloutUndoSelectedController()
                     }
                     .disabled(!viewModel.canApplyClusterMutations)

@@ -43,38 +43,38 @@ struct ResourceDescribeInspectorPane: View {
                 applyTitle: t(.apply),
                 canApply: canApplyYAML,
                 applyHelp: hasUnsavedEdits
-                    ? "Sends the manifest to the cluster. Closing the editor or this tab does not."
-                    : "No local YAML changes to apply.",
+                    ? t(.manifestApplyHelp)
+                    : t(.manifestNoChangesToApply),
                 statusText: nil,
                 onApply: onApply
             ) {
                 Button {
                     onOpenYAMLEditor()
                 } label: {
-                    Label("Edit YAML…", systemImage: "square.and.pencil")
+                    Label(t(.editYAMLEllipsis), systemImage: "square.and.pencil")
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .accessibilityIdentifier("resource-describe-edit-yaml")
                 .disabled(yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("Open this resource's editable YAML. Changes stay local until you choose Apply.")
+                .help(t(.editYAMLHelp))
             } secondaryActions: {
                 // Export and the managed-fields option in one overflow menu.
                 RuneToolbarMenu {
                     Button("\(t(.exportDescribe))...", action: onExport)
-                    Button("Save Describe to Export Folder", action: onExportToExportFolder)
-                    Button("Save Describe and Open", action: onExportAndOpen)
+                    Button(t(.describeSaveToExportFolder), action: onExportToExportFolder)
+                    Button(t(.describeSaveAndOpen), action: onExportAndOpen)
                     if !simpleMode {
                         Divider()
                         Toggle(t(.hideManaged), isOn: $hidesManagedFields)
                             .disabled(managedFieldsFilter.removedBlockCount == 0)
                     }
                 } label: {
-                    Label("More", systemImage: "ellipsis.circle")
+                    Label(t(.more), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                 }
                 .disabled(describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .help("Export and view options")
-                .accessibilityLabel("More describe actions")
+                .help(t(.describeMoreMenuHelp))
+                .accessibilityLabel(t(.describeMoreMenuAccessibility))
             }
         } status: {
             VStack(alignment: .leading, spacing: RuneSpacing.xs) {

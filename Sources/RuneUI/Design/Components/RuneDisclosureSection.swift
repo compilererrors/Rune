@@ -39,6 +39,7 @@ struct RuneDisclosureRow<Label: View>: View {
     @ViewBuilder let label: Label
 
     @State private var isHovering = false
+    @Environment(\.runeLanguage) private var language
 
     init(
         _ accessibilityLabel: String,
@@ -100,8 +101,8 @@ struct RuneDisclosureRow<Label: View>: View {
             handleArrowKey(.right)
         }
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
-        .accessibilityHint(isExpanded ? "Press to collapse this section" : "Press to expand this section")
+        .accessibilityValue(language.text(isExpanded ? .disclosureExpanded : .disclosureCollapsed))
+        .accessibilityHint(language.text(isExpanded ? .disclosureCollapseHint : .disclosureExpandHint))
         .modifier(RuneDisclosureOptionalHelpModifier(helpText: helpText))
         .modifier(RuneDisclosureOptionalIdentifierModifier(identifier: accessibilityIdentifier))
     }
@@ -130,6 +131,7 @@ struct RuneDisclosureSection<Label: View, Content: View>: View {
     private let externalExpansion: Binding<Bool>?
     @State private var internalExpansion: Bool
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.runeLanguage) private var language
 
     init(
         _ accessibilityLabel: String,
@@ -173,7 +175,7 @@ struct RuneDisclosureSection<Label: View, Content: View>: View {
     }
 
     private var defaultHelp: String {
-        isExpanded ? "Collapse \(accessibilityLabel)" : "Expand \(accessibilityLabel)"
+        language.text(isExpanded ? .disclosureCollapseSection : .disclosureExpandSection, ["section": accessibilityLabel])
     }
 
     private func toggleExpansion() {

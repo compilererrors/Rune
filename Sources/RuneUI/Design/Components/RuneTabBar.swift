@@ -19,6 +19,7 @@ struct RuneTabBar<Value: Hashable>: View {
     private let label: (Value) -> String
     @State private var tabsWidth: CGFloat = 0
     @State private var overflows = false
+    @Environment(\.runeLanguage) private var language
 
     init(
         _ title: String,
@@ -51,7 +52,7 @@ struct RuneTabBar<Value: Hashable>: View {
             overflows = overflowing
         }
         .mask(edgeFade)
-        .accessibilityHint(overflows ? "Scroll horizontally to reveal additional choices" : "")
+        .accessibilityHint(overflows ? language.text(.tabBarOverflowHint) : "")
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("segmented-picker-tabs")
     }

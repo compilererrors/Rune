@@ -87,8 +87,8 @@ final class RunePreferencesLayoutTests: XCTestCase {
         XCTAssertTrue(source.contains("RuneIconButton("))
         XCTAssertTrue(source.contains("SettingsHelpButton("))
 
-        XCTAssertTrue(source.contains(".accessibilityLabel(theme.title)"))
-        XCTAssertTrue(source.contains(".accessibilityValue(isSelected ? \"Selected\" : presentation.appearanceTitle)"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(presentation.title)"))
+        XCTAssertTrue(source.contains(".accessibilityValue(isSelected ? language.text(.settingsThemeSelected) : presentation.appearanceTitle)"))
         XCTAssertTrue(source.contains("if isSelected {"))
 
         // Each pane is a grouped form, as in System Settings, on the window's theme colour.
@@ -113,7 +113,7 @@ final class RunePreferencesLayoutTests: XCTestCase {
             to: "private var safetySettingsForm"
         ))
 
-        XCTAssertTrue(themes.contains("settingsSection(\"Choose theme\")"))
+        XCTAssertTrue(themes.contains("settingsSection(settingsString(.settingsChooseTheme))"))
         XCTAssertTrue(themes.contains("LazyVGrid("))
         XCTAssertTrue(themes.contains("columns: themeGridColumns"))
         XCTAssertTrue(themes.contains("RuneThemeSelectorCard("))
@@ -131,8 +131,8 @@ final class RunePreferencesLayoutTests: XCTestCase {
         XCTAssertTrue(source.contains("if dynamicTypeSize.isAccessibilitySize"))
         XCTAssertTrue(source.contains("return [GridItem(.flexible(minimum: 220), spacing: RuneSpacing.sm)]"))
         XCTAssertTrue(source.contains("createThemeTemplateButton"))
-        XCTAssertTrue(source.contains("Label(\"New Theme\", systemImage: \"doc.badge.plus\")"))
-        XCTAssertTrue(source.contains(".accessibilityLabel(\"Create theme template\")"))
+        XCTAssertTrue(source.contains("Label(settingsString(.settingsNewTheme), systemImage: \"doc.badge.plus\")"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(settingsString(.settingsCreateThemeTemplate))"))
         XCTAssertFalse(source.contains("Label(\"Create Template\", systemImage: \"doc.badge.plus\")"))
         XCTAssertTrue(source.contains("openThemesFolderButton"))
         XCTAssertTrue(source.contains("reloadThemesButton"))
@@ -155,7 +155,7 @@ final class RunePreferencesLayoutTests: XCTestCase {
             to: "private var themesSettingsForm"
         ))
 
-        XCTAssertTrue(general.contains("RuneToolbarPicker(title: \"Language\", selection: $interfaceLanguageRaw,"))
+        XCTAssertTrue(general.contains("RuneToolbarPicker(title: settingsString(.language), selection: $interfaceLanguageRaw,"))
         XCTAssertTrue(general.contains("options: RuneLanguage.allCases.map"))
         XCTAssertTrue(general.contains("width: RuneSettingsMetrics.compactMenuControlWidth"))
         XCTAssertTrue(general.contains("alignment: .trailing"))
@@ -175,22 +175,22 @@ final class RunePreferencesLayoutTests: XCTestCase {
         XCTAssertTrue(editor.contains("RuneSettingsAdaptiveRow {"))
         XCTAssertTrue(editor.contains("TextField(title, value: normalizedBinding, format: .number, prompt: Text(placeholder))"))
         XCTAssertTrue(editor.contains("Text(valueSuffix)"))
-        XCTAssertTrue(editor.contains(".accessibilityLabel(\"\\(title) value\")"))
-        XCTAssertTrue(editor.contains("Stepper(\"Adjust \\(title)\", value: normalizedBinding, step: step)"))
-        XCTAssertTrue(editor.contains("Button(\"Reset\")"))
-        XCTAssertTrue(editor.contains("Current value: \\(normalizedValue) \\(valueSuffix)"))
+        XCTAssertTrue(editor.contains(".accessibilityLabel(language.text(.settingsLimitValueAccessibility, [\"title\": title]))"))
+        XCTAssertTrue(editor.contains("Stepper(language.text(.settingsLimitAdjust, [\"title\": title]), value: normalizedBinding, step: step)"))
+        XCTAssertTrue(editor.contains("Button(language.text(.settingsReset))"))
+        XCTAssertTrue(editor.contains("\"value\": valueText(normalizedValue)"))
 
         XCTAssertEqual(
             performance.components(separatedBy: "RuneSettingsIntegerLimitEditor(").count - 1,
             4
         )
-        XCTAssertTrue(performance.contains("title: \"Scrollback\""))
-        XCTAssertTrue(performance.contains("valueSuffix: \"lines\""))
-        XCTAssertTrue(performance.contains("title: \"Log cache\""))
-        XCTAssertTrue(performance.contains("valueSuffix: \"resources\""))
-        XCTAssertTrue(performance.contains("title: \"YAML undo\""))
-        XCTAssertTrue(performance.contains("valueSuffix: \"snapshots\""))
-        XCTAssertTrue(performance.contains("title: \"Command history\""))
+        XCTAssertTrue(performance.contains("title: settingsString(.settingsScrollback)"))
+        XCTAssertTrue(performance.contains("valueSuffix: settingsString(.settingsUnitLines)"))
+        XCTAssertTrue(performance.contains("title: settingsString(.settingsLogCache)"))
+        XCTAssertTrue(performance.contains("valueSuffix: settingsString(.settingsUnitResources)"))
+        XCTAssertTrue(performance.contains("title: settingsString(.settingsYAMLUndo)"))
+        XCTAssertTrue(performance.contains("valueSuffix: settingsString(.settingsUnitSnapshots)"))
+        XCTAssertTrue(performance.contains("title: settingsString(.settingsCommandHistory)"))
         XCTAssertFalse(performance.contains("HStack(alignment: .firstTextBaseline"))
     }
 

@@ -11,9 +11,9 @@ extension AddClusterProviderField {
     var requirementTitle: String? {
         switch requirement {
         case .required:
-            return "Required"
+            return RuneLanguage.current.text(.addClusterRequired)
         case .optional:
-            return "Optional"
+            return RuneLanguage.current.text(.addClusterOptional)
         case .requiredForOptionalMethod:
             return nil
         }
@@ -23,11 +23,11 @@ extension AddClusterProviderField {
         let requirementHint: String
         switch requirement {
         case .required:
-            requirementHint = "Required field"
+            requirementHint = RuneLanguage.current.text(.addClusterRequiredFieldHint)
         case .optional:
-            requirementHint = "Optional field"
+            requirementHint = RuneLanguage.current.text(.addClusterOptionalFieldHint)
         case .requiredForOptionalMethod:
-            requirementHint = "Needed only when using this optional import method"
+            requirementHint = RuneLanguage.current.text(.addClusterOptionalMethodFieldHint)
         }
         return [requirementHint, helpText].compactMap { $0 }.joined(separator: ". ")
     }
@@ -69,9 +69,12 @@ struct AddClusterProviderCredentialField<Content: View>: View {
         accessibilityIdentifier: String,
         @ViewBuilder content: () -> Content
     ) {
+        let language = RuneLanguage.current
         titleText = title
-        requirementTitle = isRequired ? "Required" : "Optional"
-        accessibilityRequirementHint = isRequired ? "Required field" : "Optional field"
+        requirementTitle = language.text(isRequired ? .addClusterRequired : .addClusterOptional)
+        accessibilityRequirementHint = language.text(
+            isRequired ? .addClusterRequiredFieldHint : .addClusterOptionalFieldHint
+        )
         fieldAccessibilityIdentifier = accessibilityIdentifier
         helpText = nil
         self.content = content()

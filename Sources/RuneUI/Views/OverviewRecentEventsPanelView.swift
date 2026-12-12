@@ -3,6 +3,7 @@ import RuneCore
 
 struct OverviewRecentEventsPanelView: View {
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
     let events: [EventSummary]
     let onOpenEventSource: (EventSummary) -> Void
     @RuneSetting(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
@@ -10,14 +11,16 @@ struct OverviewRecentEventsPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
             RuneSectionHeader(
-                "Recent Events",
+                language.text(.overviewRecentEvents),
                 systemImage: "bolt.badge.clock",
                 tint: events.contains(where: { $0.type.lowercased() == "warning" })
                     ? RuneSemanticColorRole.warning.color(in: runeThemePalette)
                     : (runeThemePalette?.secondaryText ?? Color.secondary)
             ) {
                 RuneHeaderCapsule(
-                    events.isEmpty ? "None" : "\(min(events.count, 8)) shown",
+                    events.isEmpty
+                        ? language.text(.overviewBadgeNone)
+                        : language.text(.overviewRecentEventsShownCount, count: min(events.count, 8)),
                     role: .value
                 )
             }
@@ -26,8 +29,8 @@ struct OverviewRecentEventsPanelView: View {
             if events.isEmpty {
                 RuneContentStateView(
                     .empty(
-                        title: "No events loaded",
-                        message: "Events from the current snapshot will appear here."
+                        title: language.text(.overviewRecentEventsEmptyTitle),
+                        message: language.text(.overviewRecentEventsEmptyMessage)
                     ),
                     variant: .inline
                 )
@@ -78,14 +81,14 @@ struct OverviewRecentEventsPanelView: View {
     }
 
     private var overviewRecentEventsHelp: String {
-        "Recent Events shows raw Kubernetes Event objects from the current snapshot. Cluster Signals may also show warning events in Incident Timeline when they are useful for triage."
+        language.text(.overviewRecentEventsHelp)
     }
 
     private func overviewEventRowHelp(_ event: EventSummary) -> String {
         let kind = event.involvedKind?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if kind.isEmpty {
-            return "Shows details in the inspector. Use the action button to open the involved resource when listed."
+            return language.text(.eventHintNoKind)
         }
-        return "Shows details in the inspector. \"Go to ...\" switches section and selects \(kind) \(event.objectName) when present."
+        return language.text(.overviewRecentEventRowGoToHelp, ["kind": kind, "name": event.objectName])
     }
 }

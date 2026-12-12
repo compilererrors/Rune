@@ -333,7 +333,7 @@ extension RuneAppViewModel {
         case let .failure(error):
             diagnostics.trace(
                 "prefetch.context",
-                "context-namespace context=<redacted-context> error=\(error.localizedDescription)"
+                "context-namespace context=<redacted-context> error=\(error.runeSupportDescription)"
             )
             contextDefaultNamespace = nil
         }
@@ -360,7 +360,7 @@ extension RuneAppViewModel {
         case let .failure(error):
             diagnostics.trace(
                 "prefetch.context",
-                "namespaces context=<redacted-context> error=\(error.localizedDescription)"
+                "namespaces context=<redacted-context> error=\(error.runeSupportDescription)"
             )
             mergedNamespaces = []
         }
@@ -558,7 +558,7 @@ extension RuneAppViewModel {
                 } catch {
                     self.diagnostics.trace(
                         "prefetch.context",
-                        "context=<redacted-context> namespace=<redacted-namespace> error=\(error.localizedDescription)"
+                        "context=<redacted-context> namespace=<redacted-namespace> error=\(error.runeSupportDescription)"
                     )
                 }
             }
@@ -798,11 +798,11 @@ extension RuneAppViewModel {
                 } catch {
                     await MainActor.run { [weak self] in
                         self?.diagnostics.log(
-                            "overview prefetch failed context=\(contextName) namespace=\(namespace): \(error.localizedDescription)"
+                            "overview prefetch failed context=\(contextName) namespace=\(namespace): \(error.runeSupportDescription)"
                         )
                         self?.diagnostics.trace(
                             "prefetch.overview",
-                            "context=<redacted-context> namespace=<redacted-namespace> error=\(error.localizedDescription)"
+                            "context=<redacted-context> namespace=<redacted-namespace> error=\(error.runeSupportDescription)"
                         )
                     }
                 }

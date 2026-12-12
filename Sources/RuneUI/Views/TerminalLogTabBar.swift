@@ -22,6 +22,7 @@ struct TerminalLogTabBar: View {
     var onMoveTab: ((String, String) -> Void)? = nil
     @RuneSetting(RuneSettingsKeys.tabPinSymbol) private var pinSymbolRaw = RuneTabPinSymbol.pin.rawValue
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     private var pinSymbol: RuneTabPinSymbol {
         RuneTabPinSymbol(rawValue: pinSymbolRaw) ?? .pin
@@ -30,8 +31,8 @@ struct TerminalLogTabBar: View {
     var body: some View {
         TerminalTabStrip(
             canAddTab: canAddTab,
-            addHelp: "Open another pod log tab",
-            addAccessibilityLabel: "New Log Tab",
+            addHelp: language.text(.terminalLogsAddTabHelp),
+            addAccessibilityLabel: language.text(.terminalLogsNewLogTab),
             onAddTab: onAddTab
         ) {
             if tabs.isEmpty {
@@ -47,14 +48,14 @@ struct TerminalLogTabBar: View {
     private var emptyTab: some View {
         Button(action: onAddTab) {
             TerminalPlaceholderTabLabel(
-                primaryTitle: "New Logs",
-                secondaryTitle: "Ready"
+                primaryTitle: language.text(.terminalLogsNewLogs),
+                secondaryTitle: language.text(.terminalReady)
             )
         }
         .buttonStyle(.plain)
         .disabled(!canAddTab)
         .terminalTabChrome(isActive: true)
-        .help("Open a pod log tab")
+        .help(language.text(.terminalLogsOpenTabHelp))
     }
 
     private func tabButton(_ tab: TerminalLogTabPresentation, number: Int) -> some View {
@@ -71,13 +72,13 @@ struct TerminalLogTabBar: View {
             HStack(spacing: 0) {
                 // Close at the leading edge, pin at the trailing edge, both
                 // on hover; a pinned tab keeps its mark and sits first.
-                TerminalTabAccessoryButton(accessibilityLabel: "Close log tab for \(tab.title)", systemImage: "xmark") {
+                TerminalTabAccessoryButton(accessibilityLabel: language.text(.terminalLogsCloseTabFor, ["title": tab.title]), systemImage: "xmark") {
                     onCloseTab(tab.id)
                 }
                 .terminalTabRevealOnHover()
                 Spacer(minLength: 0)
                 TerminalTabAccessoryButton(
-                    accessibilityLabel: tab.isFavorite ? "Unpin Tab" : "Pin Tab",
+                    accessibilityLabel: language.text(tab.isFavorite ? .terminalUnpinTab : .terminalPinTab),
                     systemImage: pinSymbol.systemImage(isPinned: tab.isFavorite),
                     tint: tab.isFavorite && pinSymbol == .star ? .yellow : nil,
                     isSelected: tab.isFavorite
@@ -91,8 +92,8 @@ struct TerminalLogTabBar: View {
         .terminalTabChrome(isActive: tab.id == activeTabID)
         .terminalTabReorderable(scope: "logs", id: tab.id, onMove: onMoveTab)
         .contextMenu {
-            Button(tab.isFavorite ? "Unpin Tab" : "Pin Tab") { onToggleFavoriteTab(tab.id) }
-            Button("Close Tab") { onCloseTab(tab.id) }
+            Button(language.text(tab.isFavorite ? .terminalUnpinTab : .terminalPinTab)) { onToggleFavoriteTab(tab.id) }
+            Button(language.text(.terminalCloseTab)) { onCloseTab(tab.id) }
         }
         .accessibilityElement(children: .contain)
     }

@@ -59,9 +59,9 @@ final class AddClusterNativeContextSectionTests: XCTestCase {
             .appendingPathComponent("Sources/RuneUI/Views/AddClusterNativeContextSection.swift")
         let source = try String(contentsOf: sourceURL, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("Import a kubeconfig to add this cluster."))
-        XCTAssertTrue(source.contains("Rune checks its authentication settings after import."))
-        XCTAssertTrue(source.contains("Checking imported contexts…"))
+        XCTAssertTrue(source.contains("language.text(.addClusterImportKubeconfigToAdd)"))
+        XCTAssertTrue(RuneLanguage.english.text(.addClusterImportKubeconfigToAdd).contains("Rune checks its authentication settings after import."))
+        XCTAssertTrue(source.contains("language.text(.addClusterCheckingImportedContexts)"))
         XCTAssertFalse(source.contains("No compatible"))
     }
 

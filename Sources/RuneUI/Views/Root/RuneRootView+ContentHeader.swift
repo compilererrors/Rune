@@ -58,7 +58,7 @@ extension RuneRootView {
 
     var contentHeader: some View {
         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.contentControlSpacing) {
-            RuneAdaptiveToolbar("Content header") {
+            RuneAdaptiveToolbar(appString(.contentHeaderAccessibility)) {
                 HStack(spacing: RuneSpacing.sm) {
                     RuneSymbolTile(
                         viewModel.state.selectedSection.symbolName,
@@ -74,7 +74,7 @@ extension RuneRootView {
                         .controlSize(.small)
                         .opacity(hasAvailableKubernetesContexts && viewModel.state.isLoading ? 1 : 0)
                         .accessibilityHidden(!(hasAvailableKubernetesContexts && viewModel.state.isLoading))
-                        .accessibilityLabel("Loading section")
+                        .accessibilityLabel(appString(.contentHeaderLoadingSection))
                 }
             } secondary: {
                 EmptyView()
@@ -107,13 +107,13 @@ extension RuneRootView {
 
                 if viewModel.state.isReadOnlyMode {
                     RuneHeaderCapsule(
-                        "Read-only",
+                        appString(.readOnlyBadge),
                         role: .status,
                         systemImage: "lock.fill",
                         tint: RuneSemanticColorRole.warning.color(in: activeAppearanceTheme.palette),
                         foregroundColor: RuneSemanticColorRole.warning.color(in: activeAppearanceTheme.palette),
                         fill: RuneSemanticColorRole.warning.color(in: activeAppearanceTheme.palette).opacity(0.16),
-                        accessibilityLabel: "Mode: Read-only"
+                        accessibilityLabel: interfaceLanguage.text(.modeAccessibility, ["mode": appString(.readOnlyBadge)])
                     )
                 }
 
@@ -131,7 +131,10 @@ extension RuneRootView {
                         resourceListCountText(visible: counts.visible, total: counts.total),
                         role: .value,
                         systemImage: "list.bullet",
-                        accessibilityLabel: "Resource count: \(counts.visible) visible of \(counts.total) total"
+                        accessibilityLabel: interfaceLanguage.text(
+                            .resourceListCountAccessibility,
+                            ["visible": "\(counts.visible)", "total": "\(counts.total)"]
+                        )
                     )
                     // Scope shows in one place: the toolbar's namespace menu (or
                     // Helm's scope menu). The strip only notes lists that the
@@ -143,7 +146,7 @@ extension RuneRootView {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
-        .accessibilityLabel("Section status")
+        .accessibilityLabel(appString(.contentHeaderSectionStatus))
     }
 
     var showsResourceFilterControls: Bool {
@@ -169,7 +172,7 @@ extension RuneRootView {
         .accessibilityLabel(resourceFilterPrompt)
         .overlay(alignment: .trailing) {
             RuneIconButton(
-                "Clear resource filter",
+                appString(.clearResourceFilter),
                 systemImage: "xmark.circle.fill",
                 isDisabled: viewModel.state.resourceSearchQuery.isEmpty
             ) {
@@ -180,17 +183,20 @@ extension RuneRootView {
             .padding(.trailing, RuneSpacing.xxs)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .runeHelp("Filter the visible resource table. Press slash to focus the filter.", enabled: showHoverTooltips)
+        .runeHelp(appString(.resourceFilterHelp), enabled: showHoverTooltips)
     }
 
     var resourceFilterPrompt: String {
         switch viewModel.state.selectedSection {
         case .events:
-            return "Filter events"
+            return appString(.filterEvents)
         case .helm:
-            return effectiveHelmBrowserTab == .releases ? "Filter releases" : "Filter operator resources"
+            return effectiveHelmBrowserTab == .releases ? appString(.filterReleases) : appString(.filterOperatorResources)
         default:
-            return "Filter \(viewModel.state.selectedWorkloadKind.localizedTitle(appString))"
+            return interfaceLanguage.text(
+                .filterResourceKind,
+                ["kind": viewModel.state.selectedWorkloadKind.localizedTitle(appString)]
+            )
         }
     }
 
@@ -232,11 +238,11 @@ extension RuneRootView {
             viewModel.setWorkloadKind(kind)
         })
 
-        return RuneTabBar("Resource type", selection: selection, tabs: kinds) { $0.localizedTitle(appString) }
+        return RuneTabBar(appString(.resourceTypePicker), selection: selection, tabs: kinds) { $0.localizedTitle(appString) }
         .controlSize(resourceListControlSize)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("Resource type")
-        .runeHelp("Choose which Kubernetes resource type appears in the table.", enabled: showHoverTooltips)
+        .accessibilityLabel(appString(.resourceTypePicker))
+        .runeHelp(appString(.resourceTypePickerHelp), enabled: showHoverTooltips)
     }
 
     var helmBrowserPicker: some View {
@@ -248,10 +254,10 @@ extension RuneRootView {
             }
         )
 
-        return RuneTabBar("Helm browser", selection: selection, tabs: HelmBrowserTab.allCases) { $0.localizedTitle(appString) }
+        return RuneTabBar(appString(.helmBrowserPicker), selection: selection, tabs: HelmBrowserTab.allCases) { $0.localizedTitle(appString) }
         .controlSize(resourceListControlSize)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("Helm browser")
+        .accessibilityLabel(appString(.helmBrowserPicker))
     }
 
     var resourceListControlSize: ControlSize {
@@ -315,56 +321,76 @@ extension RuneRootView {
         switch viewModel.state.selectedSection {
         case .workloads where viewModel.state.selectedWorkloadKind == .pod:
             RuneResourceSortMenu(
-                options: [(.name, "Name"), (.status, "Status"), (.age, "Age"), (.cpu, "CPU"), (.memory, "Memory"), (.restarts, "Restarts")],
+                options: [
+                    (.name, appString(.columnName)), (.status, appString(.columnStatus)), (.age, appString(.columnAge)),
+                    (.cpu, appString(.columnCPU)), (.memory, appString(.sortMemory)), (.restarts, appString(.columnRestarts))
+                ],
                 column: viewModel.podSortColumn,
                 ascending: viewModel.podSortAscending,
-                ascendingTitle: viewModel.podSortColumn == .age ? "Newest First" : "Ascending",
-                descendingTitle: viewModel.podSortColumn == .age ? "Oldest First" : "Descending",
+                ascendingTitle: viewModel.podSortColumn == .age ? appString(.sortNewestFirst) : appString(.sortAscending),
+                descendingTitle: viewModel.podSortColumn == .age ? appString(.sortOldestFirst) : appString(.sortDescending),
                 onSelectColumn: viewModel.togglePodSort,
                 onReverseDirection: { viewModel.togglePodSort(viewModel.podSortColumn) }
             )
         case .workloads where viewModel.state.selectedWorkloadKind == .deployment:
             RuneResourceSortMenu(
-                options: [(.name, "Name"), (.replicas, "Replicas")],
+                options: [(.name, appString(.columnName)), (.replicas, appString(.columnReplicas))],
                 column: viewModel.deploymentSortColumn, ascending: viewModel.deploymentSortAscending,
                 onSelectColumn: viewModel.toggleDeploymentSort,
                 onReverseDirection: { viewModel.toggleDeploymentSort(viewModel.deploymentSortColumn) }
             )
         case .networking where viewModel.state.selectedWorkloadKind == .service:
             RuneResourceSortMenu(
-                options: [(.name, "Name"), (.type, "Type"), (.clusterIP, "Cluster IP")],
+                options: [(.name, appString(.columnName)), (.type, appString(.columnType)), (.clusterIP, appString(.columnClusterIP))],
                 column: viewModel.serviceSortColumn, ascending: viewModel.serviceSortAscending,
                 onSelectColumn: viewModel.toggleServiceSort,
                 onReverseDirection: { viewModel.toggleServiceSort(viewModel.serviceSortColumn) }
             )
         case .workloads, .networking, .config, .storage, .rbac:
-            let presentation = RuneGenericResourceColumnPresentation.resolve(for: viewModel.state.selectedWorkloadKind)
+            let presentation = RuneGenericResourceColumnPresentation.resolve(
+                for: viewModel.state.selectedWorkloadKind,
+                language: interfaceLanguage
+            )
             RuneResourceSortMenu(
-                options: [(.name, "Name"), (.namespace, "Namespace"), (.primary, presentation.primaryTitle), (.secondary, presentation.secondaryTitle)],
+                options: [
+                    (.name, appString(.columnName)), (.namespace, appString(.columnNamespace)),
+                    (.primary, presentation.primaryTitle), (.secondary, presentation.secondaryTitle)
+                ],
                 column: viewModel.genericResourceSortColumn, ascending: viewModel.genericResourceSortAscending,
                 onSelectColumn: viewModel.toggleGenericResourceSort,
                 onReverseDirection: { viewModel.toggleGenericResourceSort(viewModel.genericResourceSortColumn) }
             )
         case .events:
             RuneResourceSortMenu(
-                options: [(.lastSeen, "Last Seen"), (.reason, "Reason"), (.type, "Type"), (.object, "Object"), (.namespace, "Namespace")],
+                options: [
+                    (.lastSeen, appString(.columnLastSeen)), (.reason, appString(.columnReason)), (.type, appString(.columnType)),
+                    (.object, appString(.columnObject)), (.namespace, appString(.columnNamespace))
+                ],
                 column: viewModel.eventSortColumn, ascending: viewModel.eventSortAscending,
-                ascendingTitle: viewModel.eventSortColumn == .lastSeen ? "Oldest First" : "Ascending",
-                descendingTitle: viewModel.eventSortColumn == .lastSeen ? "Newest First" : "Descending",
+                ascendingTitle: viewModel.eventSortColumn == .lastSeen ? appString(.sortOldestFirst) : appString(.sortAscending),
+                descendingTitle: viewModel.eventSortColumn == .lastSeen ? appString(.sortNewestFirst) : appString(.sortDescending),
                 onSelectColumn: viewModel.toggleEventSort,
                 onReverseDirection: { viewModel.toggleEventSort(viewModel.eventSortColumn) }
             )
         case .helm:
             if effectiveHelmBrowserTab == .releases {
                 RuneResourceSortMenu(
-                    options: [(.name, "Name"), (.namespace, "Namespace"), (.status, "Status"), (.revision, "Revision"), (.chart, "Chart"), (.appVersion, "App Version")],
+                    options: [
+                        (.name, appString(.columnName)), (.namespace, appString(.columnNamespace)),
+                        (.status, appString(.columnStatus)), (.revision, appString(.sortRevision)),
+                        (.chart, appString(.columnChart)), (.appVersion, appString(.sortAppVersion))
+                    ],
                     column: viewModel.helmReleaseSortColumn, ascending: viewModel.helmReleaseSortAscending,
                     onSelectColumn: viewModel.toggleHelmReleaseSort,
                     onReverseDirection: { viewModel.toggleHelmReleaseSort(viewModel.helmReleaseSortColumn) }
                 )
             } else {
                 RuneResourceSortMenu(
-                    options: [(.name, "Name"), (.namespace, "Namespace"), (.family, "Family"), (.kind, "Kind"), (.status, "Status"), (.apiPath, "API Path")],
+                    options: [
+                        (.name, appString(.columnName)), (.namespace, appString(.columnNamespace)),
+                        (.family, appString(.columnFamily)), (.kind, appString(.kind)),
+                        (.status, appString(.columnStatus)), (.apiPath, appString(.columnAPIPath))
+                    ],
                     column: viewModel.operatorResourceSortColumn, ascending: viewModel.operatorResourceSortAscending,
                     onSelectColumn: viewModel.toggleOperatorResourceSort,
                     onReverseDirection: { viewModel.toggleOperatorResourceSort(viewModel.operatorResourceSortColumn) }
@@ -399,11 +425,11 @@ extension RuneRootView {
             Button {
                 viewModel.saveVisibleEvents()
             } label: {
-                Label("Export Events…", systemImage: "square.and.arrow.up")
+                Label(appString(.exportEventsEllipsis), systemImage: "square.and.arrow.up")
             }
             .buttonStyle(RuneToolbarButtonStyle())
             .runeMinimumInteractiveTarget()
-            .help("Export the events visible in the current scope")
+            .help(appString(.exportEventsHelp))
         case .helm:
             helmResourceListToolbarActions
         case .overview, .terminal:
@@ -440,7 +466,7 @@ extension RuneRootView {
             .fixedSize(horizontal: true, vertical: false)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Operator resource controls")
+        .accessibilityLabel(appString(.operatorResourceControls))
     }
 
     func operatorResourceFocusMenu(compact: Bool) -> some View {
@@ -460,12 +486,15 @@ extension RuneRootView {
             if compact {
                 Image(systemName: "scope")
             } else {
-                Label("Focus: \(viewModel.operatorResourceFocus.title)", systemImage: "scope")
+                Label(
+                    interfaceLanguage.text(.operatorResourceFocusLabel, ["focus": viewModel.operatorResourceFocus.title]),
+                    systemImage: "scope"
+                )
             }
         }
         .runeMinimumInteractiveTarget()
         .help(viewModel.operatorResourceFocusSummary)
-        .accessibilityLabel("Operator resource focus")
+        .accessibilityLabel(appString(.operatorResourceFocusAccessibility))
         .accessibilityValue(viewModel.operatorResourceFocus.title)
     }
 
@@ -477,11 +506,11 @@ extension RuneRootView {
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .accessibilityLabel("Operator resource page")
+                .accessibilityLabel(appString(.operatorResourcePage))
                 .accessibilityValue(viewModel.operatorResourcePageSummary)
 
             RuneIconButton(
-                "Previous operator resource page",
+                appString(.operatorResourcePreviousPage),
                 systemImage: "chevron.left",
                 isDisabled: !viewModel.canPageOperatorResourcesBackward
             ) {
@@ -489,7 +518,7 @@ extension RuneRootView {
             }
 
             RuneIconButton(
-                "Next operator resource page",
+                appString(.operatorResourceNextPage),
                 systemImage: "chevron.right",
                 isDisabled: !viewModel.canPageOperatorResourcesForward
             ) {
@@ -509,25 +538,31 @@ extension RuneRootView {
                     viewModel.toggleOperatorPrinterColumnsForCurrentFamily()
                 } label: {
                     Label(
-                        showsColumns ? "Hide Columns for \(family)" : "Show Columns for \(family)",
+                        interfaceLanguage.text(
+                            showsColumns ? .operatorHidePrinterColumns : .operatorShowPrinterColumns,
+                            ["family": family]
+                        ),
                         systemImage: showsColumns ? "eye.slash" : "eye"
                     )
                 }
             } else {
-                Text("No printer columns available")
+                Text(appString(.operatorNoPrinterColumnsAvailable))
             }
         } label: {
             if compact {
                 Image(systemName: "tablecolumns")
             } else {
-                Label("Columns", systemImage: "tablecolumns")
+                Label(appString(.operatorPrinterColumnsMenu), systemImage: "tablecolumns")
             }
         }
         .runeMinimumInteractiveTarget()
         .disabled(family == nil)
-        .help(family.map { "Choose whether printer columns are shown for \($0)." } ?? "No printer columns are available for this page.")
-        .accessibilityLabel("Operator printer columns")
-        .accessibilityValue(showsColumns ? "Shown" : "Hidden")
+        .help(
+            family.map { interfaceLanguage.text(.operatorPrinterColumnsHelp, ["family": $0]) }
+                ?? appString(.operatorNoPrinterColumnsHelp)
+        )
+        .accessibilityLabel(appString(.operatorPrinterColumnsAccessibility))
+        .accessibilityValue(showsColumns ? appString(.printerColumnsShown) : appString(.printerColumnsHidden))
     }
 
     func helmNamespaceScopeMenu(compact: Bool) -> some View {
@@ -536,9 +571,9 @@ extension RuneRootView {
                 viewModel.setHelmAllNamespaces(false)
             } label: {
                 if viewModel.state.isHelmAllNamespaces {
-                    Text("Current namespace")
+                    Text(appString(.currentNamespace))
                 } else {
-                    Label("Current namespace", systemImage: "checkmark")
+                    Label(appString(.currentNamespace), systemImage: "checkmark")
                 }
             }
 
@@ -546,9 +581,9 @@ extension RuneRootView {
                 viewModel.setHelmAllNamespaces(true)
             } label: {
                 if viewModel.state.isHelmAllNamespaces {
-                    Label("All namespaces", systemImage: "checkmark")
+                    Label(appString(.allNamespaces), systemImage: "checkmark")
                 } else {
-                    Text("All namespaces")
+                    Text(appString(.allNamespaces))
                 }
             }
         } label: {
@@ -556,15 +591,15 @@ extension RuneRootView {
                 Image(systemName: viewModel.state.isHelmAllNamespaces ? "globe" : "square.stack.3d.up")
             } else {
                 Label(
-                    viewModel.state.isHelmAllNamespaces ? "All namespaces" : "Current namespace",
+                    viewModel.state.isHelmAllNamespaces ? appString(.allNamespaces) : appString(.currentNamespace),
                     systemImage: viewModel.state.isHelmAllNamespaces ? "globe" : "square.stack.3d.up"
                 )
             }
         }
         .runeMinimumInteractiveTarget()
-        .help("Choose whether Helm resources are loaded from the current namespace or every namespace.")
-        .accessibilityLabel("Helm namespace scope")
-        .accessibilityValue(viewModel.state.isHelmAllNamespaces ? "All namespaces" : currentResourceListScopeLabel)
+        .help(appString(.helmNamespaceScopeHelp))
+        .accessibilityLabel(appString(.helmNamespaceScope))
+        .accessibilityValue(viewModel.state.isHelmAllNamespaces ? appString(.allNamespaces) : currentResourceListScopeLabel)
     }
 
     var podBulkSelectionControls: some View {
@@ -582,37 +617,37 @@ extension RuneRootView {
                     Button {
                         viewModel.saveSelectedPodLogsZip()
                     } label: {
-                        Label("Full Logs ZIP", systemImage: "archivebox")
+                        Label(appString(.exportFullLogsZip), systemImage: "archivebox")
                     }
                     .disabled(viewModel.state.isLoadingLogs)
 
                     Button {
                         viewModel.saveSelectedPodLogsZipToExportFolder(openAfterSave: false)
                     } label: {
-                        Label("Full Logs ZIP to Export Folder", systemImage: "folder.badge.plus")
+                        Label(appString(.exportFullLogsZipToExportFolder), systemImage: "folder.badge.plus")
                     }
                     .disabled(viewModel.state.isLoadingLogs)
 
                     Button {
                         viewModel.saveSelectedPodLogsZipToExportFolder(openAfterSave: true)
                     } label: {
-                        Label("Full Logs ZIP and Open", systemImage: "archivebox")
+                        Label(appString(.exportFullLogsZipAndOpen), systemImage: "archivebox")
                     }
                     .disabled(viewModel.state.isLoadingLogs)
 
                     Button {
                         viewModel.saveSelectedPodYAMLZip()
                     } label: {
-                        Label("YAML ZIP", systemImage: "doc.zipper")
+                        Label(appString(.exportYAMLZip), systemImage: "doc.zipper")
                     }
                     .disabled(viewModel.state.isLoadingResourceDetails)
                 } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
+                    Label(appString(.exportMenu), systemImage: "square.and.arrow.up")
                 }
                 .runeMinimumInteractiveTarget()
                 .help(viewModel.selectedPodCount == 0
-                    ? "Select pods to export their logs or YAML"
-                    : "Export \(viewModel.selectedPodCount) selected pod\(viewModel.selectedPodCount == 1 ? "" : "s")")
+                    ? appString(.selectPodsToExportHelp)
+                    : interfaceLanguage.text(.exportSelectedPodsHelp, count: viewModel.selectedPodCount))
             }
             .disabled(viewModel.selectedPodCount == 0)
         }
@@ -632,7 +667,7 @@ extension RuneRootView {
                         didCopyGenericResourceComparison = false
                         isGenericResourceComparisonPresented = true
                     } label: {
-                        Label("Compare Selected", systemImage: "rectangle.split.2x1")
+                        Label(appString(.compareSelected), systemImage: "rectangle.split.2x1")
                     }
                     .disabled(!viewModel.canCopySelectedGenericResourceComparison)
 
@@ -641,11 +676,11 @@ extension RuneRootView {
                     Button(role: .destructive) {
                         viewModel.requestDeleteSelectedGenericResources()
                     } label: {
-                        Label("Delete Selected", systemImage: "trash")
+                        Label(appString(.deleteSelected), systemImage: "trash")
                     }
                     .disabled(!viewModel.canApplyClusterMutations)
                 } label: {
-                    Label("Actions", systemImage: "ellipsis.circle")
+                    Label(appString(.selectionActionsMenu), systemImage: "ellipsis.circle")
                 }
                 .runeMinimumInteractiveTarget()
                 .help(genericSelectionActionsHelp)
@@ -660,9 +695,9 @@ extension RuneRootView {
     var genericSelectionActionsHelp: String {
         let count = viewModel.selectedGenericResourceCount
         if count < 2 {
-            return "Actions for the selected resource. Select one more resource to compare."
+            return appString(.selectionActionsSingleHelp)
         }
-        return "Compare or delete the \(count) selected resources."
+        return interfaceLanguage.text(.selectionActionsHelp, count: count)
     }
 
     var genericResourceComparisonPopover: some View {
@@ -670,11 +705,11 @@ extension RuneRootView {
             HStack(spacing: RuneSpacing.xs) {
                 Image(systemName: "rectangle.split.2x1")
                     .foregroundStyle(.runeAccent)
-                Text("Compare selected resources")
+                Text(appString(.compareSelectedResourcesTitle))
                     .runeText(.headline)
             }
 
-            Text("Review key fields for the selected resources in one place. Copy the summary when you want to share it.")
+            Text(appString(.compareSelectedResourcesDetail))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -691,19 +726,19 @@ extension RuneRootView {
 
             HStack(spacing: RuneSpacing.xs) {
                 if didCopyGenericResourceComparison {
-                    Label("Copied", systemImage: "checkmark")
+                    Label(appString(.copied), systemImage: "checkmark")
                         .runeText(.micro, weight: .medium)
                         .foregroundStyle(.runeSecondary)
                 }
 
                 Spacer()
 
-                Button("Done") {
+                Button(appString(.done)) {
                     isGenericResourceComparisonPresented = false
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("Copy Summary") {
+                Button(appString(.copySummary)) {
                     viewModel.copySelectedGenericResourceComparisonToClipboard()
                     didCopyGenericResourceComparison = true
                 }

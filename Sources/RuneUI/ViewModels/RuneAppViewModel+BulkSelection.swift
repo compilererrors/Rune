@@ -105,12 +105,23 @@ extension RuneAppViewModel {
         let resources = selectedGenericResourcesForBulkActions
         guard !resources.isEmpty else { return "" }
 
+        let language = RuneLanguage.current
         var comparison = ""
         comparison.reserveCapacity(160 + resources.count * 120)
-        comparison += "Selected \(state.selectedWorkloadKind.title) Compare\n"
-        comparison += "Context: \(state.selectedContext?.name ?? "No context")\n"
-        comparison += "Namespace: \(state.selectedNamespace.isEmpty ? "Cluster" : state.selectedNamespace)\n"
-        comparison += "Count: \(resources.count)\n\n"
+        comparison += language.text(.compareSummaryTitle, ["kind": state.selectedWorkloadKind.title])
+        comparison += "\n"
+        comparison += language.text(
+            .compareSummaryContext,
+            ["context": state.selectedContext?.name ?? language.text(.compareSummaryNoContext)]
+        )
+        comparison += "\n"
+        comparison += language.text(
+            .compareSummaryNamespace,
+            ["namespace": state.selectedNamespace.isEmpty ? language.text(.compareSummaryCluster) : state.selectedNamespace]
+        )
+        comparison += "\n"
+        comparison += language.text(.compareSummaryCount, ["count": "\(resources.count)"])
+        comparison += "\n\n"
 
         for resource in resources {
             comparison += "- "
@@ -119,9 +130,13 @@ extension RuneAppViewModel {
                 comparison += "/"
             }
             comparison += resource.name
-            comparison += "\n  Kind: \(resource.kind.title)"
-            comparison += "\n  Primary: \(resource.primaryText)"
-            comparison += "\n  Secondary: \(resource.secondaryText)\n\n"
+            comparison += "\n  "
+            comparison += language.text(.compareSummaryKind, ["kind": resource.kind.title])
+            comparison += "\n  "
+            comparison += language.text(.compareSummaryPrimary, ["value": resource.primaryText])
+            comparison += "\n  "
+            comparison += language.text(.compareSummarySecondary, ["value": resource.secondaryText])
+            comparison += "\n\n"
         }
 
         comparison.removeLast(2)

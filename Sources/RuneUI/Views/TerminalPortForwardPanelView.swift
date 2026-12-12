@@ -149,6 +149,7 @@ struct TerminalPortForwardPanelView: View {
     let onClearInactivePortForwards: () -> Void
     @Environment(\.runeThemePalette) private var runeThemePalette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.runeLanguage) private var language
     private let compactStatusHeight: CGFloat = 54
     private let activeSessionListHeight: CGFloat = 128
 
@@ -200,20 +201,20 @@ struct TerminalPortForwardPanelView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Port-forward controls")
+        .accessibilityLabel(language.text(.portForwardControlsAccessibility))
     }
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-            Label("Port Forward", systemImage: "point.3.connected.trianglepath.dotted")
+            Label(language.text(.portForward), systemImage: "point.3.connected.trianglepath.dotted")
                 .runeText(.headline)
                 .lineLimit(1)
 
-            Text(selectedPod.map { "\($0.namespace)/\($0.name)" } ?? "No pod selected")
+            Text(selectedPod.map { "\($0.namespace)/\($0.name)" } ?? language.text(.portForwardNoPodSelected))
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
                 .lineLimit(1)
-                .help(selectedPod.map { "\($0.namespace)/\($0.name)" } ?? "No pod selected")
+                .help(selectedPod.map { "\($0.namespace)/\($0.name)" } ?? language.text(.portForwardNoPodSelected))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -240,7 +241,7 @@ struct TerminalPortForwardPanelView: View {
     private var primaryActionButton: some View {
         PortForwardPrimaryActionButton(
             activeSession: selectedStoppableSession,
-            startTitle: "Start",
+            startTitle: language.text(.portForwardStartShort),
             isStartDisabled: selectedPod == nil || !canApplyMutations,
             usesUniformWidth: true,
             onStart: {
@@ -256,7 +257,7 @@ struct TerminalPortForwardPanelView: View {
     /// keeps its label as the one primary action.
     private var expansionButton: some View {
         RuneIconButton(
-            isExpanded ? "Minimize port-forward controls" : "Expand port-forward controls",
+            language.text(isExpanded ? .portForwardMinimizeControls : .portForwardExpandControls),
             systemImage: isExpanded ? "chevron.up" : "chevron.down"
         ) {
             isExpanded.toggle()
@@ -266,7 +267,7 @@ struct TerminalPortForwardPanelView: View {
 
     private var copyDraftKubectlButton: some View {
         RuneIconButton(
-            "Copy kubectl port-forward command",
+            language.text(.portForwardCopyCommand),
             systemImage: "doc.on.doc",
             isDisabled: selectedPod == nil
         ) {
@@ -278,7 +279,7 @@ struct TerminalPortForwardPanelView: View {
     private var expandedControls: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.inset) {
             TerminalPodSelectorRow(
-                title: "Port-forward pod",
+                title: language.text(.portForwardPodTitle),
                 systemImage: "point.3.connected.trianglepath.dotted",
                 pods: availablePods,
                 isFavoritePod: isFavoritePod,
@@ -306,12 +307,12 @@ struct TerminalPortForwardPanelView: View {
                         .lineLimit(1)
                         .help("\(session.resourceLabel) \(session.localPort):\(session.remotePort)")
                     Spacer(minLength: 0)
-                    Text(session.status.rawValue.capitalized)
+                    Text(TerminalStatusStyling.title(session.status, language: language))
                         .runeText(.microEmphasis)
                         .foregroundStyle(TerminalStatusStyling.color(session.status, palette: runeThemePalette))
                 } else {
                     statusDot(.stopped)
-                    Text("No active port-forward")
+                    Text(language.text(.portForwardNoActive))
                         .runeText(.microEmphasis)
                         .foregroundStyle(.runeSecondary)
                     Spacer(minLength: 0)
@@ -339,15 +340,15 @@ struct TerminalPortForwardPanelView: View {
 
     private var selectedPodStatusLabel: some View {
         HStack(spacing: RuneSpacing.xs) {
-            Text(selectedPod.map(\.name) ?? "No pod selected")
+            Text(selectedPod.map(\.name) ?? language.text(.portForwardNoPodSelected))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
                 .lineLimit(1)
-                .help(selectedPod.map { "\($0.namespace)/\($0.name)" } ?? "No pod selected")
+                .help(selectedPod.map { "\($0.namespace)/\($0.name)" } ?? language.text(.portForwardNoPodSelected))
 
             if activeOrStartingSessions.count > 1 {
                 RuneChip(verticalPadding: 2) {
-                    Text("+\(activeOrStartingSessions.count - 1) more")
+                    Text(language.text(.portForwardMoreSessions, count: activeOrStartingSessions.count - 1))
                         .runeText(.microEmphasis)
                 }
                 .fixedSize(horizontal: true, vertical: false)
@@ -359,23 +360,23 @@ struct TerminalPortForwardPanelView: View {
     private var activeSessionList: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
             HStack {
-                Text(activeOrStartingSessions.isEmpty && !inactiveSessions.isEmpty ? "Recent Port Forwards" : "Port Forwards")
+                Text(language.text(activeOrStartingSessions.isEmpty && !inactiveSessions.isEmpty ? .portForwardRecentList : .portForwardList))
                     .runeText(.microEmphasis)
                 Spacer(minLength: 0)
                 if !inactiveSessions.isEmpty {
-                    Button("Clear Inactive") {
+                    Button(language.text(.portForwardClearInactive)) {
                         onClearInactivePortForwards()
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                     .controlSize(.small)
-                    .help("Remove stopped and failed port-forward rows from this list")
+                    .help(language.text(.portForwardClearInactiveListHelp))
                 }
             }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                     if portForwardSessions.isEmpty {
-                        Text("No port-forward sessions started yet.")
+                        Text(language.text(.portForwardNoSessions))
                             .runeText(.micro)
                             .foregroundStyle(.runeSecondary)
                             .frame(maxWidth: .infinity, minHeight: activeSessionListHeight - 8, alignment: .topLeading)
@@ -396,7 +397,7 @@ struct TerminalPortForwardPanelView: View {
                                             .help("\(session.contextName) - \(session.namespace)")
                                     }
                                     Spacer(minLength: 0)
-                                    Text(session.status.rawValue.capitalized)
+                                    Text(TerminalStatusStyling.title(session.status, language: language))
                                         .runeText(.microEmphasis)
                                         .foregroundStyle(TerminalStatusStyling.color(session.status, palette: runeThemePalette))
                                 }
@@ -448,30 +449,30 @@ struct TerminalPortForwardPanelView: View {
         Button {
             onOpenPortForwardInBrowser(session)
         } label: {
-            Label("Open in Browser", systemImage: "safari")
+            Label(language.text(.portForwardOpenInBrowser), systemImage: "safari")
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .help(session.browserURL.map { "Open \($0.absoluteString)" } ?? "Open local port-forward URL")
+        .help(session.browserURL.map { language.text(.portForwardOpenURLHelp, ["url": $0.absoluteString]) } ?? language.text(.portForwardOpenLocalURLHelp))
     }
 
     private func retryButton(_ session: PortForwardSession) -> some View {
         Button {
             onRetryPortForward(session)
         } label: {
-            Label("Retry", systemImage: "arrow.clockwise")
+            Label(language.text(.retry), systemImage: "arrow.clockwise")
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .help("Try this port-forward again")
+        .help(language.text(.portForwardRetryHelp))
     }
 
     private func clearButton(_ session: PortForwardSession) -> some View {
         Button {
             onClearPortForward(session)
         } label: {
-            Label("Clear", systemImage: "xmark.circle")
+            Label(language.text(.portForwardClearRow), systemImage: "xmark.circle")
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .help("Remove this inactive port-forward row")
+        .help(language.text(.portForwardClearRowHelp))
     }
 
     private func copyPortForwardCommandButton(_ session: PortForwardSession) -> some View {
@@ -488,10 +489,10 @@ struct TerminalPortForwardPanelView: View {
                 )
             )
         } label: {
-            Label("Copy kubectl", systemImage: "doc.on.doc")
+            Label(language.text(.portForwardCopyKubectl), systemImage: "doc.on.doc")
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .help("Copy kubectl port-forward command")
+        .help(language.text(.portForwardCopyCommand))
     }
 
     private func copyDraftPortForwardCommand() {

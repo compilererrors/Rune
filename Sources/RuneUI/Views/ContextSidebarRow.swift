@@ -16,6 +16,7 @@ struct ContextSidebarRow: View {
     let onRemove: () -> Void
     @Environment(\.runeThemePalette) private var runeThemePalette
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         HStack(spacing: RuneSpacing.xs) {
@@ -27,7 +28,7 @@ struct ContextSidebarRow: View {
                         Image(systemName: "exclamationmark.shield.fill")
                             .runeText(.micro)
                             .foregroundStyle(RuneSemanticColorRole.danger.color(in: runeThemePalette))
-                            .help(isManuallyMarkedProduction ? "Marked as production" : "Production context detected")
+                            .help(language.text(isManuallyMarkedProduction ? .contextMarkedProduction : .contextProductionDetected))
                     }
                     Spacer()
                 }
@@ -39,25 +40,25 @@ struct ContextSidebarRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("rune.context.\(rawName)")
-            .accessibilityValue(isSelected ? "Selected" : "Not selected")
+            .accessibilityValue(language.text(isSelected ? .selected : .notSelected))
             .contextMenu {
                 Button(action: onToggleProduction) {
                     Label(
-                        isManuallyMarkedProduction ? "Unmark Production" : "Mark as Production",
+                        language.text(isManuallyMarkedProduction ? .contextUnmarkProduction : .contextMarkAsProduction),
                         systemImage: isManuallyMarkedProduction ? "shield.slash" : "exclamationmark.shield"
                     )
                 }
                 if canRemove {
                     Divider()
                     Button(role: .destructive, action: onRemove) {
-                        Label("Remove from Rune…", systemImage: "minus.circle")
+                        Label(language.text(.contextRemoveFromRune), systemImage: "minus.circle")
                     }
                     .accessibilityIdentifier("rune.context.remove.\(rawName)")
                 }
             }
 
             RuneIconButton(
-                isFavorite ? "Remove context from favorites" : "Add context to favorites",
+                language.text(isFavorite ? .contextRemoveFromFavorites : .contextAddToFavorites),
                 systemImage: isFavorite ? "star.fill" : "star",
                 isSelected: isFavorite,
                 selectedTint: .yellow,

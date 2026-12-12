@@ -76,6 +76,7 @@ struct RunePendingWriteConfirmationSheet: View {
     let onCancel: () -> Void
     let onCopyCommand: () -> Void
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
     @State private var isConfirming = false
     @State private var confirmationCooldownTask: Task<Void, Never>?
 
@@ -95,7 +96,7 @@ struct RunePendingWriteConfirmationSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                RuneDialogCloseButton("Cancel operation", action: onCancel)
+                RuneDialogCloseButton(language.text(.writeReviewCancelOperation), action: onCancel)
             }
             .padding(RuneUILayoutMetrics.dialogContentPadding)
 
@@ -119,7 +120,7 @@ struct RunePendingWriteConfirmationSheet: View {
 
                     if !commandPreview.isEmpty {
                         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.dialogControlSpacing) {
-                            Text("Command preview")
+                            Text(language.text(.writeReviewCommandPreview))
                                 .runeInterfaceFont(relativeSize: -1, weight: .semibold)
                                 .foregroundStyle(.runeSecondary)
                             Text(commandPreview)
@@ -131,7 +132,7 @@ struct RunePendingWriteConfirmationSheet: View {
                         }
                     }
                     if showsCopyCommandAction {
-                        Button("Copy command", action: onCopyCommand)
+                        Button(language.text(.writeReviewCopyCommand), action: onCopyCommand)
                             .buttonStyle(RuneToolbarButtonStyle())
                             .accessibilityIdentifier("rune.write-review.copy-command")
                     }
@@ -143,7 +144,7 @@ struct RunePendingWriteConfirmationSheet: View {
 
             RuneDialogActionBar {
                 Button(role: .cancel, action: onCancel) {
-                    RuneDialogButtonLabel("Cancel")
+                    RuneDialogButtonLabel(language.text(.cancel))
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .keyboardShortcut(.cancelAction)

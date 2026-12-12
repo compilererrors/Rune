@@ -9,22 +9,22 @@ struct RuneThemePresentation {
     let menuSymbol: String
     let palette: RuneThemePalette
 
-    init(theme: RuneResolvedTheme) {
-        title = theme.title
-        sourceSummary = theme.sourceSummary
+    init(theme: RuneResolvedTheme, language: RuneLanguage = .current) {
+        title = theme.localizedTitle(language)
+        sourceSummary = theme.localizedSourceSummary(language)
         palette = theme.palette ?? Self.nativePreviewPalette
 
         switch theme.preferredColorScheme {
         case .some(.dark):
-            appearanceTitle = "Dark"
+            appearanceTitle = language.text(.themeAppearanceDark)
             appearanceSymbol = "moon.fill"
             menuSymbol = "moon"
         case .some(.light):
-            appearanceTitle = "Light"
+            appearanceTitle = language.text(.themeAppearanceLight)
             appearanceSymbol = "sun.max.fill"
             menuSymbol = "sun.max"
         case .none, .some:
-            appearanceTitle = "System"
+            appearanceTitle = language.text(.themeAppearanceSystem)
             appearanceSymbol = "circle.lefthalf.filled"
             menuSymbol = "circle.lefthalf.filled"
         }

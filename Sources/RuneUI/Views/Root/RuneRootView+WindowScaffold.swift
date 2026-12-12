@@ -14,8 +14,8 @@ extension RuneRootView {
                     } label: {
                         Image(systemName: "chevron.left")
                     }
-                    .help("Back (Command-Option-Left Arrow)")
-                    .accessibilityLabel("Back")
+                    .help(interfaceLanguage.text(.toolbarBackHelp))
+                    .accessibilityLabel(interfaceLanguage.text(.back))
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                     .disabled(!viewModel.canNavigateBack)
 
@@ -24,8 +24,8 @@ extension RuneRootView {
                     } label: {
                         Image(systemName: "chevron.right")
                     }
-                    .help("Forward (Command-Option-Right Arrow)")
-                    .accessibilityLabel("Forward")
+                    .help(interfaceLanguage.text(.toolbarForwardHelp))
+                    .accessibilityLabel(interfaceLanguage.text(.forward))
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                     .disabled(!viewModel.canNavigateForward)
 
@@ -34,16 +34,16 @@ extension RuneRootView {
                     } label: {
                         Image(systemName: "sidebar.left")
                     }
-                    .help(viewModel.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
-                    .accessibilityLabel(viewModel.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+                    .help(interfaceLanguage.text(viewModel.isSidebarVisible ? .menuHideSidebar : .menuShowSidebar))
+                    .accessibilityLabel(interfaceLanguage.text(viewModel.isSidebarVisible ? .menuHideSidebar : .menuShowSidebar))
 
                     Button {
                         viewModel.toggleDetailPaneVisibility()
                     } label: {
                         Image(systemName: "sidebar.right")
                     }
-                    .help(viewModel.isDetailPaneVisible ? "Hide Inspector" : "Show Inspector")
-                    .accessibilityLabel(viewModel.isDetailPaneVisible ? "Hide Inspector" : "Show Inspector")
+                    .help(interfaceLanguage.text(viewModel.isDetailPaneVisible ? .menuHideInspector : .menuShowInspector))
+                    .accessibilityLabel(interfaceLanguage.text(viewModel.isDetailPaneVisible ? .menuHideInspector : .menuShowInspector))
 
                     Menu {
                         ForEach(viewModel.contextMenuOptions) { context in
@@ -57,17 +57,17 @@ extension RuneRootView {
                                 viewModel.toggleProductionMark(for: context)
                             } label: {
                                 Label(
-                                    viewModel.isManuallyMarkedProduction(context) ? "Unmark Production" : "Mark as Production",
+                                    interfaceLanguage.text(viewModel.isManuallyMarkedProduction(context) ? .contextUnmarkProduction : .contextMarkAsProduction),
                                     systemImage: viewModel.isManuallyMarkedProduction(context) ? "shield.slash" : "exclamationmark.shield"
                                 )
                             }
                         }
                     } label: {
-                        Text(viewModel.state.selectedContext?.name ?? "No Context")
+                        Text(viewModel.state.selectedContext?.name ?? interfaceLanguage.text(.toolbarNoContext))
                             .runeInterfaceFont(weight: .medium)
                             .lineLimit(1)
                     }
-                    .help(viewModel.state.selectedContext?.name ?? "No Context")
+                    .help(viewModel.state.selectedContext?.name ?? interfaceLanguage.text(.toolbarNoContext))
 
                     Menu {
                         ForEach(namespaceSuggestions, id: \.self) { namespace in
@@ -77,7 +77,7 @@ extension RuneRootView {
                         }
                         if !manualNamespaceMenuOptions.isEmpty {
                             Divider()
-                            Section("Manual namespaces") {
+                            Section(interfaceLanguage.text(.manualNamespacesSection)) {
                                 ForEach(manualNamespaceMenuOptions, id: \.self) { namespace in
                                     Button {
                                         viewModel.setNamespace(namespace)
@@ -92,12 +92,16 @@ extension RuneRootView {
                             viewModel.toggleFavoriteNamespace(viewModel.state.selectedNamespace)
                         } label: {
                             Label(
-                                viewModel.isFavoriteNamespace(viewModel.state.selectedNamespace) ? "Remove Namespace Favorite" : "Favorite Namespace",
+                                interfaceLanguage.text(
+                                    viewModel.isFavoriteNamespace(viewModel.state.selectedNamespace)
+                                        ? .namespaceRemoveFavorite
+                                        : .namespaceFavorite
+                                ),
                                 systemImage: viewModel.isFavoriteNamespace(viewModel.state.selectedNamespace) ? "star.slash" : "star"
                             )
                         }
                         .disabled(viewModel.state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        Button("Enter Namespace...") {
+                        Button(interfaceLanguage.text(.enterNamespaceMenu)) {
                             manualNamespaceInput = viewModel.state.selectedNamespace
                             isManualNamespaceSheetPresented = true
                         }
@@ -115,16 +119,16 @@ extension RuneRootView {
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .help("Reload")
-                    .accessibilityLabel("Reload")
+                    .help(interfaceLanguage.text(.reload))
+                    .accessibilityLabel(interfaceLanguage.text(.reload))
                     .keyboardShortcut("r", modifiers: .command)
 
                     Toggle(isOn: $viewModel.isLiveStatusUpdatesEnabled) {
                         Image(systemName: viewModel.isLiveStatusUpdatesEnabled ? "dot.radiowaves.left.and.right" : "pause.circle")
                     }
                     .toggleStyle(.button)
-                    .help(viewModel.isLiveStatusUpdatesEnabled ? "Live status updates are on" : "Turn on live status updates")
-                    .accessibilityLabel("Live status updates")
+                    .help(interfaceLanguage.text(viewModel.isLiveStatusUpdatesEnabled ? .liveStatusUpdatesOnHelp : .liveStatusUpdatesTurnOnHelp))
+                    .accessibilityLabel(interfaceLanguage.text(.liveStatusUpdates))
 
                     Button {
                         viewModel.presentCommandPalette()
@@ -132,8 +136,8 @@ extension RuneRootView {
                         Image(systemName: "command")
                     }
                     .accessibilityIdentifier("rune.command-palette.open")
-                    .help("Command Palette")
-                    .accessibilityLabel("Command Palette")
+                    .help(interfaceLanguage.text(.commandPalette))
+                    .accessibilityLabel(interfaceLanguage.text(.commandPalette))
                     .keyboardShortcut("k", modifiers: .command)
 
                     Button {
@@ -141,8 +145,8 @@ extension RuneRootView {
                     } label: {
                         Image(systemName: "gearshape")
                     }
-                    .help("Settings")
-                    .accessibilityLabel("Settings")
+                    .help(interfaceLanguage.text(.toolbarSettings))
+                    .accessibilityLabel(interfaceLanguage.text(.toolbarSettings))
                     .accessibilityIdentifier("rune.settings.open")
                 }
             }
@@ -201,15 +205,15 @@ extension RuneRootView {
 
     var manualNamespaceSheet: some View {
         return VStack(alignment: .leading, spacing: RuneUILayoutMetrics.dialogSectionSpacing) {
-            Text("Enter Namespace")
+            Text(interfaceLanguage.text(.enterNamespaceTitle))
                 .runeText(.title)
                 .accessibilityAddTraits(.isHeader)
-            Text("Use this when RBAC does not allow listing namespaces, or when the namespace is not in the cached menu yet.")
+            Text(interfaceLanguage.text(.enterNamespaceDetail))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            TextField("namespace", text: $manualNamespaceInput)
+            TextField(interfaceLanguage.text(.enterNamespacePlaceholder), text: $manualNamespaceInput)
                 .textFieldStyle(RuneControlTextFieldStyle())
                 .runeTextInputCursor()
 
@@ -217,7 +221,7 @@ extension RuneRootView {
                 Button {
                     isManualNamespaceSheetPresented = false
                 } label: {
-                    RuneDialogButtonLabel("Cancel")
+                    RuneDialogButtonLabel(interfaceLanguage.text(.cancel))
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .keyboardShortcut(.cancelAction)
@@ -226,7 +230,7 @@ extension RuneRootView {
                     viewModel.setNamespace(manualNamespaceInput)
                     isManualNamespaceSheetPresented = false
                 } label: {
-                    RuneDialogButtonLabel("Use Namespace")
+                    RuneDialogButtonLabel(interfaceLanguage.text(.enterNamespaceUse))
                 }
                 .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
                 .keyboardShortcut(.defaultAction)

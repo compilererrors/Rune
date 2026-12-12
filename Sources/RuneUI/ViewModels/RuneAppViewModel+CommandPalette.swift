@@ -9,20 +9,24 @@ import RuneStore
 extension RuneAppViewModel {
     public func commandPaletteItems(query: String) -> [CommandPaletteItem] {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let cached = commandPaletteResultCache[trimmedQuery] {
+        let language = RuneLanguage.current
+        // Titles are built in the interface language, so a language change
+        // must not reuse items cached in another one.
+        let cacheKey = "\(language.rawValue):\(trimmedQuery)"
+        if let cached = commandPaletteResultCache[cacheKey] {
             return cached
         }
 
         let items: [CommandPaletteItem]
-        if let commandItems = commandPaletteCommandItems(query: trimmedQuery) {
+        if let commandItems = commandPaletteCommandItems(query: trimmedQuery, language: language) {
             items = commandItems
         } else if trimmedQuery.isEmpty {
-            items = commandPaletteGlobalItems(query: nil)
+            items = commandPaletteGlobalItems(query: nil, language: language)
         } else {
-            items = commandPaletteGlobalItems(query: trimmedQuery)
+            items = commandPaletteGlobalItems(query: trimmedQuery, language: language)
         }
 
-        cacheCommandPaletteItems(items, for: trimmedQuery)
+        cacheCommandPaletteItems(items, for: cacheKey)
         return items
     }
 
@@ -436,165 +440,217 @@ extension RuneAppViewModel {
         (0x41...0x5A).contains(byte) ? byte + 0x20 : byte
     }
 
-    private func commandPaletteBaseCommandItems() -> [CommandPaletteItem] {
+    private func commandPaletteBaseCommandItems(language: RuneLanguage) -> [CommandPaletteItem] {
         var items = [
             CommandPaletteItem(
                 id: "command:import",
-                title: "Import kubeconfig…",
-                subtitle: "Open a native file picker and add kubeconfig files",
+                title: language.text(.paletteImportKubeconfig),
+                subtitle: language.text(.paletteImportKubeconfigSubtitle),
                 symbolName: "square.and.arrow.down",
                 action: .importKubeConfig
             ),
             CommandPaletteItem(
                 id: "command:reload",
-                title: "Reload cluster data",
-                subtitle: "Refresh the current context and section",
+                title: language.text(.paletteReloadClusterData),
+                subtitle: language.text(.paletteReloadClusterDataSubtitle),
                 symbolName: "arrow.clockwise",
                 action: .reload
             ),
-            commandPaletteWorkspaceCommandItem(.openLogs, alias: ":logs"),
-            commandPaletteWorkspaceCommandItem(.saveCurrentDetail, alias: ":save-view"),
-            commandPaletteWorkspaceCommandItem(.saveCurrentDetailToExportFolder, alias: ":save-folder"),
-            commandPaletteWorkspaceCommandItem(.saveAndOpenCurrentDetail, alias: ":save-open"),
-            commandPaletteLogExportItem(.saveAs, alias: ":save-logs"),
-            commandPaletteLogExportItem(.saveToExportFolder, alias: ":export-logs"),
-            commandPaletteLogExportItem(.saveAndOpen, alias: ":save-and-open-logs"),
+            commandPaletteWorkspaceCommandItem(.openLogs, alias: ":logs", language: language),
+            commandPaletteWorkspaceCommandItem(.saveCurrentDetail, alias: ":save-view", language: language),
+            commandPaletteWorkspaceCommandItem(.saveCurrentDetailToExportFolder, alias: ":save-folder", language: language),
+            commandPaletteWorkspaceCommandItem(.saveAndOpenCurrentDetail, alias: ":save-open", language: language),
+            commandPaletteLogExportItem(.saveAs, alias: ":save-logs", language: language),
+            commandPaletteLogExportItem(.saveToExportFolder, alias: ":export-logs", language: language),
+            commandPaletteLogExportItem(.saveAndOpen, alias: ":save-and-open-logs", language: language),
             CommandPaletteItem(
                 id: "command:readonly:on",
-                title: "Enable read-only mode",
-                subtitle: "Block write actions across the app",
+                title: language.text(.paletteEnableReadOnly),
+                subtitle: language.text(.paletteEnableReadOnlySubtitle),
                 symbolName: "lock",
                 action: .readOnly(true)
             ),
             CommandPaletteItem(
                 id: "command:readonly:off",
-                title: "Disable read-only mode",
-                subtitle: "Allow write actions again",
+                title: language.text(.paletteDisableReadOnly),
+                subtitle: language.text(.paletteDisableReadOnlySubtitle),
                 symbolName: "lock.open",
                 action: .readOnly(false)
             )
         ]
-        if let deleteItem = commandPaletteDeleteSelectedItem(alias: ":delete") {
+        if let deleteItem = commandPaletteDeleteSelectedItem(alias: ":delete", language: language) {
             items.append(deleteItem)
         }
         return items
     }
 
-    private func commandPaletteGlobalItems(query: String?) -> [CommandPaletteItem] {
+    private func commandPaletteGlobalItems(query: String?, language: RuneLanguage) -> [CommandPaletteItem] {
         let limit = 160
         let queryTokens = query.map(commandPaletteMatchTokens(for:))
         var items: [CommandPaletteItem] = []
         items.reserveCapacity(limit)
+        // In another language the English titles stay searchable too.
+        let english: RuneLanguage? = language == .english ? nil : .english
 
-        func append(_ item: CommandPaletteItem) {
+        func append(_ item: CommandPaletteItem, englishKeywords: @autoclosure () -> String? = nil) {
             guard items.count < limit else { return }
-            if let queryTokens, !matches("\(item.title) \(item.subtitle)", tokens: queryTokens) {
-                return
+            if let queryTokens {
+                let searchText: String
+                if let englishKeywords = englishKeywords() {
+                    searchText = "\(item.title) \(item.subtitle) \(englishKeywords)"
+                } else {
+                    searchText = "\(item.title) \(item.subtitle)"
+                }
+                guard matches(searchText, tokens: queryTokens) else { return }
             }
             items.append(item)
         }
 
-        func append(contentsOf candidates: [CommandPaletteItem]) {
-            for item in candidates {
+        func append(contentsOf candidates: [CommandPaletteItem], englishCandidates: [CommandPaletteItem]?) {
+            for (index, item) in candidates.enumerated() {
                 guard items.count < limit else { return }
-                append(item)
+                append(item, englishKeywords: englishCandidates.map { "\($0[index].title) \($0[index].subtitle)" })
             }
         }
 
-        append(contentsOf: commandPaletteBaseCommandItems())
-        append(contentsOf: savedWorkspaceCommandItems(query: ""))
+        func englishText(_ key: RuneLocalizedStringKey) -> String? {
+            english?.text(key)
+        }
+
+        append(
+            contentsOf: commandPaletteBaseCommandItems(language: language),
+            englishCandidates: english.map { commandPaletteBaseCommandItems(language: $0) }
+        )
+        append(
+            contentsOf: savedWorkspaceCommandItems(query: "", language: language),
+            englishCandidates: english.map { savedWorkspaceCommandItems(query: "", language: $0) }
+        )
 
         for section in RuneSection.allCases {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "section:\(section.rawValue)",
-                title: section.title,
-                subtitle: "Switch section",
-                symbolName: section.symbolName,
-                action: .section(section)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "section:\(section.rawValue)",
+                    title: section.displayTitle(in: language),
+                    subtitle: language.text(.paletteSwitchSection),
+                    symbolName: section.symbolName,
+                    action: .section(section)
+                ),
+                englishKeywords: englishText(.paletteSwitchSection).map { "\(section.title) \($0)" }
+            )
         }
 
+        let switchContext = language.text(.paletteSwitchContext)
         for context in contextsIncludingEnabledDemo(state.contexts) {
             guard items.count < limit else { return items }
-            append(commandPaletteContextItem(context, idPrefix: "context", subtitlePrefix: "Switch context"))
+            append(
+                commandPaletteContextItem(context, idPrefix: "context", subtitlePrefix: switchContext),
+                englishKeywords: englishText(.paletteSwitchContext)
+            )
         }
 
+        let switchNamespace = language.text(.paletteSwitchNamespace)
         for namespace in state.namespaces {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "namespace:\(namespace)",
-                title: namespace,
-                subtitle: "Switch namespace",
-                symbolName: "square.3.layers.3d",
-                action: .namespace(namespace)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "namespace:\(namespace)",
+                    title: namespace,
+                    subtitle: switchNamespace,
+                    symbolName: "square.3.layers.3d",
+                    action: .namespace(namespace)
+                ),
+                englishKeywords: englishText(.paletteSwitchNamespace)
+            )
         }
 
+        let openPod = language.text(.paletteOpenPod)
         for pod in state.pods.prefix(40) {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "pod:\(pod.id)",
-                title: pod.name,
-                subtitle: "Open pod",
-                symbolName: "cube.box",
-                action: .pod(pod)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "pod:\(pod.id)",
+                    title: pod.name,
+                    subtitle: openPod,
+                    symbolName: "cube.box",
+                    action: .pod(pod)
+                ),
+                englishKeywords: englishText(.paletteOpenPod)
+            )
         }
 
+        let openDeployment = language.text(.paletteOpenDeployment)
         for deployment in state.deployments.prefix(40) {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "deployment:\(deployment.id)",
-                title: deployment.name,
-                subtitle: "Open deployment",
-                symbolName: "shippingbox",
-                action: .deployment(deployment)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "deployment:\(deployment.id)",
+                    title: deployment.name,
+                    subtitle: openDeployment,
+                    symbolName: "shippingbox",
+                    action: .deployment(deployment)
+                ),
+                englishKeywords: englishText(.paletteOpenDeployment)
+            )
         }
 
+        let openService = language.text(.paletteOpenService)
         for service in state.services.prefix(40) {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "service:\(service.id)",
-                title: service.name,
-                subtitle: "Open service",
-                symbolName: "point.3.connected.trianglepath.dotted",
-                action: .service(service)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "service:\(service.id)",
+                    title: service.name,
+                    subtitle: openService,
+                    symbolName: "point.3.connected.trianglepath.dotted",
+                    action: .service(service)
+                ),
+                englishKeywords: englishText(.paletteOpenService)
+            )
         }
 
+        let openEndpoints = language.text(.paletteOpenEndpoints)
         for endpoint in state.endpoints.prefix(40) {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "endpoint:\(endpoint.id)",
-                title: endpoint.name,
-                subtitle: "Open endpoints",
-                symbolName: "point.3.connected.trianglepath.dotted",
-                action: .clusterResource(endpoint)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "endpoint:\(endpoint.id)",
+                    title: endpoint.name,
+                    subtitle: openEndpoints,
+                    symbolName: "point.3.connected.trianglepath.dotted",
+                    action: .clusterResource(endpoint)
+                ),
+                englishKeywords: englishText(.paletteOpenEndpoints)
+            )
         }
 
+        let openServiceAccount = language.text(.paletteOpenServiceAccount)
         for serviceAccount in state.serviceAccounts.prefix(40) {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "serviceaccount:\(serviceAccount.id)",
-                title: serviceAccount.name,
-                subtitle: "Open service account",
-                symbolName: "person.crop.circle.badge.checkmark",
-                action: .clusterResource(serviceAccount)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "serviceaccount:\(serviceAccount.id)",
+                    title: serviceAccount.name,
+                    subtitle: openServiceAccount,
+                    symbolName: "person.crop.circle.badge.checkmark",
+                    action: .clusterResource(serviceAccount)
+                ),
+                englishKeywords: englishText(.paletteOpenServiceAccount)
+            )
         }
 
         for release in state.helmReleases.prefix(40) {
             guard items.count < limit else { return items }
-            append(CommandPaletteItem(
-                id: "helm:\(release.id)",
-                title: release.name,
-                subtitle: "Open Helm release • \(release.namespace)",
-                symbolName: "ferry",
-                action: .helmRelease(release)
-            ))
+            append(
+                CommandPaletteItem(
+                    id: "helm:\(release.id)",
+                    title: release.name,
+                    subtitle: language.text(.paletteOpenHelmRelease, ["namespace": release.namespace]),
+                    symbolName: "ferry",
+                    action: .helmRelease(release)
+                ),
+                englishKeywords: english?.text(.paletteOpenHelmRelease, ["namespace": release.namespace])
+            )
         }
 
         for event in state.events.prefix(40) {
@@ -664,7 +720,7 @@ extension RuneAppViewModel {
         return nil
     }
 
-    private func savedWorkspaceCommandItems(query: String) -> [CommandPaletteItem] {
+    private func savedWorkspaceCommandItems(query: String, language: RuneLanguage = .current) -> [CommandPaletteItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return Array(
             savedWorkspaces
@@ -682,7 +738,7 @@ extension RuneAppViewModel {
                     CommandPaletteItem(
                         id: "workspace:\(workspace.id)",
                         title: workspace.name,
-                        subtitle: savedWorkspaceSubtitle(workspace),
+                        subtitle: savedWorkspaceSubtitle(workspace, language: language),
                         symbolName: workspace.isFavorite ? "star.fill" : "rectangle.stack.badge.play",
                         action: .savedWorkspace(workspace)
                     )
@@ -690,7 +746,7 @@ extension RuneAppViewModel {
         )
     }
 
-    private func savedWorkspaceFavoriteCommandItems(query: String) -> [CommandPaletteItem] {
+    private func savedWorkspaceFavoriteCommandItems(query: String, language: RuneLanguage) -> [CommandPaletteItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return Array(
             savedWorkspaces
@@ -707,8 +763,11 @@ extension RuneAppViewModel {
                 .map { workspace in
                     CommandPaletteItem(
                         id: "workspace-favorite:\(workspace.id)",
-                        title: workspace.isFavorite ? "Unfavorite Workspace: \(workspace.name)" : "Favorite Workspace: \(workspace.name)",
-                        subtitle: savedWorkspaceSubtitle(workspace),
+                        title: language.text(
+                            workspace.isFavorite ? .paletteUnfavoriteWorkspaceNamed : .paletteFavoriteWorkspaceNamed,
+                            ["name": workspace.name]
+                        ),
+                        subtitle: savedWorkspaceSubtitle(workspace, language: language),
                         symbolName: workspace.isFavorite ? "star.slash" : "star",
                         action: .toggleSavedWorkspaceFavorite(workspace)
                     )
@@ -716,8 +775,8 @@ extension RuneAppViewModel {
         )
     }
 
-    private func savedWorkspaceSubtitle(_ workspace: SavedWorkspaceSnapshot) -> String {
-        var parts = [workspace.isFavorite ? "Favorite workspace" : "Workspace"]
+    private func savedWorkspaceSubtitle(_ workspace: SavedWorkspaceSnapshot, language: RuneLanguage) -> String {
+        var parts = [language.text(workspace.isFavorite ? .paletteFavoriteWorkspaceTag : .paletteWorkspaceTag)]
         if let contextName = workspace.contextName, !contextName.isEmpty {
             let context = KubeContext(name: contextName)
             let displayName = contextDisplayName(for: context)
@@ -731,30 +790,34 @@ extension RuneAppViewModel {
             }
         }
         parts.append(workspace.namespace)
-        parts.append(workspace.section.title)
+        parts.append(workspace.section.displayTitle(in: language))
         if let resourceName = workspace.resourceName {
             parts.append(resourceName)
         } else {
-            parts.append(workspace.workloadKind.title)
+            parts.append(workspace.workloadKind.displayTitle(in: language))
         }
         return parts.joined(separator: " • ")
     }
 
     private func savedWorkspaceSearchText(_ workspace: SavedWorkspaceSnapshot) -> String {
-        var parts = [workspace.name, savedWorkspaceSubtitle(workspace)]
+        let language = RuneLanguage.current
+        var parts = [workspace.name, savedWorkspaceSubtitle(workspace, language: language)]
+        if language != .english {
+            parts.append(savedWorkspaceSubtitle(workspace, language: .english))
+        }
         if let contextName = workspace.contextName, !contextName.isEmpty {
             parts.append(contentsOf: contextSearchTokens(for: KubeContext(name: contextName)))
         }
         return parts.joined(separator: " ")
     }
 
-    private func saveWorkspaceCommandItem(name rawName: String, alias: String) -> CommandPaletteItem {
+    private func saveWorkspaceCommandItem(name rawName: String, alias: String, language: RuneLanguage) -> CommandPaletteItem {
         let trimmedName = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmedName.isEmpty ? suggestedSavedWorkspaceName() : trimmedName
         return CommandPaletteItem(
             id: "cmd:save-workspace:\(name)",
-            title: "Save Workspace: \(name)",
-            subtitle: "Save current context, namespace, view, selection, logs, and layout • `\(alias)`",
+            title: language.text(.paletteSaveWorkspaceNamed, ["name": name]),
+            subtitle: language.text(.paletteSaveWorkspaceSubtitle, ["alias": alias]),
             symbolName: "rectangle.stack.badge.plus",
             action: .saveWorkspace(name)
         )
@@ -779,38 +842,39 @@ extension RuneAppViewModel {
 
     private func commandPaletteWorkspaceCommandItem(
         _ command: WorkspaceCommand,
-        alias: String
+        alias: String,
+        language: RuneLanguage
     ) -> CommandPaletteItem {
         switch command {
         case .openLogs:
             return CommandPaletteItem(
                 id: "cmd:workspace:open-logs",
-                title: "Open Logs",
-                subtitle: "Open current pod or unified logs • `\(alias)`",
+                title: language.text(.paletteOpenLogs),
+                subtitle: language.text(.paletteOpenLogsSubtitle, ["alias": alias]),
                 symbolName: "doc.text.magnifyingglass",
                 action: .workspaceCommand(command)
             )
         case .saveCurrentDetail:
             return CommandPaletteItem(
                 id: "cmd:workspace:save-current-detail",
-                title: "Save Current View As…",
-                subtitle: "Choose a destination for the current detail • `\(alias)`",
+                title: language.text(.paletteSaveCurrentViewAs),
+                subtitle: language.text(.paletteSaveCurrentViewAsSubtitle, ["alias": alias]),
                 symbolName: "square.and.arrow.down",
                 action: .workspaceCommand(command)
             )
         case .saveCurrentDetailToExportFolder:
             return CommandPaletteItem(
                 id: "cmd:workspace:save-current-detail-to-export-folder",
-                title: "Save Current View to Export Folder",
-                subtitle: "Use the default export folder • `\(alias)`",
+                title: language.text(.paletteSaveCurrentViewToExportFolder),
+                subtitle: language.text(.paletteUseDefaultExportFolderSubtitle, ["alias": alias]),
                 symbolName: "folder.badge.plus",
                 action: .workspaceCommand(command)
             )
         case .saveAndOpenCurrentDetail:
             return CommandPaletteItem(
                 id: "cmd:workspace:save-and-open-current-detail",
-                title: "Save and Open Current View",
-                subtitle: "Save to the default export folder and open it • `\(alias)`",
+                title: language.text(.paletteSaveAndOpenCurrentView),
+                subtitle: language.text(.paletteSaveAndOpenCurrentViewSubtitle, ["alias": alias]),
                 symbolName: "arrow.up.right.square",
                 action: .workspaceCommand(command)
             )
@@ -819,43 +883,44 @@ extension RuneAppViewModel {
 
     private func commandPaletteLogExportItem(
         _ action: LogExportAction,
-        alias: String
+        alias: String,
+        language: RuneLanguage
     ) -> CommandPaletteItem {
         switch action {
         case .saveAs:
             return CommandPaletteItem(
                 id: "cmd:logs:save-as",
-                title: "Save Logs As…",
-                subtitle: "Choose a destination for current pod or unified logs • `\(alias)`",
+                title: language.text(.paletteSaveLogsAs),
+                subtitle: language.text(.paletteSaveLogsAsSubtitle, ["alias": alias]),
                 symbolName: "square.and.arrow.down",
                 action: .logExport(action)
             )
         case .saveToExportFolder:
             return CommandPaletteItem(
                 id: "cmd:logs:save-to-export-folder",
-                title: "Save Logs to Export Folder",
-                subtitle: "Use the default export folder • `\(alias)`",
+                title: language.text(.paletteSaveLogsToExportFolder),
+                subtitle: language.text(.paletteUseDefaultExportFolderSubtitle, ["alias": alias]),
                 symbolName: "folder.badge.plus",
                 action: .logExport(action)
             )
         case .saveAndOpen:
             return CommandPaletteItem(
                 id: "cmd:logs:save-and-open",
-                title: "Save and Open Logs",
-                subtitle: "Save to the default export folder and open the text export • `\(alias)`",
+                title: language.text(.paletteSaveAndOpenLogs),
+                subtitle: language.text(.paletteSaveAndOpenLogsSubtitle, ["alias": alias]),
                 symbolName: "arrow.up.right.square",
                 action: .logExport(action)
             )
         }
     }
 
-    private func commandPaletteDeleteSelectedItem(alias: String) -> CommandPaletteItem? {
+    private func commandPaletteDeleteSelectedItem(alias: String, language: RuneLanguage) -> CommandPaletteItem? {
         guard UserDefaults.standard.runeWriteSafetyShowDestructiveCommandsInCommandPalette else { return nil }
         guard let (kind, name) = currentDeletableResource() else { return nil }
         return CommandPaletteItem(
             id: "cmd:delete-selected:\(kind.rawValue):\(name)",
-            title: "Delete \(kind.singularTypeName): \(name)",
-            subtitle: "Destructive • opens confirmation only • `\(alias)`",
+            title: language.text(.paletteDeleteResource, ["kind": kind.singularTypeName, "name": name]),
+            subtitle: language.text(.paletteDeleteResourceSubtitle, ["alias": alias]),
             symbolName: "trash",
             action: .deleteSelectedResource
         )
@@ -940,10 +1005,18 @@ extension RuneAppViewModel {
         }
     }
 
-    private func commandPaletteCommandItems(query: String) -> [CommandPaletteItem]? {
+    private func commandPaletteCommandItems(query: String, language: RuneLanguage) -> [CommandPaletteItem]? {
         guard let parsedCommand = commandPaletteCommandQuery(query: query) else { return nil }
         guard !parsedCommand.command.isEmpty else {
-            return commandPaletteCheatSheet()
+            return commandPaletteCheatSheet(language: language)
+        }
+
+        func kindTitle(_ kind: KubeResourceKind) -> String {
+            kind.displayTitle(in: language)
+        }
+
+        func openSectionKind(_ section: RuneSection, _ kind: String) -> String {
+            language.text(.paletteOpenSectionKind, ["section": section.displayTitle(in: language), "kind": kind])
         }
 
         let command = parsedCommand.command
@@ -952,27 +1025,27 @@ extension RuneAppViewModel {
 
         switch command {
         case "ws", "workspace", "workspaces":
-            return savedWorkspaceCommandItems(query: remainder)
+            return savedWorkspaceCommandItems(query: remainder, language: language)
         case "savews", "save-workspace", "saveworkspace":
-            return [saveWorkspaceCommandItem(name: remainder, alias: parsedCommand.alias)]
+            return [saveWorkspaceCommandItem(name: remainder, alias: parsedCommand.alias, language: language)]
         case "favws", "favoritews", "favorite-workspace", "unfavws", "unfavoritews", "unfavorite-workspace":
-            return savedWorkspaceFavoriteCommandItems(query: remainder)
+            return savedWorkspaceFavoriteCommandItems(query: remainder, language: language)
         case "logs", "log", "l":
-            return [commandPaletteWorkspaceCommandItem(.openLogs, alias: parsedCommand.alias)]
+            return [commandPaletteWorkspaceCommandItem(.openLogs, alias: parsedCommand.alias, language: language)]
         case "save-view", "sv":
-            return [commandPaletteWorkspaceCommandItem(.saveCurrentDetail, alias: parsedCommand.alias)]
+            return [commandPaletteWorkspaceCommandItem(.saveCurrentDetail, alias: parsedCommand.alias, language: language)]
         case "save-folder", "sf":
-            return [commandPaletteWorkspaceCommandItem(.saveCurrentDetailToExportFolder, alias: parsedCommand.alias)]
+            return [commandPaletteWorkspaceCommandItem(.saveCurrentDetailToExportFolder, alias: parsedCommand.alias, language: language)]
         case "save-open", "save-and-open", "so":
-            return [commandPaletteWorkspaceCommandItem(.saveAndOpenCurrentDetail, alias: parsedCommand.alias)]
+            return [commandPaletteWorkspaceCommandItem(.saveAndOpenCurrentDetail, alias: parsedCommand.alias, language: language)]
         case "sl", "save-log", "save-logs", "savelog", "savelogs":
-            return [commandPaletteLogExportItem(.saveAs, alias: parsedCommand.alias)]
+            return [commandPaletteLogExportItem(.saveAs, alias: parsedCommand.alias, language: language)]
         case "el", "export-logs":
-            return [commandPaletteLogExportItem(.saveToExportFolder, alias: parsedCommand.alias)]
+            return [commandPaletteLogExportItem(.saveToExportFolder, alias: parsedCommand.alias, language: language)]
         case "sol", "save-and-open-logs":
-            return [commandPaletteLogExportItem(.saveAndOpen, alias: parsedCommand.alias)]
+            return [commandPaletteLogExportItem(.saveAndOpen, alias: parsedCommand.alias, language: language)]
         case "delete", "del", "rm":
-            guard let item = commandPaletteDeleteSelectedItem(alias: parsedCommand.alias) else { return [] }
+            guard let item = commandPaletteDeleteSelectedItem(alias: parsedCommand.alias, language: language) else { return [] }
             return [item]
         case "po", "pod", "pods":
             let rows = Array(
@@ -983,7 +1056,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:pod:\(pod.id)",
                             title: pod.name,
-                            subtitle: "Pods • `:po`",
+                            subtitle: "\(kindTitle(.pod)) • `:po`",
                             symbolName: "cube.box",
                             action: .pod(pod)
                         )
@@ -991,8 +1064,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:pod",
-                title: "Pods",
-                subtitle: "Open Workloads → Pods",
+                title: kindTitle(.pod),
+                subtitle: openSectionKind(.workloads, kindTitle(.pod)),
                 symbolName: "cube.box",
                 action: .resourceKind(section: .workloads, kind: .pod)
             )
@@ -1006,7 +1079,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:deployment:\(deployment.id)",
                             title: deployment.name,
-                            subtitle: "Deployments • `:deploy`",
+                            subtitle: "\(kindTitle(.deployment)) • `:deploy`",
                             symbolName: "shippingbox",
                             action: .deployment(deployment)
                         )
@@ -1014,8 +1087,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:deploy",
-                title: "Deployments",
-                subtitle: "Open Workloads → Deployments",
+                title: kindTitle(.deployment),
+                subtitle: openSectionKind(.workloads, kindTitle(.deployment)),
                 symbolName: "shippingbox",
                 action: .resourceKind(section: .workloads, kind: .deployment)
             )
@@ -1029,7 +1102,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:service:\(service.id)",
                             title: service.name,
-                            subtitle: "Services • `:svc`",
+                            subtitle: "\(kindTitle(.service)) • `:svc`",
                             symbolName: "point.3.connected.trianglepath.dotted",
                             action: .service(service)
                         )
@@ -1037,8 +1110,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:svc",
-                title: "Services",
-                subtitle: "Open Networking → Services",
+                title: kindTitle(.service),
+                subtitle: openSectionKind(.networking, kindTitle(.service)),
                 symbolName: "point.3.connected.trianglepath.dotted",
                 action: .resourceKind(section: .networking, kind: .service)
             )
@@ -1052,7 +1125,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:ep:\(resource.id)",
                             title: resource.name,
-                            subtitle: "Endpoints • `:ep`",
+                            subtitle: "\(kindTitle(.endpoint)) • `:ep`",
                             symbolName: "point.3.connected.trianglepath.dotted",
                             action: .clusterResource(resource)
                         )
@@ -1060,8 +1133,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:ep",
-                title: "Endpoints",
-                subtitle: "Open Networking → Endpoints",
+                title: kindTitle(.endpoint),
+                subtitle: openSectionKind(.networking, kindTitle(.endpoint)),
                 symbolName: "point.3.connected.trianglepath.dotted",
                 action: .resourceKind(section: .networking, kind: .endpoint)
             )
@@ -1072,12 +1145,12 @@ extension RuneAppViewModel {
                     remainderTokens.isEmpty || contextSearchTokens(for: context).contains { matches($0, tokens: remainderTokens) }
                 }
                 .map { context in
-                    commandPaletteContextItem(context, idPrefix: "cmd:context", subtitlePrefix: "Contexts • `:ctx`")
+                    commandPaletteContextItem(context, idPrefix: "cmd:context", subtitlePrefix: "\(language.text(.contexts)) • `:ctx`")
                 }
             let navigate = CommandPaletteItem(
                 id: "nav:ctx",
-                title: "Contexts",
-                subtitle: "Open Overview",
+                title: language.text(.contexts),
+                subtitle: language.text(.paletteOpenSection, ["section": RuneSection.overview.displayTitle(in: language)]),
                 symbolName: "network",
                 action: .section(.overview)
             )
@@ -1089,15 +1162,15 @@ extension RuneAppViewModel {
                     CommandPaletteItem(
                         id: "cmd:namespace:\(namespace)",
                         title: namespace,
-                        subtitle: "Namespaces • `:ns`",
+                        subtitle: "\(language.text(.namespaces)) • `:ns`",
                         symbolName: isFavoriteNamespace(namespace) ? "star.fill" : "square.3.layers.3d",
                         action: .namespace(namespace)
                     )
                 }
             let navigate = CommandPaletteItem(
                 id: "nav:ns",
-                title: "Namespaces",
-                subtitle: "Open Overview",
+                title: language.text(.namespaces),
+                subtitle: language.text(.paletteOpenSection, ["section": RuneSection.overview.displayTitle(in: language)]),
                 symbolName: "square.3.layers.3d",
                 action: .section(.overview)
             )
@@ -1106,8 +1179,8 @@ extension RuneAppViewModel {
             return [
                 CommandPaletteItem(
                     id: "cmd:overview",
-                    title: "Overview",
-                    subtitle: "Open Overview section",
+                    title: RuneSection.overview.displayTitle(in: language),
+                    subtitle: language.text(.paletteOpenSectionSection, ["section": RuneSection.overview.displayTitle(in: language)]),
                     symbolName: RuneSection.overview.symbolName,
                     action: .section(.overview)
                 )
@@ -1121,7 +1194,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:event:\(event.id)",
                             title: "\(event.reason) (\(event.type))",
-                            subtitle: "Events • \(event.objectName)",
+                            subtitle: "\(RuneSection.events.displayTitle(in: language)) • \(event.objectName)",
                             symbolName: "bolt.badge.clock",
                             action: .event(event)
                         )
@@ -1129,8 +1202,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:events",
-                title: "Events",
-                subtitle: "Open Events",
+                title: RuneSection.events.displayTitle(in: language),
+                subtitle: language.text(.paletteOpenSection, ["section": RuneSection.events.displayTitle(in: language)]),
                 symbolName: "bolt.badge.clock",
                 action: .section(.events)
             )
@@ -1144,7 +1217,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:helm:\(release.id)",
                             title: release.name,
-                            subtitle: "Helm • \(release.namespace)",
+                            subtitle: "\(RuneSection.helm.displayTitle(in: language)) • \(release.namespace)",
                             symbolName: "ferry",
                             action: .helmRelease(release)
                         )
@@ -1152,8 +1225,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:helm",
-                title: "Helm releases",
-                subtitle: "Open Helm",
+                title: language.text(.paletteHelmReleases),
+                subtitle: language.text(.paletteOpenSection, ["section": RuneSection.helm.displayTitle(in: language)]),
                 symbolName: "ferry",
                 action: .section(.helm)
             )
@@ -1162,8 +1235,8 @@ extension RuneAppViewModel {
             return workloadKinds.map { kind in
                 CommandPaletteItem(
                     id: "cmd:workloads:\(kind.rawValue)",
-                    title: kind.title,
-                    subtitle: "Switch workload kind",
+                    title: kind.displayTitle(in: language),
+                    subtitle: language.text(.paletteSwitchWorkloadKind),
                     symbolName: kind == .pod ? "cube.box" : "shippingbox",
                     action: .resourceKind(section: .workloads, kind: kind)
                 )
@@ -1172,8 +1245,8 @@ extension RuneAppViewModel {
             return networkingKinds.map { kind in
                 CommandPaletteItem(
                     id: "cmd:network:\(kind.rawValue)",
-                    title: kind.title,
-                    subtitle: "Switch networking kind",
+                    title: kind.displayTitle(in: language),
+                    subtitle: language.text(.paletteSwitchNetworkingKind),
                     symbolName: "point.3.connected.trianglepath.dotted",
                     action: .resourceKind(section: .networking, kind: kind)
                 )
@@ -1182,8 +1255,8 @@ extension RuneAppViewModel {
             return configKinds.map { kind in
                 CommandPaletteItem(
                     id: "cmd:config:\(kind.rawValue)",
-                    title: kind.title,
-                    subtitle: "Switch config kind",
+                    title: kind.displayTitle(in: language),
+                    subtitle: language.text(.paletteSwitchConfigKind),
                     symbolName: "slider.horizontal.3",
                     action: .resourceKind(section: .config, kind: kind)
                 )
@@ -1192,8 +1265,8 @@ extension RuneAppViewModel {
             return storageKinds.map { kind in
                 CommandPaletteItem(
                     id: "cmd:storage:\(kind.rawValue)",
-                    title: kind.title,
-                    subtitle: "Switch storage kind",
+                    title: kind.displayTitle(in: language),
+                    subtitle: language.text(.paletteSwitchStorageKind),
                     symbolName: "internaldrive",
                     action: .resourceKind(section: .storage, kind: kind)
                 )
@@ -1207,7 +1280,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:sts:\(resource.id)",
                             title: resource.name,
-                            subtitle: "StatefulSets • `:sts`",
+                            subtitle: "\(kindTitle(.statefulSet)) • `:sts`",
                             symbolName: "shippingbox",
                             action: .clusterResource(resource)
                         )
@@ -1215,8 +1288,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:sts",
-                title: "StatefulSets",
-                subtitle: "Open Workloads → StatefulSets",
+                title: kindTitle(.statefulSet),
+                subtitle: openSectionKind(.workloads, kindTitle(.statefulSet)),
                 symbolName: "shippingbox",
                 action: .resourceKind(section: .workloads, kind: .statefulSet)
             )
@@ -1230,7 +1303,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:ds:\(resource.id)",
                             title: resource.name,
-                            subtitle: "DaemonSets • `:ds`",
+                            subtitle: "\(kindTitle(.daemonSet)) • `:ds`",
                             symbolName: "shippingbox",
                             action: .clusterResource(resource)
                         )
@@ -1238,8 +1311,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:ds",
-                title: "DaemonSets",
-                subtitle: "Open Workloads → DaemonSets",
+                title: kindTitle(.daemonSet),
+                subtitle: openSectionKind(.workloads, kindTitle(.daemonSet)),
                 symbolName: "shippingbox",
                 action: .resourceKind(section: .workloads, kind: .daemonSet)
             )
@@ -1253,7 +1326,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:rs:\(resource.id)",
                             title: resource.name,
-                            subtitle: "ReplicaSets • `:rs`",
+                            subtitle: "\(kindTitle(.replicaSet)) • `:rs`",
                             symbolName: "square.stack.3d.up",
                             action: .clusterResource(resource)
                         )
@@ -1261,8 +1334,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:rs",
-                title: "ReplicaSets",
-                subtitle: "Open Workloads → ReplicaSets",
+                title: kindTitle(.replicaSet),
+                subtitle: openSectionKind(.workloads, kindTitle(.replicaSet)),
                 symbolName: "square.stack.3d.up",
                 action: .resourceKind(section: .workloads, kind: .replicaSet)
             )
@@ -1276,7 +1349,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:ing:\(resource.id)",
                             title: resource.name,
-                            subtitle: "Ingresses • `:ing`",
+                            subtitle: "\(kindTitle(.ingress)) • `:ing`",
                             symbolName: "network",
                             action: .clusterResource(resource)
                         )
@@ -1284,8 +1357,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:ing",
-                title: "Ingresses",
-                subtitle: "Open Networking → Ingresses",
+                title: kindTitle(.ingress),
+                subtitle: openSectionKind(.networking, kindTitle(.ingress)),
                 symbolName: "network",
                 action: .resourceKind(section: .networking, kind: .ingress)
             )
@@ -1299,7 +1372,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:pvc:\(resource.id)",
                             title: resource.name,
-                            subtitle: "PVCs • `:pvc`",
+                            subtitle: "\(kindTitle(.persistentVolumeClaim)) • `:pvc`",
                             symbolName: "externaldrive",
                             action: .clusterResource(resource)
                         )
@@ -1307,8 +1380,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:pvc",
-                title: "PVCs",
-                subtitle: "Open Storage → PVCs",
+                title: kindTitle(.persistentVolumeClaim),
+                subtitle: openSectionKind(.storage, kindTitle(.persistentVolumeClaim)),
                 symbolName: "externaldrive",
                 action: .resourceKind(section: .storage, kind: .persistentVolumeClaim)
             )
@@ -1322,7 +1395,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:pv:\(resource.id)",
                             title: resource.name,
-                            subtitle: "PVs • `:pv`",
+                            subtitle: "\(language.text(.palettePersistentVolumesShort)) • `:pv`",
                             symbolName: "externaldrive.fill",
                             action: .clusterResource(resource)
                         )
@@ -1330,8 +1403,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:pv",
-                title: "PersistentVolumes",
-                subtitle: "Open Storage → PVs",
+                title: kindTitle(.persistentVolume),
+                subtitle: openSectionKind(.storage, language.text(.palettePersistentVolumesShort)),
                 symbolName: "externaldrive.fill",
                 action: .resourceKind(section: .storage, kind: .persistentVolume)
             )
@@ -1345,7 +1418,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:sc:\(resource.id)",
                             title: resource.name,
-                            subtitle: "StorageClasses • `:sc`",
+                            subtitle: "\(kindTitle(.storageClass)) • `:sc`",
                             symbolName: "internaldrive",
                             action: .clusterResource(resource)
                         )
@@ -1353,8 +1426,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:sc",
-                title: "StorageClasses",
-                subtitle: "Open Storage → StorageClasses",
+                title: kindTitle(.storageClass),
+                subtitle: openSectionKind(.storage, kindTitle(.storageClass)),
                 symbolName: "internaldrive",
                 action: .resourceKind(section: .storage, kind: .storageClass)
             )
@@ -1368,7 +1441,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:hpa:\(resource.id)",
                             title: resource.name,
-                            subtitle: "HPAs • `:hpa`",
+                            subtitle: "\(kindTitle(.horizontalPodAutoscaler)) • `:hpa`",
                             symbolName: "gauge.with.dots.needle.67percent",
                             action: .clusterResource(resource)
                         )
@@ -1376,8 +1449,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:hpa",
-                title: "HPAs",
-                subtitle: "Open Workloads → HPAs",
+                title: kindTitle(.horizontalPodAutoscaler),
+                subtitle: openSectionKind(.workloads, kindTitle(.horizontalPodAutoscaler)),
                 symbolName: "gauge.with.dots.needle.67percent",
                 action: .resourceKind(section: .workloads, kind: .horizontalPodAutoscaler)
             )
@@ -1391,7 +1464,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:np:\(resource.id)",
                             title: resource.name,
-                            subtitle: "NetworkPolicies • `:np`",
+                            subtitle: "\(kindTitle(.networkPolicy)) • `:np`",
                             symbolName: "shield.lefthalf.filled",
                             action: .clusterResource(resource)
                         )
@@ -1399,8 +1472,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:np",
-                title: "NetworkPolicies",
-                subtitle: "Open Networking → NetworkPolicies",
+                title: kindTitle(.networkPolicy),
+                subtitle: openSectionKind(.networking, kindTitle(.networkPolicy)),
                 symbolName: "shield.lefthalf.filled",
                 action: .resourceKind(section: .networking, kind: .networkPolicy)
             )
@@ -1414,7 +1487,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:cm:\(resource.id)",
                             title: resource.name,
-                            subtitle: "ConfigMaps • `:cm`",
+                            subtitle: "\(kindTitle(.configMap)) • `:cm`",
                             symbolName: "doc.text",
                             action: .clusterResource(resource)
                         )
@@ -1422,8 +1495,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:cm",
-                title: "ConfigMaps",
-                subtitle: "Open Config → ConfigMaps",
+                title: kindTitle(.configMap),
+                subtitle: openSectionKind(.config, kindTitle(.configMap)),
                 symbolName: "doc.text",
                 action: .resourceKind(section: .config, kind: .configMap)
             )
@@ -1437,7 +1510,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:sec:\(resource.id)",
                             title: resource.name,
-                            subtitle: "Secrets • `:sec`",
+                            subtitle: "\(kindTitle(.secret)) • `:sec`",
                             symbolName: "key",
                             action: .clusterResource(resource)
                         )
@@ -1445,8 +1518,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:sec",
-                title: "Secrets",
-                subtitle: "Open Config → Secrets",
+                title: kindTitle(.secret),
+                subtitle: openSectionKind(.config, kindTitle(.secret)),
                 symbolName: "key",
                 action: .resourceKind(section: .config, kind: .secret)
             )
@@ -1455,8 +1528,8 @@ extension RuneAppViewModel {
             return rbacKinds.map { kind in
                 CommandPaletteItem(
                     id: "cmd:rbac:\(kind.rawValue)",
-                    title: kind.title,
-                    subtitle: "RBAC resource kind",
+                    title: kind.displayTitle(in: language),
+                    subtitle: language.text(.paletteRBACResourceKind),
                     symbolName: "person.2.badge.gearshape",
                     action: .resourceKind(section: .rbac, kind: kind)
                 )
@@ -1470,7 +1543,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:sa:\(resource.id)",
                             title: resource.name,
-                            subtitle: "ServiceAccounts • `:sa`",
+                            subtitle: "\(kindTitle(.serviceAccount)) • `:sa`",
                             symbolName: "person.crop.circle.badge.checkmark",
                             action: .clusterResource(resource)
                         )
@@ -1478,8 +1551,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:sa",
-                title: "ServiceAccounts",
-                subtitle: "Open RBAC → ServiceAccounts",
+                title: kindTitle(.serviceAccount),
+                subtitle: openSectionKind(.rbac, kindTitle(.serviceAccount)),
                 symbolName: "person.crop.circle.badge.checkmark",
                 action: .resourceKind(section: .rbac, kind: .serviceAccount)
             )
@@ -1493,7 +1566,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:role:\(resource.id)",
                             title: resource.name,
-                            subtitle: "Roles • namespace \(state.selectedNamespace)",
+                            subtitle: language.text(.paletteKindInNamespace, ["kind": kindTitle(.role), "namespace": state.selectedNamespace]),
                             symbolName: "gearshape",
                             action: .clusterResource(resource)
                         )
@@ -1501,8 +1574,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:role",
-                title: "Roles",
-                subtitle: "Open RBAC → Roles",
+                title: kindTitle(.role),
+                subtitle: openSectionKind(.rbac, kindTitle(.role)),
                 symbolName: "gearshape",
                 action: .resourceKind(section: .rbac, kind: .role)
             )
@@ -1516,7 +1589,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:rb:\(resource.id)",
                             title: resource.name,
-                            subtitle: "RoleBindings • namespace \(state.selectedNamespace)",
+                            subtitle: language.text(.paletteKindInNamespace, ["kind": kindTitle(.roleBinding), "namespace": state.selectedNamespace]),
                             symbolName: "link",
                             action: .clusterResource(resource)
                         )
@@ -1524,8 +1597,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:rb",
-                title: "RoleBindings",
-                subtitle: "Open RBAC → RoleBindings",
+                title: kindTitle(.roleBinding),
+                subtitle: openSectionKind(.rbac, kindTitle(.roleBinding)),
                 symbolName: "link",
                 action: .resourceKind(section: .rbac, kind: .roleBinding)
             )
@@ -1539,7 +1612,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:cr:\(resource.id)",
                             title: resource.name,
-                            subtitle: "ClusterRoles • `:cr`",
+                            subtitle: "\(kindTitle(.clusterRole)) • `:cr`",
                             symbolName: "gearshape.2",
                             action: .clusterResource(resource)
                         )
@@ -1547,8 +1620,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:cr",
-                title: "ClusterRoles",
-                subtitle: "Open RBAC → ClusterRoles",
+                title: kindTitle(.clusterRole),
+                subtitle: openSectionKind(.rbac, kindTitle(.clusterRole)),
                 symbolName: "gearshape.2",
                 action: .resourceKind(section: .rbac, kind: .clusterRole)
             )
@@ -1562,7 +1635,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:crb:\(resource.id)",
                             title: resource.name,
-                            subtitle: "ClusterRoleBindings • `:crb`",
+                            subtitle: "\(kindTitle(.clusterRoleBinding)) • `:crb`",
                             symbolName: "person.2.badge.gearshape",
                             action: .clusterResource(resource)
                         )
@@ -1570,8 +1643,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:crb",
-                title: "ClusterRoleBindings",
-                subtitle: "Open RBAC → ClusterRoleBindings",
+                title: kindTitle(.clusterRoleBinding),
+                subtitle: openSectionKind(.rbac, kindTitle(.clusterRoleBinding)),
                 symbolName: "person.2.badge.gearshape",
                 action: .resourceKind(section: .rbac, kind: .clusterRoleBinding)
             )
@@ -1585,7 +1658,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:node:\(resource.id)",
                             title: resource.name,
-                            subtitle: "Nodes • `:no`",
+                            subtitle: "\(kindTitle(.node)) • `:no`",
                             symbolName: "server.rack",
                             action: .clusterResource(resource)
                         )
@@ -1593,8 +1666,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:node",
-                title: "Nodes",
-                subtitle: "Open Storage → Nodes",
+                title: kindTitle(.node),
+                subtitle: openSectionKind(.storage, kindTitle(.node)),
                 symbolName: "server.rack",
                 action: .resourceKind(section: .storage, kind: .node)
             )
@@ -1608,7 +1681,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:cronjob:\(resource.id)",
                             title: resource.name,
-                            subtitle: "CronJobs • `:cj`",
+                            subtitle: "\(kindTitle(.cronJob)) • `:cj`",
                             symbolName: "calendar.badge.clock",
                             action: .clusterResource(resource)
                         )
@@ -1616,8 +1689,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:cronjob",
-                title: "CronJobs",
-                subtitle: "Open Workloads → CronJobs",
+                title: kindTitle(.cronJob),
+                subtitle: openSectionKind(.workloads, kindTitle(.cronJob)),
                 symbolName: "calendar.badge.clock",
                 action: .resourceKind(section: .workloads, kind: .cronJob)
             )
@@ -1631,7 +1704,7 @@ extension RuneAppViewModel {
                         CommandPaletteItem(
                             id: "cmd:job:\(resource.id)",
                             title: resource.name,
-                            subtitle: "Jobs • `:job`",
+                            subtitle: "\(kindTitle(.job)) • `:job`",
                             symbolName: "briefcase",
                             action: .clusterResource(resource)
                         )
@@ -1639,8 +1712,8 @@ extension RuneAppViewModel {
             )
             let navigate = CommandPaletteItem(
                 id: "nav:job",
-                title: "Jobs",
-                subtitle: "Open Workloads → Jobs",
+                title: kindTitle(.job),
+                subtitle: openSectionKind(.workloads, kindTitle(.job)),
                 symbolName: "briefcase",
                 action: .resourceKind(section: .workloads, kind: .job)
             )
@@ -1649,8 +1722,8 @@ extension RuneAppViewModel {
             return [
                 CommandPaletteItem(
                     id: "cmd:reload",
-                    title: "Reload cluster data",
-                    subtitle: "Refresh current context and resources",
+                    title: language.text(.paletteReloadClusterData),
+                    subtitle: language.text(.paletteReloadClusterDataShortSubtitle),
                     symbolName: "arrow.clockwise",
                     action: .reload
                 )
@@ -1659,8 +1732,8 @@ extension RuneAppViewModel {
             return [
                 CommandPaletteItem(
                     id: "cmd:import",
-                    title: "Import kubeconfig…",
-                    subtitle: "Open native file picker",
+                    title: language.text(.paletteImportKubeconfig),
+                    subtitle: language.text(.paletteImportKubeconfigShortSubtitle),
                     symbolName: "square.and.arrow.down",
                     action: .importKubeConfig
                 )
@@ -1669,56 +1742,62 @@ extension RuneAppViewModel {
             return [
                 CommandPaletteItem(
                     id: "cmd:readonly:on",
-                    title: "Enable read-only mode",
-                    subtitle: "Block write actions",
+                    title: language.text(.paletteEnableReadOnly),
+                    subtitle: language.text(.paletteEnableReadOnlyShortSubtitle),
                     symbolName: "lock",
                     action: .readOnly(true)
                 ),
                 CommandPaletteItem(
                     id: "cmd:readonly:off",
-                    title: "Disable read-only mode",
-                    subtitle: "Allow write actions",
+                    title: language.text(.paletteDisableReadOnly),
+                    subtitle: language.text(.paletteDisableReadOnlyShortSubtitle),
                     symbolName: "lock.open",
                     action: .readOnly(false)
                 )
             ]
         default:
-            return commandPaletteCheatSheet()
+            return commandPaletteCheatSheet(language: language)
         }
     }
 
-    private func commandPaletteCheatSheet() -> [CommandPaletteItem] {
-        [
-            CommandPaletteItem(id: "help:po", title: ":po <name>", subtitle: "Pods", symbolName: "cube.box", action: .resourceKind(section: .workloads, kind: .pod)),
-            CommandPaletteItem(id: "help:deploy", title: ":deploy <name>", subtitle: "Deployments", symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .deployment)),
-            CommandPaletteItem(id: "help:sts", title: ":sts <name>", subtitle: "StatefulSets", symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .statefulSet)),
-            CommandPaletteItem(id: "help:ds", title: ":ds <name>", subtitle: "DaemonSets", symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .daemonSet)),
-            CommandPaletteItem(id: "help:svc", title: ":svc / :service <name>", subtitle: "Services", symbolName: "point.3.connected.trianglepath.dotted", action: .resourceKind(section: .networking, kind: .service)),
-            CommandPaletteItem(id: "help:ep", title: ":ep <name>", subtitle: "Endpoints", symbolName: "point.3.connected.trianglepath.dotted", action: .resourceKind(section: .networking, kind: .endpoint)),
-            CommandPaletteItem(id: "help:ing", title: ":ing <name>", subtitle: "Ingresses", symbolName: "network", action: .resourceKind(section: .networking, kind: .ingress)),
-            CommandPaletteItem(id: "help:cm", title: ":cm <name>", subtitle: "ConfigMaps", symbolName: "doc.text", action: .resourceKind(section: .config, kind: .configMap)),
-            CommandPaletteItem(id: "help:sec", title: ":sec <name>", subtitle: "Secrets", symbolName: "key", action: .resourceKind(section: .config, kind: .secret)),
-            CommandPaletteItem(id: "help:logs", title: ":logs / :log / :l", subtitle: "Open current pod or unified logs", symbolName: "doc.text.magnifyingglass", action: .workspaceCommand(.openLogs)),
-            CommandPaletteItem(id: "help:save-view", title: ":save-view / :sv", subtitle: "Save the current detail with a file dialog", symbolName: "square.and.arrow.down", action: .workspaceCommand(.saveCurrentDetail)),
-            CommandPaletteItem(id: "help:save-folder", title: ":save-folder / :sf", subtitle: "Save the current detail to the export folder", symbolName: "folder.badge.plus", action: .workspaceCommand(.saveCurrentDetailToExportFolder)),
-            CommandPaletteItem(id: "help:save-open", title: ":save-open / :save-and-open / :so", subtitle: "Save and open the current detail", symbolName: "arrow.up.right.square", action: .workspaceCommand(.saveAndOpenCurrentDetail)),
-            CommandPaletteItem(id: "help:save-logs", title: ":save-logs / :sl", subtitle: "Save current pod or unified logs with a file dialog", symbolName: "square.and.arrow.down", action: .logExport(.saveAs)),
-            CommandPaletteItem(id: "help:export-logs", title: ":export-logs / :el", subtitle: "Save current logs to the export folder", symbolName: "folder.badge.plus", action: .logExport(.saveToExportFolder)),
-            CommandPaletteItem(id: "help:save-and-open-logs", title: ":save-and-open-logs / :sol", subtitle: "Save and open current logs", symbolName: "arrow.up.right.square", action: .logExport(.saveAndOpen)),
-            CommandPaletteItem(id: "help:no", title: ":no <name>", subtitle: "Nodes (Storage)", symbolName: "server.rack", action: .resourceKind(section: .storage, kind: .node)),
-            CommandPaletteItem(id: "help:ns", title: ":ns <namespace>", subtitle: "Switch namespace", symbolName: "square.3.layers.3d", action: .section(.overview)),
-            CommandPaletteItem(id: "help:ov", title: ":ov / :overview", subtitle: "Open Overview", symbolName: RuneSection.overview.symbolName, action: .section(.overview)),
-            CommandPaletteItem(id: "help:ctx", title: ":ctx <context>", subtitle: "Switch context", symbolName: "network", action: .section(.overview)),
-            CommandPaletteItem(id: "help:ws", title: ":ws <workspace>", subtitle: "Open saved workspace", symbolName: "rectangle.stack.badge.play", action: .section(.overview)),
-            CommandPaletteItem(id: "help:savews", title: ":savews <name>", subtitle: "Save current workspace", symbolName: "rectangle.stack.badge.plus", action: .section(.overview)),
-            CommandPaletteItem(id: "help:favws", title: ":favws <workspace>", subtitle: "Toggle workspace favorite", symbolName: "star", action: .section(.overview)),
-            CommandPaletteItem(id: "help:sa", title: ":sa <name>", subtitle: "ServiceAccounts", symbolName: "person.crop.circle.badge.checkmark", action: .resourceKind(section: .rbac, kind: .serviceAccount)),
-            CommandPaletteItem(id: "help:rbac", title: ":rbac", subtitle: "RBAC kinds", symbolName: "person.2.badge.gearshape", action: .resourceKind(section: .rbac, kind: .role)),
-            CommandPaletteItem(id: "help:helm", title: ":helm <release>", subtitle: "Helm releases", symbolName: "ferry", action: .section(.helm)),
-            CommandPaletteItem(id: "help:cj", title: ":cj <name>", subtitle: "CronJobs", symbolName: "calendar.badge.clock", action: .resourceKind(section: .workloads, kind: .cronJob)),
-            CommandPaletteItem(id: "help:job", title: ":job <name>", subtitle: "Jobs", symbolName: "briefcase", action: .resourceKind(section: .workloads, kind: .job)),
-            CommandPaletteItem(id: "help:rs", title: ":rs <name>", subtitle: "ReplicaSets", symbolName: "square.stack.3d.up", action: .resourceKind(section: .workloads, kind: .replicaSet)),
-            CommandPaletteItem(id: "help:storage", title: ":pvc :pv :sc :hpa :np", subtitle: "Storage & HPA jumps", symbolName: "externaldrive", action: .resourceKind(section: .storage, kind: .persistentVolumeClaim))
+    /// The titles are typed command syntax and stay as they are; the
+    /// subtitles explain them in the interface language.
+    private func commandPaletteCheatSheet(language: RuneLanguage) -> [CommandPaletteItem] {
+        func kindTitle(_ kind: KubeResourceKind) -> String {
+            kind.displayTitle(in: language)
+        }
+
+        return [
+            CommandPaletteItem(id: "help:po", title: ":po <name>", subtitle: kindTitle(.pod), symbolName: "cube.box", action: .resourceKind(section: .workloads, kind: .pod)),
+            CommandPaletteItem(id: "help:deploy", title: ":deploy <name>", subtitle: kindTitle(.deployment), symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .deployment)),
+            CommandPaletteItem(id: "help:sts", title: ":sts <name>", subtitle: kindTitle(.statefulSet), symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .statefulSet)),
+            CommandPaletteItem(id: "help:ds", title: ":ds <name>", subtitle: kindTitle(.daemonSet), symbolName: "shippingbox", action: .resourceKind(section: .workloads, kind: .daemonSet)),
+            CommandPaletteItem(id: "help:svc", title: ":svc / :service <name>", subtitle: kindTitle(.service), symbolName: "point.3.connected.trianglepath.dotted", action: .resourceKind(section: .networking, kind: .service)),
+            CommandPaletteItem(id: "help:ep", title: ":ep <name>", subtitle: kindTitle(.endpoint), symbolName: "point.3.connected.trianglepath.dotted", action: .resourceKind(section: .networking, kind: .endpoint)),
+            CommandPaletteItem(id: "help:ing", title: ":ing <name>", subtitle: kindTitle(.ingress), symbolName: "network", action: .resourceKind(section: .networking, kind: .ingress)),
+            CommandPaletteItem(id: "help:cm", title: ":cm <name>", subtitle: kindTitle(.configMap), symbolName: "doc.text", action: .resourceKind(section: .config, kind: .configMap)),
+            CommandPaletteItem(id: "help:sec", title: ":sec <name>", subtitle: kindTitle(.secret), symbolName: "key", action: .resourceKind(section: .config, kind: .secret)),
+            CommandPaletteItem(id: "help:logs", title: ":logs / :log / :l", subtitle: language.text(.paletteHelpOpenLogs), symbolName: "doc.text.magnifyingglass", action: .workspaceCommand(.openLogs)),
+            CommandPaletteItem(id: "help:save-view", title: ":save-view / :sv", subtitle: language.text(.paletteHelpSaveView), symbolName: "square.and.arrow.down", action: .workspaceCommand(.saveCurrentDetail)),
+            CommandPaletteItem(id: "help:save-folder", title: ":save-folder / :sf", subtitle: language.text(.paletteHelpSaveFolder), symbolName: "folder.badge.plus", action: .workspaceCommand(.saveCurrentDetailToExportFolder)),
+            CommandPaletteItem(id: "help:save-open", title: ":save-open / :save-and-open / :so", subtitle: language.text(.paletteHelpSaveOpen), symbolName: "arrow.up.right.square", action: .workspaceCommand(.saveAndOpenCurrentDetail)),
+            CommandPaletteItem(id: "help:save-logs", title: ":save-logs / :sl", subtitle: language.text(.paletteHelpSaveLogs), symbolName: "square.and.arrow.down", action: .logExport(.saveAs)),
+            CommandPaletteItem(id: "help:export-logs", title: ":export-logs / :el", subtitle: language.text(.paletteHelpExportLogs), symbolName: "folder.badge.plus", action: .logExport(.saveToExportFolder)),
+            CommandPaletteItem(id: "help:save-and-open-logs", title: ":save-and-open-logs / :sol", subtitle: language.text(.paletteHelpSaveAndOpenLogs), symbolName: "arrow.up.right.square", action: .logExport(.saveAndOpen)),
+            CommandPaletteItem(id: "help:no", title: ":no <name>", subtitle: language.text(.paletteHelpNodes), symbolName: "server.rack", action: .resourceKind(section: .storage, kind: .node)),
+            CommandPaletteItem(id: "help:ns", title: ":ns <namespace>", subtitle: language.text(.paletteSwitchNamespace), symbolName: "square.3.layers.3d", action: .section(.overview)),
+            CommandPaletteItem(id: "help:ov", title: ":ov / :overview", subtitle: language.text(.paletteOpenSection, ["section": RuneSection.overview.displayTitle(in: language)]), symbolName: RuneSection.overview.symbolName, action: .section(.overview)),
+            CommandPaletteItem(id: "help:ctx", title: ":ctx <context>", subtitle: language.text(.paletteSwitchContext), symbolName: "network", action: .section(.overview)),
+            CommandPaletteItem(id: "help:ws", title: ":ws <workspace>", subtitle: language.text(.paletteHelpOpenWorkspace), symbolName: "rectangle.stack.badge.play", action: .section(.overview)),
+            CommandPaletteItem(id: "help:savews", title: ":savews <name>", subtitle: language.text(.paletteHelpSaveWorkspace), symbolName: "rectangle.stack.badge.plus", action: .section(.overview)),
+            CommandPaletteItem(id: "help:favws", title: ":favws <workspace>", subtitle: language.text(.paletteHelpToggleWorkspaceFavorite), symbolName: "star", action: .section(.overview)),
+            CommandPaletteItem(id: "help:sa", title: ":sa <name>", subtitle: kindTitle(.serviceAccount), symbolName: "person.crop.circle.badge.checkmark", action: .resourceKind(section: .rbac, kind: .serviceAccount)),
+            CommandPaletteItem(id: "help:rbac", title: ":rbac", subtitle: language.text(.paletteHelpRBACKinds), symbolName: "person.2.badge.gearshape", action: .resourceKind(section: .rbac, kind: .role)),
+            CommandPaletteItem(id: "help:helm", title: ":helm <release>", subtitle: language.text(.paletteHelmReleases), symbolName: "ferry", action: .section(.helm)),
+            CommandPaletteItem(id: "help:cj", title: ":cj <name>", subtitle: kindTitle(.cronJob), symbolName: "calendar.badge.clock", action: .resourceKind(section: .workloads, kind: .cronJob)),
+            CommandPaletteItem(id: "help:job", title: ":job <name>", subtitle: kindTitle(.job), symbolName: "briefcase", action: .resourceKind(section: .workloads, kind: .job)),
+            CommandPaletteItem(id: "help:rs", title: ":rs <name>", subtitle: kindTitle(.replicaSet), symbolName: "square.stack.3d.up", action: .resourceKind(section: .workloads, kind: .replicaSet)),
+            CommandPaletteItem(id: "help:storage", title: ":pvc :pv :sc :hpa :np", subtitle: language.text(.paletteHelpStorageJumps), symbolName: "externaldrive", action: .resourceKind(section: .storage, kind: .persistentVolumeClaim))
         ]
     }
 

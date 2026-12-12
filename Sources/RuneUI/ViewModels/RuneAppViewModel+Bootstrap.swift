@@ -72,7 +72,7 @@ extension RuneAppViewModel {
                 if Self.isBenignCancellationError(error) {
                     self.diagnostics.trace("bootstrap", "context reload superseded")
                 } else {
-                    self.diagnostics.log("bootstrap failed: \(error.localizedDescription)")
+                    self.diagnostics.log("bootstrap failed: \(error.runeSupportDescription)")
                     self.state.setError(error)
                 }
                 self.preservePendingLastAppStateRestoreAfterFailure()

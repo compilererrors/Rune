@@ -6,12 +6,13 @@ import SwiftUI
 /// go back to the automatic size. Reports the vertical drag distance; the
 /// owner clamps and stores the height.
 struct RuneResizeGrip: View {
-    var help: String = "Drag to resize. Double-click to reset."
+    var help: String = RuneLanguage.current.text(.resizeGripHelp)
     let onDragChanged: (_ translation: CGFloat) -> Void
     let onDragEnded: () -> Void
     let onReset: () -> Void
     @State private var isHovered = false
     @State private var isDragging = false
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         Capsule()
@@ -43,7 +44,7 @@ struct RuneResizeGrip: View {
             .simultaneousGesture(TapGesture(count: 2).onEnded(onReset))
             .help(help)
             .accessibilityElement()
-            .accessibilityLabel("Resize")
+            .accessibilityLabel(language.text(.resizeGripLabel))
             .accessibilityHint(help)
     }
 }

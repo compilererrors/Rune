@@ -40,6 +40,26 @@ enum RuneAppearanceTheme: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The title shown in the interface. Theme names that are proper names
+    /// stay the same in every language.
+    func localizedTitle(_ language: RuneLanguage) -> String {
+        switch self {
+        case .native: return language.text(.themeNative)
+        case .contrastDark: return language.text(.themeContrastDark)
+        case .contrastLight: return language.text(.themeContrastLight)
+        case .aurora, .graphiteBlue, .emberGlass, .mossTerminal, .fjord, .paper, .daylight: return title
+        }
+    }
+
+    func localizedSourceSummary(_ language: RuneLanguage) -> String {
+        switch self {
+        case .native:
+            return language.text(.themeSourceSystemColors)
+        case .aurora, .graphiteBlue, .emberGlass, .mossTerminal, .fjord, .paper, .daylight, .contrastDark, .contrastLight:
+            return language.text(.themeSourceRune)
+        }
+    }
+
     var preferredColorScheme: ColorScheme? {
         switch self {
         case .native:
@@ -334,6 +354,18 @@ enum RuneAppearanceTheme: String, CaseIterable, Identifiable {
 
     static func resolved(_ rawValue: String) -> RuneResolvedTheme {
         RuneThemeCatalog.resolve(rawValue)
+    }
+}
+
+extension RuneResolvedTheme {
+    /// The title shown in the interface; `title` stays the stored name.
+    func localizedTitle(_ language: RuneLanguage = .current) -> String {
+        builtin?.localizedTitle(language) ?? title
+    }
+
+    /// Built-in themes name their source; every other theme comes from a file.
+    func localizedSourceSummary(_ language: RuneLanguage = .current) -> String {
+        builtin?.localizedSourceSummary(language) ?? language.text(.themeSourceCustom)
     }
 }
 

@@ -64,11 +64,12 @@ final class FavoritePodPickerTests: XCTestCase {
             ),
         ]
 
-        XCTAssertEqual(Set(actions.map(\.accessibilityLabel)).count, actions.count)
-        XCTAssertEqual(actions[0].accessibilityLabel, "Add selected pod synthetic-api-pod to favorites")
-        XCTAssertEqual(actions[1].accessibilityLabel, "Remove selected pod synthetic-api-pod from favorites")
-        XCTAssertEqual(actions[2].accessibilityLabel, "Add pod synthetic-api-pod to favorites")
-        XCTAssertEqual(actions[3].accessibilityLabel, "Remove pod synthetic-api-pod from favorites")
+        let labels = actions.map { $0.accessibilityLabel(in: .english) }
+        XCTAssertEqual(Set(labels).count, actions.count)
+        XCTAssertEqual(labels[0], "Add selected pod synthetic-api-pod to favorites")
+        XCTAssertEqual(labels[1], "Remove selected pod synthetic-api-pod from favorites")
+        XCTAssertEqual(labels[2], "Add pod synthetic-api-pod to favorites")
+        XCTAssertEqual(labels[3], "Remove pod synthetic-api-pod from favorites")
     }
 
     func testPickerRoutesBothFavoritePlacementsThroughRuneIconButton() throws {

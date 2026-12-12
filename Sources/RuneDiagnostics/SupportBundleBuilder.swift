@@ -345,7 +345,8 @@ public extension SupportBundleRequest {
         requestMetrics: [SupportBundleRequestMetric] = [],
         requestMetricsSummary: SupportBundleRequestMetricsSummary? = nil,
         requestMetricGroups: [SupportBundleRequestMetricGroup] = [],
-        cloudImportDiagnostic: SupportBundleCloudImportDiagnostic? = nil
+        cloudImportDiagnostic: SupportBundleCloudImportDiagnostic? = nil,
+        englishText: @escaping (String) -> String = { $0 }
     ) -> SupportBundleRequest {
         // The audit log and port-forwards outlive a context switch, so the
         // names of the other contexts are redacted with the selected one.
@@ -353,7 +354,8 @@ public extension SupportBundleRequest {
             redactedIdentifiers: [state.selectedContext?.name].compactMap { $0 },
             otherContextNames: state.contexts.map(\.name)
                 + state.writeAuditLog.map(\.contextName)
-                + state.portForwardSessions.map(\.contextName)
+                + state.portForwardSessions.map(\.contextName),
+            englishText: englishText
         )
         let selectedSecret = selectedResourceKind?.lowercased() == "secret"
 
@@ -395,9 +397,17 @@ public extension SupportBundleRequest {
         /// Every name to replace with its placeholder, longest first, so a
         /// name that contains another is replaced whole.
         private let contextNameReplacements: [(name: String, placeholder: String)]
+        /// Turns text Rune wrote in the interface language back into English:
+        /// support reads the bundle, whatever language the app shows.
+        private let englishText: (String) -> String
 
-        init(redactedIdentifiers: [String], otherContextNames: [String] = []) {
+        init(
+            redactedIdentifiers: [String],
+            otherContextNames: [String] = [],
+            englishText: @escaping (String) -> String = { $0 }
+        ) {
             self.redactedIdentifiers = redactedIdentifiers
+            self.englishText = englishText
             let selected = Set(redactedIdentifiers.filter { !$0.isEmpty })
             let others = Set(otherContextNames.filter { !$0.isEmpty }).subtracting(selected)
             contextNameReplacements = (
@@ -629,7 +639,7 @@ public extension SupportBundleRequest {
                 remotePort: session.remotePort,
                 address: session.address,
                 status: session.status,
-                lastMessage: sanitizedText(session.lastMessage)
+                lastMessage: sanitizedText(englishText(session.lastMessage))
             )
         }
 
@@ -647,9 +657,9 @@ public extension SupportBundleRequest {
         func sanitizedAuthDoctorCheck(_ check: RuneHealthCheck) -> RuneHealthCheck {
             RuneHealthCheck(
                 id: check.id,
-                title: sanitizedText(check.title),
+                title: sanitizedText(englishText(check.title)),
                 status: check.status,
-                message: sanitizedText(check.message)
+                message: sanitizedText(englishText(check.message))
             )
         }
 
@@ -713,7 +723,7 @@ public extension SupportBundleRequest {
             _ entry: (key: RuneResourceListFamily, value: RuneResourceListFreshness),
             selectedNamespace: String
         ) -> SupportBundleResourceListFreshness {
-            var message = entry.value.message.replacingOccurrences(of: " / ", with: " namespace ")
+            var message = englishText(entry.value.message).replacingOccurrences(of: " / ", with: " namespace ")
             let namespace = selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
             if !namespace.isEmpty {
                 message = message.replacingOccurrences(of: namespace, with: "<namespace>")

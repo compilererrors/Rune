@@ -18,11 +18,11 @@ extension RuneAppViewModel {
         pendingKubeConfigContextRemoval = nil
         pendingKubeConfigContextRemovalScope = nil
         guard context.name != demoContextName else {
-            state.setError(RuneError.invalidInput(message: "The demo context is controlled in Settings and has no kubeconfig entry to remove."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.contextRemovalDemoContext)))
             return
         }
         guard !state.resourceYAMLHasUnsavedEdits else {
-            state.setError(RuneError.invalidInput(message: "Finish or discard the unsaved YAML edit before changing kubeconfig."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.contextRemovalUnsavedYAMLEdit)))
             return
         }
         do {
@@ -33,13 +33,13 @@ extension RuneAppViewModel {
                 from: sources
             )
             guard try ReviewedKubeConfigSourceIdentity(sources: sources) == identity else {
-                throw RuneError.invalidInput(message: "The kubeconfig changed while preparing this review. Review removal again.")
+                throw RuneError.invalidInput(message: RuneLanguage.current.text(.contextRemovalKubeconfigChangedWhilePreparing))
             }
             pendingKubeConfigContextRemovalScope = PendingKubeConfigContextRemovalScope(sources: sources, identity: identity)
             pendingKubeConfigContextRemoval = preview
             state.clearError()
         } catch {
-            diagnostics.log("kubeconfig context removal preview failed: \(error.localizedDescription)")
+            diagnostics.log("kubeconfig context removal preview failed: \(error.runeSupportDescription)")
             state.setError(error)
         }
     }
@@ -55,7 +55,7 @@ extension RuneAppViewModel {
         guard let pending = pendingKubeConfigContextRemoval,
               !isRemovingKubeConfigContext else { return }
         guard !state.resourceYAMLHasUnsavedEdits else {
-            let message = "Finish or discard the unsaved YAML edit before changing kubeconfig."
+            let message = RuneLanguage.current.text(.contextRemovalUnsavedYAMLEdit)
             kubeConfigContextRemovalError = message
             state.setError(RuneError.invalidInput(message: message))
             return
@@ -64,7 +64,7 @@ extension RuneAppViewModel {
         guard let scope = pendingKubeConfigContextRemovalScope,
               state.kubeConfigSources == scope.sources,
               (try? ReviewedKubeConfigSourceIdentity(sources: scope.sources)) == scope.identity else {
-            kubeConfigContextRemovalError = "The local kubeconfig changed after this review. Cancel and review removal again."
+            kubeConfigContextRemovalError = RuneLanguage.current.text(.contextRemovalKubeconfigChangedAfterReview)
             return
         }
         kubeConfigContextRemovalError = nil
@@ -75,7 +75,7 @@ extension RuneAppViewModel {
             do {
                 guard self.state.kubeConfigSources == scope.sources,
                       try ReviewedKubeConfigSourceIdentity(sources: scope.sources) == scope.identity else {
-                    self.kubeConfigContextRemovalError = "The local kubeconfig changed after this review. Cancel and review removal again."
+                    self.kubeConfigContextRemovalError = RuneLanguage.current.text(.contextRemovalKubeconfigChangedAfterReview)
                     return
                 }
                 // Read before the entries are gone: the Keychain profile bound
@@ -99,7 +99,7 @@ extension RuneAppViewModel {
                         try await self.nativeAuthConfigurator.removeProfile(for: storedCredentialBindingID)
                     } catch {
                         self.diagnostics.log(
-                            "stored credentials of the removed context could not be deleted: \(error.localizedDescription)"
+                            "stored credentials of the removed context could not be deleted: \(error.runeSupportDescription)"
                         )
                     }
                 }
@@ -108,8 +108,8 @@ extension RuneAppViewModel {
                 )
                 _ = try await self.syncKubeConfigSourcesFromDiscovery(reason: "context-removal")
             } catch {
-                self.kubeConfigContextRemovalError = "Rune could not update the local kubeconfig. Check file access and file validity, then try again."
-                self.diagnostics.log("kubeconfig context removal failed: \(error.localizedDescription)")
+                self.kubeConfigContextRemovalError = RuneLanguage.current.text(.contextRemovalCouldNotUpdateKubeconfig)
+                self.diagnostics.log("kubeconfig context removal failed: \(error.runeSupportDescription)")
                 self.state.setError(error)
             }
         }

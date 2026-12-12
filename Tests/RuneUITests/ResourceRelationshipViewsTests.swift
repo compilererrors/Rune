@@ -104,14 +104,14 @@ final class ResourceRelationshipViewsTests: XCTestCase {
         XCTAssertTrue(source.contains("ScrollView(.vertical)"))
         XCTAssertTrue(source.contains("rowCount > ResourceRelationshipLayoutMetrics.maximumVisibleRows"))
         XCTAssertTrue(source.contains("guard let rowCount else { return false }"))
-        XCTAssertTrue(source.contains("ResourceRelationshipSection(title: \"Related Pods\", rowCount: pods.count)"))
-        XCTAssertTrue(source.contains("ResourceRelationshipSection(title: \"Related Events\", rowCount: events.count)"))
+        XCTAssertTrue(source.contains("ResourceRelationshipSection(title: language.text(.relatedPods), rowCount: pods.count)"))
+        XCTAssertTrue(source.contains("ResourceRelationshipSection(title: language.text(.relatedEvents), rowCount: events.count)"))
         XCTAssertTrue(source.contains("maxHeight: ResourceRelationshipLayoutMetrics.maximumListHeight"))
         XCTAssertTrue(source.contains(".frame(maxWidth: .infinity, minHeight: Self.minimumHeight"))
         XCTAssertTrue(source.contains(".contentShape(Rectangle())"))
         XCTAssertTrue(source.contains(".accessibilityLabel(title)"))
         XCTAssertTrue(source.contains(".accessibilityValue(subtitle)"))
-        XCTAssertTrue(source.contains(".accessibilityHint(\"Opens the related resource in the inspector\")"))
+        XCTAssertTrue(source.contains(".accessibilityHint(language.text(.openRelatedResourceHint))"))
     }
 
     @MainActor

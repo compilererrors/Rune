@@ -60,12 +60,12 @@ final class AddClusterProviderCredentialFieldTests: XCTestCase {
         XCTAssertTrue(rootSource.contains("presentation.credentialSectionTitle"))
         XCTAssertTrue(rootSource.contains("addClusterProviderAdvancedImportSection("))
         XCTAssertTrue(rootSource.contains("isAddClusterProviderAdvancedImportExpanded"))
-        XCTAssertTrue(rootSource.contains("Label(\"Advanced\", systemImage: \"slider.horizontal.3\")"))
+        XCTAssertTrue(rootSource.contains("Label(appString(.addClusterAdvanced), systemImage: \"slider.horizontal.3\")"))
         XCTAssertTrue(rootSource.contains("addClusterProviderRecommendedPath("))
-        XCTAssertTrue(rootSource.contains("Text(\"Recommended\")"))
-        XCTAssertTrue(rootSource.contains("RuneDisclosureSection(\n                                    \"Help & tools\""))
-        XCTAssertTrue(rootSource.contains("Text(\"Optional\")"))
-        XCTAssertTrue(rootSource.contains("addClusterProviderFormSection(\"Tools\")"))
+        XCTAssertTrue(rootSource.contains("Text(appString(.addClusterRecommended))"))
+        XCTAssertTrue(rootSource.contains("RuneDisclosureSection(\n                                    appString(.addClusterHelpAndTools)"))
+        XCTAssertTrue(rootSource.contains("Text(appString(.addClusterOptional))"))
+        XCTAssertTrue(rootSource.contains("addClusterProviderFormSection(appString(.addClusterTools))"))
         XCTAssertTrue(providerRegion.contains("AddClusterProviderCredentialGrid(fields: fields)"))
         XCTAssertTrue(providerRegion.contains("presentation.credentialFields(excluding: sharedFields)"))
         XCTAssertTrue(providerRegion.contains("providerCredentialInput(field)"))
@@ -137,10 +137,10 @@ final class AddClusterProviderCredentialFieldTests: XCTestCase {
             manualRegion.components(separatedBy: "AddClusterProviderCredentialField(").count - 1,
             4
         )
-        XCTAssertTrue(manualRegion.contains("title: \"Context name\",\n                    isRequired: true"))
-        XCTAssertTrue(manualRegion.contains("title: \"Server URL\",\n                    isRequired: true"))
-        XCTAssertTrue(manualRegion.contains("title: \"Namespace\",\n                    isRequired: false"))
-        XCTAssertTrue(manualRegion.contains("title: \"Bearer token\",\n                    isRequired: true"))
+        XCTAssertTrue(manualRegion.contains("title: language.text(.addClusterFieldContextName),\n                    isRequired: true"))
+        XCTAssertTrue(manualRegion.contains("title: language.text(.addClusterFieldServerURL),\n                    isRequired: true"))
+        XCTAssertTrue(manualRegion.contains("title: language.text(.addClusterFieldNamespace),\n                    isRequired: false"))
+        XCTAssertTrue(manualRegion.contains("title: language.text(.addClusterFieldBearerToken),\n                    isRequired: true"))
         let accessibilityIdentifiers = [
             "rune.add-cluster.manual-field.context-name",
             "rune.add-cluster.manual-field.server-url",
@@ -155,9 +155,9 @@ final class AddClusterProviderCredentialFieldTests: XCTestCase {
                 "Every manual credential control needs one stable accessibility identity; the secure field repeats it directly for AppKit."
             )
         }
-        XCTAssertTrue(manualRegion.contains("SecureField(\"Required token\""))
-        XCTAssertTrue(manualRegion.contains(".accessibilityLabel(\"Bearer token\")"))
-        XCTAssertTrue(manualRegion.contains(".accessibilityHint(\"Required field\")"))
+        XCTAssertTrue(manualRegion.contains("SecureField(language.text(.addClusterRequiredTokenPlaceholder)"))
+        XCTAssertTrue(manualRegion.contains(".accessibilityLabel(language.text(.addClusterFieldBearerToken))"))
+        XCTAssertTrue(manualRegion.contains(".accessibilityHint(language.text(.addClusterRequiredFieldHint))"))
         XCTAssertTrue(
             manualRegion.contains(
                 ".accessibilityIdentifier(\"rune.add-cluster.manual-field.bearer-token\")"
@@ -166,7 +166,7 @@ final class AddClusterProviderCredentialFieldTests: XCTestCase {
         XCTAssertFalse(popoverSource.contains("private func manualField"))
 
         XCTAssertTrue(componentSource.contains("init(\n        title: String,\n        isRequired: Bool,"))
-        XCTAssertTrue(componentSource.contains("isRequired ? \"Required field\" : \"Optional field\""))
+        XCTAssertTrue(componentSource.contains("isRequired ? .addClusterRequiredFieldHint : .addClusterOptionalFieldHint"))
         XCTAssertTrue(componentSource.contains("fieldAccessibilityIdentifier = accessibilityIdentifier"))
     }
 

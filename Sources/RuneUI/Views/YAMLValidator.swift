@@ -17,6 +17,10 @@ struct YAMLValidationTarget: Equatable, Sendable {
 /// Pure and thread-safe: the view model runs it off the main thread after a
 /// short debounce and only publishes results for the text that is current.
 enum YAMLValidator {
+    /// Messages Rune writes follow the interface language; libyaml's own
+    /// problem text and field paths stay as they are.
+    private static var language: RuneLanguage { .current }
+
     static func validate(_ text: String, target: YAMLValidationTarget? = nil) -> [YAMLValidationIssue] {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         let index = YAMLValidationLineIndex(text)
@@ -68,14 +72,17 @@ enum YAMLValidator {
              let .composer(context, problem, mark, _):
             var message = sentence(problem)
             if let context, context.mark.line != mark.line {
-                message += " (\(context.text) on line \(context.mark.line))"
+                // libyaml's own problem and context text stay as they are.
+                message = language.text(.yamlSyntaxProblemWithContext, [
+                    "problem": message,
+                    "context": context.text,
+                    "line": "\(context.mark.line)"
+                ])
             }
             return issue(.syntax, .error, message, line: mark.line, column: mark.column, index: index)
         case let .duplicatedKeysInMapping(duplicates, context):
             let names = duplicates.map { "“\($0)”" }.joined(separator: ", ")
-            let message = duplicates.count == 1
-                ? "Duplicate key \(names); each key may appear once in a mapping"
-                : "Duplicate keys \(names); each key may appear once in a mapping"
+            let message = language.text(duplicates.count == 1 ? .yamlDuplicateKey : .yamlDuplicateKeys, ["keys": names])
             return issue(.syntax, .error, message, line: context.mark.line, column: context.mark.column, index: index)
         case let .reader(problem, offset, _, _):
             if let offset, let position = index.position(forUTF8Offset: offset) {
@@ -94,7 +101,7 @@ enum YAMLValidator {
         var column = 1
         for scalar in index.lineText(line).unicodeScalars {
             if scalar == "\t" {
-                return issue(.syntax, .error, "Tabs are not allowed in YAML indentation.", line: line, column: column, index: index, length: 1)
+                return issue(.syntax, .error, language.text(.yamlTabsInIndentation), line: line, column: column, index: index, length: 1)
             }
             if scalar != " " { return nil }
             column += 1
@@ -106,25 +113,25 @@ enum YAMLValidator {
 
     private static func kubernetesIssues(in root: Node, target: YAMLValidationTarget?, index: YAMLValidationLineIndex) -> [YAMLValidationIssue] {
         guard let mapping = root.mapping else {
-            return [issue(.kubernetes, .error, "A Kubernetes manifest must be a mapping with apiVersion, kind and metadata", at: root.mark, index: index)]
+            return [issue(.kubernetes, .error, language.text(.yamlManifestMustBeMapping), at: root.mark, index: index)]
         }
         var issues: [YAMLValidationIssue] = []
         let start = root.mark
 
-        func requireString(_ key: String, example: String) -> Node? {
+        func requireString(_ key: String, notStringMessage: RuneLocalizedStringKey) -> Node? {
             guard let node = mapping[key] else {
-                issues.append(issue(.kubernetes, .error, "Missing \(key)", at: start, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(.yamlMissingField, ["field": key]), at: start, index: index))
                 return nil
             }
             guard node.isPlainStringLike else {
-                issues.append(issue(.kubernetes, .error, "\(key) must be a string, for example \(example)", at: node.mark, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(notStringMessage), at: node.mark, index: index))
                 return nil
             }
             return node
         }
 
-        _ = requireString("apiVersion", example: "v1 or apps/v1")
-        let kindNode = requireString("kind", example: "Deployment")
+        _ = requireString("apiVersion", notStringMessage: .yamlAPIVersionMustBeString)
+        let kindNode = requireString("kind", notStringMessage: .yamlKindMustBeString)
 
         var nameNode: Node?
         var namespaceNode: Node?
@@ -133,14 +140,14 @@ enum YAMLValidator {
                 nameNode = metadataMapping["name"]
                 namespaceNode = metadataMapping["namespace"]
                 if nameNode == nil, metadataMapping["generateName"] == nil {
-                    issues.append(issue(.kubernetes, .error, "Missing metadata.name", at: metadata.mark, index: index))
+                    issues.append(issue(.kubernetes, .error, language.text(.yamlMissingField, ["field": "metadata.name"]), at: metadata.mark, index: index))
                 } else if let nameNode, !nameNode.isPlainStringLike {
-                    issues.append(issue(.kubernetes, .error, "metadata.name must be a string", at: nameNode.mark, index: index))
+                    issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeString, ["field": "metadata.name"]), at: nameNode.mark, index: index))
                 }
                 for field in ["labels", "annotations"] {
                     guard let node = metadataMapping[field] else { continue }
                     guard let values = node.mapping else {
-                        issues.append(issue(.kubernetes, .error, "metadata.\(field) must be a mapping of strings", at: node.mark, index: index))
+                        issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeStringMapping, ["field": "metadata.\(field)"]), at: node.mark, index: index))
                         continue
                     }
                     for (key, value) in values where !value.isPlainStringLike {
@@ -150,23 +157,23 @@ enum YAMLValidator {
                         if value.null != nil {
                             issues.append(issue(
                                 .kubernetes, .warning,
-                                "metadata.\(field).\(keyText) has no value; write \"\" for an empty string",
+                                language.text(.yamlFieldHasNoValue, ["field": "metadata.\(field).\(keyText)"]),
                                 at: key.mark, index: index
                             ))
                         } else {
                             issues.append(issue(
                                 .kubernetes, .error,
-                                "metadata.\(field).\(keyText) must be a string; quote the value",
+                                language.text(.yamlFieldMustBeQuotedString, ["field": "metadata.\(field).\(keyText)"]),
                                 at: value.mark, index: index
                             ))
                         }
                     }
                 }
             } else {
-                issues.append(issue(.kubernetes, .error, "metadata must be a mapping", at: metadata.mark, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeMapping, ["field": "metadata"]), at: metadata.mark, index: index))
             }
         } else {
-            issues.append(issue(.kubernetes, .error, "Missing metadata", at: start, index: index))
+            issues.append(issue(.kubernetes, .error, language.text(.yamlMissingField, ["field": "metadata"]), at: start, index: index))
         }
 
         if let spec = mapping["spec"]?.mapping {
@@ -175,13 +182,13 @@ enum YAMLValidator {
 
         if let target {
             if let kindNode, let kind = kindNode.string, kind != target.kind {
-                issues.append(issue(.kubernetes, .error, "kind is \(kind), but this editor updates a \(target.kind)", at: kindNode.mark, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(.yamlKindMismatch, ["kind": kind, "expected": target.kind]), at: kindNode.mark, index: index))
             }
             if let nameNode, let name = nameNode.string, name != target.name {
-                issues.append(issue(.kubernetes, .error, "metadata.name is \(name), but this editor updates \(target.name)", at: nameNode.mark, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(.yamlNameMismatch, ["name": name, "expected": target.name]), at: nameNode.mark, index: index))
             }
             if let expected = target.namespace, let namespaceNode, let namespace = namespaceNode.string, namespace != expected {
-                issues.append(issue(.kubernetes, .error, "metadata.namespace is \(namespace), but this resource is in \(expected)", at: namespaceNode.mark, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(.yamlNamespaceMismatch, ["namespace": namespace, "expected": expected]), at: namespaceNode.mark, index: index))
             }
         }
         return issues
@@ -192,34 +199,34 @@ enum YAMLValidator {
     private static func specIssues(_ spec: Node.Mapping, path: String, index: YAMLValidationLineIndex) -> [YAMLValidationIssue] {
         var issues: [YAMLValidationIssue] = []
         if let replicas = spec["replicas"], replicas.int == nil {
-            issues.append(issue(.kubernetes, .error, "\(path).replicas must be a whole number", at: replicas.mark, index: index))
+            issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeWholeNumber, ["field": "\(path).replicas"]), at: replicas.mark, index: index))
         }
         for field in ["containers", "initContainers"] {
             guard let node = spec[field] else { continue }
             guard let containers = node.sequence else {
-                issues.append(issue(.kubernetes, .error, "\(path).\(field) must be a list", at: node.mark, index: index))
+                issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeList, ["field": "\(path).\(field)"]), at: node.mark, index: index))
                 continue
             }
             for (position, container) in containers.enumerated() {
                 let itemPath = "\(path).\(field)[\(position)]"
                 guard let containerMapping = container.mapping else {
-                    issues.append(issue(.kubernetes, .error, "\(itemPath) must be a mapping with name and image", at: container.mark, index: index))
+                    issues.append(issue(.kubernetes, .error, language.text(.yamlContainerMustBeMapping, ["field": itemPath]), at: container.mark, index: index))
                     continue
                 }
                 if containerMapping["name"] == nil {
-                    issues.append(issue(.kubernetes, .error, "\(itemPath) is missing name", at: container.mark, index: index))
+                    issues.append(issue(.kubernetes, .error, language.text(.yamlContainerMissingName, ["field": itemPath]), at: container.mark, index: index))
                 }
                 if containerMapping["image"] == nil {
-                    issues.append(issue(.kubernetes, .warning, "\(itemPath) has no image", at: container.mark, index: index))
+                    issues.append(issue(.kubernetes, .warning, language.text(.yamlContainerMissingImage, ["field": itemPath]), at: container.mark, index: index))
                 }
                 if let ports = containerMapping["ports"] {
                     guard let portList = ports.sequence else {
-                        issues.append(issue(.kubernetes, .error, "\(itemPath).ports must be a list", at: ports.mark, index: index))
+                        issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeList, ["field": "\(itemPath).ports"]), at: ports.mark, index: index))
                         continue
                     }
                     for (portPosition, port) in portList.enumerated() {
                         if let containerPort = port.mapping?["containerPort"], containerPort.int == nil {
-                            issues.append(issue(.kubernetes, .error, "\(itemPath).ports[\(portPosition)].containerPort must be a number", at: containerPort.mark, index: index))
+                            issues.append(issue(.kubernetes, .error, language.text(.yamlFieldMustBeNumber, ["field": "\(itemPath).ports[\(portPosition)].containerPort"]), at: containerPort.mark, index: index))
                         }
                     }
                 }

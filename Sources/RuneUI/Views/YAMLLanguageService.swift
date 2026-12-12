@@ -189,7 +189,7 @@ enum YAMLLanguageService {
                 issues.append(YAMLValidationIssue(
                     source: .kubernetes,
                     severity: .error,
-                    message: "ManagedFields ownership key is aligned with fieldsV1. Indent it under fieldsV1 or hide managed fields before editing.",
+                    message: RuneLanguage.current.text(.yamlManagedFieldsOwnershipMisaligned),
                     line: next.lineNumber,
                     column: next.indent + 1,
                     range: YAMLValidationRange(
@@ -277,7 +277,7 @@ enum YAMLLanguageService {
 
             if character == YAMLServiceCharacter.rightBracket || character == YAMLServiceCharacter.rightBrace {
                 guard let last = stack.last else {
-                    issues.append(delimiterIssue(source: source, offset: index, message: "Unexpected closing '\(String(Character(UnicodeScalar(character)!)))'."))
+                    issues.append(delimiterIssue(source: source, offset: index, message: RuneLanguage.current.text(.yamlUnexpectedClosing, ["character": String(Character(UnicodeScalar(character)!))])))
                     continue
                 }
 
@@ -287,7 +287,7 @@ enum YAMLLanguageService {
                 if last.character == expected {
                     stack.removeLast()
                 } else {
-                    issues.append(delimiterIssue(source: source, offset: index, message: "Mismatched closing '\(String(Character(UnicodeScalar(character)!)))'."))
+                    issues.append(delimiterIssue(source: source, offset: index, message: RuneLanguage.current.text(.yamlMismatchedClosing, ["character": String(Character(UnicodeScalar(character)!))])))
                 }
             }
         }
@@ -297,7 +297,7 @@ enum YAMLLanguageService {
                 delimiterIssue(
                     source: source,
                     offset: item.offset,
-                    message: "Unclosed '\(String(Character(UnicodeScalar(item.character)!)))' flow collection."
+                    message: RuneLanguage.current.text(.yamlUnclosedFlowCollection, ["character": String(Character(UnicodeScalar(item.character)!))])
                 )
             )
         }

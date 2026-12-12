@@ -271,8 +271,11 @@ final class RuneThemeWorkflowTests: XCTestCase {
             encoding: .utf8
         )
 
-        XCTAssertTrue(preferencesSource.contains("Theme JSON files"))
-        XCTAssertTrue(preferencesSource.contains("compatible theme files"))
+        XCTAssertTrue(preferencesSource.contains("Text(settingsString(.settingsThemeJSONFiles))"))
+        XCTAssertTrue(preferencesSource.contains("Text(settingsString(.settingsThemeJSONFilesDetail))"))
+        XCTAssertEqual(RuneLanguage.english.text(.settingsThemeJSONFiles), "Theme JSON files")
+        XCTAssertTrue(RuneLanguage.english.text(.settingsThemeJSONFilesDetail).contains("compatible theme files"))
+        XCTAssertFalse(RuneLanguage.english.text(.settingsCustomThemesHelp).contains("VS Code"))
         XCTAssertFalse(preferencesSource.contains("Zed JSON themes"))
         XCTAssertFalse(preferencesSource.contains("VS Code"))
     }

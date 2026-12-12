@@ -61,10 +61,10 @@ struct InspectorFindIndex: Equatable, Sendable {
         return min(max(index, 0), ranges.count - 1)
     }
 
-    func statusText(selectedIndex: Int) -> String {
+    func statusText(selectedIndex: Int, language: RuneLanguage = .current) -> String {
         guard !query.isEmpty else { return "" }
-        guard !ranges.isEmpty else { return "No matches" }
-        return "\(clampedIndex(selectedIndex) + 1) of \(ranges.count)"
+        guard !ranges.isEmpty else { return language.text(.findNoMatches) }
+        return language.text(.matchPosition, ["index": "\(clampedIndex(selectedIndex) + 1)", "total": "\(ranges.count)"])
     }
 
     func matchLineNumber(selectedIndex: Int) -> Int? {
@@ -85,6 +85,7 @@ struct InspectorFindBar: View {
     @State private var isJumpPopoverPresented = false
     @State private var jumpText = ""
     @FocusState private var isFocused: Bool
+    @Environment(\.runeLanguage) private var language
 
     init(
         placeholder: String,
@@ -105,7 +106,7 @@ struct InspectorFindBar: View {
     }
 
     var body: some View {
-        RuneFindBarChrome("Inspector find controls") {
+        RuneFindBarChrome(language.text(.findControlsAccessibility)) {
             searchField
         } secondary: {
             navigationControls
@@ -160,10 +161,10 @@ struct InspectorFindBar: View {
             .popover(isPresented: $isJumpPopoverPresented, arrowEdge: .bottom) {
                 jumpToMatchPopover
             }
-            .help("Go to match number")
+            .help(language.text(.findGoToMatchHelp))
 
             RuneIconButton(
-                "Previous match",
+                language.text(.findPreviousMatch),
                 systemImage: "chevron.up",
                 isDisabled: searchIndex?.ranges.isEmpty != false
             ) {
@@ -171,7 +172,7 @@ struct InspectorFindBar: View {
             }
 
             RuneIconButton(
-                "Next match",
+                language.text(.findNextMatch),
                 systemImage: "chevron.down",
                 isDisabled: searchIndex?.ranges.isEmpty != false
             ) {
@@ -180,7 +181,7 @@ struct InspectorFindBar: View {
 
             RuneMatchCaseButton(isSelected: $matchCase)
 
-            RuneIconButton("Close find", systemImage: "xmark") {
+            RuneIconButton(language.text(.findClose), systemImage: "xmark") {
                 isPresented = false
                 query = ""
             }
@@ -198,18 +199,18 @@ struct InspectorFindBar: View {
 
     private var jumpToMatchPopover: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.inset) {
-            Text("Go to match")
+            Text(language.text(.findGoToMatchTitle))
                 .runeText(.headline)
 
             HStack(spacing: RuneSpacing.xs) {
-                TextField("Match", text: $jumpText)
+                TextField(language.text(.findMatchNumberPlaceholder), text: $jumpText)
                     .textFieldStyle(RuneFormTextFieldStyle())
                     .fontDesign(.monospaced)
                     .frame(width: 82)
                     .onSubmit(commitJump)
                     .runeTextInputCursor()
 
-                Text("of \(searchIndex?.ranges.count ?? 0)")
+                Text(language.text(.findOfTotal, ["total": "\(searchIndex?.ranges.count ?? 0)"]))
                     .runeText(.micro, weight: .medium)
                     .foregroundStyle(.runeSecondary)
                     .monospacedDigit()
@@ -217,7 +218,7 @@ struct InspectorFindBar: View {
 
             HStack {
                 Spacer()
-                Button("Go", action: commitJump)
+                Button(language.text(.findGo), action: commitJump)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -248,7 +249,7 @@ struct InspectorFindBar: View {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedQuery.isEmpty else { return "" }
         guard let searchIndex else { return "…" }
-        return searchIndex.statusText(selectedIndex: selectedMatchIndex)
+        return searchIndex.statusText(selectedIndex: selectedMatchIndex, language: language)
     }
 }
 

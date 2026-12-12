@@ -10,6 +10,7 @@ struct KubernetesConnectionOnboardingView: View {
     let onImportFolder: () -> Void
     let onUseDefault: () -> Void
     let onShowMoreOptions: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.sm) {
@@ -22,17 +23,17 @@ struct KubernetesConnectionOnboardingView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                    Text("Connect Kubernetes")
+                    Text(language.text(.onboardingConnectKubernetes))
                         .runeText(.title, weight: .bold)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Import a kubeconfig to load contexts, namespaces, and resources. Rune reviews the file before saving anything.")
+                    Text(language.text(.onboardingIntro))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Toggle("Favorite imported contexts", isOn: $favoriteImportedContexts)
+            Toggle(language.text(.addClusterFavoriteImportedContexts), isOn: $favoriteImportedContexts)
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
                 .runeText(.micro)
@@ -59,36 +60,36 @@ struct KubernetesConnectionOnboardingView: View {
 
     private var importButton: some View {
         Button(action: onImportFile) {
-            Label("Import Kubeconfig…", systemImage: "doc.badge.plus")
+            Label(language.text(.onboardingImportKubeconfig), systemImage: "doc.badge.plus")
                 .runeMinimumInteractiveTarget()
         }
         .accessibilityIdentifier("rune.onboarding.import-kubeconfig")
         .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
         .keyboardShortcut(.defaultAction)
-        .help("Choose one or more kubeconfig files and review them before import")
+        .help(language.text(.onboardingImportKubeconfigHelp))
     }
 
     private var connectionMethodsMenu: some View {
         RuneToolbarMenu {
             Button(action: onPaste) {
-                Label("Paste Kubeconfig", systemImage: "doc.on.clipboard")
+                Label(language.text(.menuPasteKubeconfig), systemImage: "doc.on.clipboard")
             }
             .accessibilityIdentifier("rune.onboarding.paste-kubeconfig")
             Button(action: onImportFolder) {
-                Label("Import Folder…", systemImage: "folder.badge.plus")
+                Label(language.text(.onboardingImportFolder), systemImage: "folder.badge.plus")
             }
             Button(action: onUseDefault) {
-                Label("Use Default Kubeconfig", systemImage: "folder.badge.gearshape")
+                Label(language.text(.onboardingUseDefaultKubeconfig), systemImage: "folder.badge.gearshape")
             }
             Divider()
             Button(action: onShowMoreOptions) {
-                Label("Provider or Manual Setup…", systemImage: "ellipsis.circle")
+                Label(language.text(.onboardingProviderOrManualSetup), systemImage: "ellipsis.circle")
             }
         } label: {
-            Label("Other Connection Methods", systemImage: "ellipsis.circle")
+            Label(language.text(.onboardingOtherConnectionMethods), systemImage: "ellipsis.circle")
                 .runeMinimumInteractiveTarget()
         }
         .accessibilityIdentifier("rune.onboarding.connection-methods")
-        .help("Paste, import a folder, use the default kubeconfig, or configure a provider")
+        .help(language.text(.onboardingOtherConnectionMethodsHelp))
     }
 }

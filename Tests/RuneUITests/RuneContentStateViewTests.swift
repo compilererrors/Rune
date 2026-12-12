@@ -121,11 +121,11 @@ final class RuneContentStateViewTests: XCTestCase {
         )
 
         XCTAssertTrue(logs.contains(".loading("))
-        XCTAssertTrue(logs.contains(".retryableError(title: \"Could not load logs\""))
+        XCTAssertTrue(logs.contains(".retryableError(title: language.text(.logsCouldNotLoad)"))
         XCTAssertTrue(logs.contains("perform: onReload"))
         XCTAssertTrue(logs.contains(".empty(title: title, message: message)"))
         XCTAssertTrue(palette.contains(".filteredEmpty("))
-        XCTAssertTrue(palette.contains("RuneContentStateAction(\"Clear Search\""))
+        XCTAssertTrue(palette.contains("RuneContentStateAction(language.text(.clearSearch)"))
         XCTAssertTrue(events.contains("variant: .inline"))
         XCTAssertTrue(rollout.contains("variant: .card"))
     }

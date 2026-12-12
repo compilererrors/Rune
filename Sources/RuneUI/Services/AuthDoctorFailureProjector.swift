@@ -5,62 +5,62 @@ import RuneKube
 public enum AuthDoctorFailureProjector {
     /// Only the start of a message is read to classify it; the check still carries the whole message.
     private static let maximumDiagnosticCharacters = 192
-    private static let nativeAuthChecks = [
+    private static var nativeAuthChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "native-auth-profile",
-            title: "Native authentication",
+            title: localized(.authDoctorNativeAuthentication),
             status: .failed,
-            message: "The selected context needs a connected native provider profile. Open Add Cluster, connect the matching provider credentials, and retry."
+            message: localized(.authDoctorNativeAuthProfileNeeded)
         )
-    ]
-    private static let authorizationChecks = [
+    ] }
+    private static var authorizationChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "api-authorization",
-            title: "API authorization",
+            title: localized(.authDoctorAPIAuthorization),
             status: .warning,
-            message: "The Kubernetes API returned an authorization failure. The context is reachable, but the active identity is missing permission for this request."
+            message: localized(.authDoctorAPIAuthorizationFailed)
         )
-    ]
-    private static let authenticationChecks = [
+    ] }
+    private static var authenticationChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "api-auth",
-            title: "API auth",
+            title: localized(.authDoctorAPIAuth),
             status: .failed,
-            message: "The Kubernetes API rejected the configured credentials. Refresh login credentials or review the selected kubeconfig user."
+            message: localized(.authDoctorAPIAuthRejected)
         )
-    ]
-    private static let clientCertificateChecks = [
+    ] }
+    private static var clientCertificateChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "client-certificate-auth",
-            title: "Client certificate auth",
+            title: localized(.authDoctorClientCertificateAuth),
             status: .failed,
-            message: "Kubeconfig client certificate authentication failed. Review the client certificate and key pair for the selected user, or refresh the kubeconfig credentials."
+            message: localized(.authDoctorClientCertificateAuthFailed)
         )
-    ]
-    private static let tlsChecks = [
+    ] }
+    private static var tlsChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "transport",
-            title: "API transport",
+            title: localized(.authDoctorAPITransport),
             status: .failed,
-            message: "TLS or custom CA verification failed while connecting to the Kubernetes API server."
+            message: localized(.authDoctorTLSFailed)
         )
-    ]
-    private static let proxyChecks = [
+    ] }
+    private static var proxyChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "transport",
-            title: "API transport",
+            title: localized(.authDoctorAPITransport),
             status: .failed,
-            message: "Proxy routing failed while connecting to the Kubernetes API server."
+            message: localized(.authDoctorProxyFailed)
         )
-    ]
-    private static let connectivityChecks = [
+    ] }
+    private static var connectivityChecks: [RuneHealthCheck] { [
         RuneHealthCheck(
             id: "transport",
-            title: "API transport",
+            title: localized(.authDoctorAPITransport),
             status: .failed,
-            message: "Rune could not reach the Kubernetes API server. Check DNS, network connectivity, VPN, or cluster endpoint availability."
+            message: localized(.authDoctorAPIUnreachable)
         )
-    ]
+    ] }
 
     /// Rune's checks for an error, each with the whole error as its detail, so the server's
     /// message stays visible under Rune's line.
@@ -85,7 +85,7 @@ public enum AuthDoctorFailureProjector {
             return withEndpointDiagnostic(trimmed, checks: [
                 RuneHealthCheck(
                     id: "exec-auth",
-                    title: "Exec auth",
+                    title: localized(.authDoctorExecAuth),
                     status: .failed,
                     message: execAuthMessage(lower)
                 )
@@ -168,41 +168,41 @@ public enum AuthDoctorFailureProjector {
         }
 
         if contains(text, "timed out") || contains(text, "timeout") {
-            return "Kubeconfig exec authentication timed out. Refresh provider login state or check whether the credential plugin is waiting on network or interactive input."
+            return localized(.authDoctorExecAuthTimedOut)
         }
 
         if contains(text, "not a valid execcredential json")
             || contains(text, "invalid json")
             || contains(text, "valid execcredential json") {
-            return "Kubeconfig exec authentication returned invalid ExecCredential JSON. Update or reconfigure the credential plugin."
+            return localized(.authDoctorExecAuthInvalidJSON)
         }
 
         if contains(text, "returned apiversion") && contains(text, "expected") {
-            return "Kubeconfig exec authentication returned an ExecCredential API version that does not match the kubeconfig entry."
+            return localized(.authDoctorExecAuthAPIVersionMismatch)
         }
 
         if contains(text, "missing status") {
-            return "Kubeconfig exec authentication returned an ExecCredential without status credentials."
+            return localized(.authDoctorExecAuthMissingStatus)
         }
 
         if contains(text, "incomplete client certificate")
             || contains(text, "missing token")
             || contains(text, "missing client certificate")
             || contains(text, "missing client key") {
-            return "Kubeconfig exec authentication returned incomplete credentials. The plugin must return a token or a complete client certificate and key."
+            return localized(.authDoctorExecAuthIncompleteCredentials)
         }
 
         if contains(text, "executable file not found")
             || contains(text, "no such file or directory")
             || contains(text, "not found") && contains(text, "kubeconfig exec auth") {
-            return "Kubeconfig exec authentication command could not be started. Install the provider CLI or fix the exec command path in kubeconfig."
+            return localized(.authDoctorExecAuthCommandNotStarted)
         }
 
         if contains(text, "command failed: kubeconfig exec auth") {
-            return "Kubeconfig exec authentication command returned an error. Refresh provider login state or review the credential plugin configuration."
+            return localized(.authDoctorExecAuthCommandFailed)
         }
 
-        return "Kubeconfig exec authentication failed before Rune could complete the API request. Check the provider login or credential plugin."
+        return localized(.authDoctorExecAuthFailed)
     }
 
     private static func isAuthenticationFailure(_ text: String) -> Bool {
@@ -268,6 +268,10 @@ public enum AuthDoctorFailureProjector {
             || contains(text, "no route to host")
     }
 
+    private static func localized(_ key: RuneLocalizedStringKey) -> String {
+        RuneLanguage.current.text(key)
+    }
+
     @inline(__always)
     private static func contains(_ lower: String, _ needle: String) -> Bool {
         (lower as NSString).range(of: needle).location != NSNotFound
@@ -281,9 +285,9 @@ public enum AuthDoctorFailureProjector {
         return checks + [
             RuneHealthCheck(
                 id: endpointCheckID,
-                title: "Failed API request",
+                title: localized(.authDoctorFailedAPIRequest),
                 status: .warning,
-                message: "Failed Kubernetes API request: \(endpoint)."
+                message: RuneLanguage.current.text(.authDoctorFailedAPIRequestMessage, ["endpoint": endpoint])
             )
         ]
     }

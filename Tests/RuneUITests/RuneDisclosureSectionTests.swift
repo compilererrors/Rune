@@ -196,20 +196,20 @@ final class RuneDisclosureSectionTests: XCTestCase {
             XCTAssertFalse(adopter.contains(".onTapGesture"), sourceURL.path)
         }
 
-        XCTAssertTrue(root.contains("RuneDisclosureSection(\n                            \"Command Details\""))
-        XCTAssertTrue(root.contains("RuneDisclosureSection(\n            \"Login Output\""))
+        XCTAssertTrue(root.contains("RuneDisclosureSection(\n                            appString(.addClusterCommandDetails)"))
+        XCTAssertTrue(root.contains("RuneDisclosureSection(\n            appString(.addClusterLoginOutput)"))
         XCTAssertTrue(root.contains("rune.add-cluster.provider.command-details"))
         XCTAssertTrue(root.contains("rune.add-cluster.provider.login-output"))
         XCTAssertTrue(root.contains("isAddClusterProviderCommandDetailsExpanded = false"))
         XCTAssertTrue(root.contains("isAddClusterProviderLoginOutputExpanded = false"))
-        XCTAssertTrue(addCluster.contains("RuneDisclosureSection(\n            \"Manual Token Server\""))
+        XCTAssertTrue(addCluster.contains("RuneDisclosureSection(\n            language.text(.addClusterManualTokenServer)"))
         XCTAssertEqual(importReview.components(separatedBy: "RuneDisclosureSection(").count - 1, 2)
         XCTAssertTrue(logs.contains("isExpanded: $isCompactSummaryExpanded"))
         XCTAssertTrue(overview.contains("RuneDisclosureRow("))
         XCTAssertTrue(yaml.contains("RuneDisclosureRow("))
 
         XCTAssertTrue(disclosure.contains(".contentShape(Rectangle())"))
-        XCTAssertTrue(disclosure.contains(".accessibilityValue(isExpanded ? \"Expanded\" : \"Collapsed\")"))
+        XCTAssertTrue(disclosure.contains(".accessibilityValue(language.text(isExpanded ? .disclosureExpanded : .disclosureCollapsed))"))
         XCTAssertTrue(disclosure.contains(".onKeyPress(.leftArrow)"))
         XCTAssertTrue(disclosure.contains(".onKeyPress(.rightArrow)"))
         XCTAssertTrue(disclosure.contains("return .ignored"))
@@ -224,11 +224,11 @@ final class RuneDisclosureSectionTests: XCTestCase {
         let root = try RuneRootViewSource.text()
 
         XCTAssertEqual(onboarding.components(separatedBy: ".runeMinimumInteractiveTarget()").count - 1, 2)
-        XCTAssertTrue(commandPalette.contains("Label(\"All Prefixes\", systemImage: \"questionmark.circle\")\n                .runeMinimumInteractiveTarget()"))
+        XCTAssertTrue(commandPalette.contains("Label(language.text(.paletteAllPrefixes), systemImage: \"questionmark.circle\")\n                .runeMinimumInteractiveTarget()"))
         XCTAssertTrue(inspectorFind.contains(".runeMinimumInteractiveTarget(minWidth: 74, alignment: .trailing)"))
         XCTAssertFalse(terminal.contains("height: 26"))
-        XCTAssertTrue(root.contains("RuneIconButton(\n                \"Previous operator resource page\""))
-        XCTAssertTrue(root.contains("RuneIconButton(\n                \"Next operator resource page\""))
+        XCTAssertTrue(root.contains("RuneIconButton(\n                appString(.operatorResourcePreviousPage)"))
+        XCTAssertTrue(root.contains("RuneIconButton(\n                appString(.operatorResourceNextPage)"))
         XCTAssertTrue(root.contains(".accessibilityIdentifier(\"rune.add-cluster.button\")\n        .buttonStyle(RuneCompactButtonStyle(role: .secondary))"))
     }
 

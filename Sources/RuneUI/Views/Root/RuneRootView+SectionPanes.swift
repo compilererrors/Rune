@@ -25,7 +25,7 @@ extension RuneRootView {
         switch module {
         case .pods:
             return OverviewCardPresentation(
-                title: "Pods",
+                title: interfaceLanguage.text(.pods),
                 count: viewModel.state.overviewPods.count,
                 symbol: "cube.box.fill",
                 tint: RuneCategoryColor.pods,
@@ -33,7 +33,7 @@ extension RuneRootView {
             )
         case .deployments:
             return OverviewCardPresentation(
-                title: "Deployments",
+                title: interfaceLanguage.text(.deployments),
                 count: viewModel.state.overviewDeploymentsCount,
                 symbol: "shippingbox.fill",
                 tint: RuneCategoryColor.deployments,
@@ -41,7 +41,7 @@ extension RuneRootView {
             )
         case .services:
             return OverviewCardPresentation(
-                title: "Services",
+                title: interfaceLanguage.text(.services),
                 count: viewModel.state.overviewServicesCount,
                 symbol: "point.3.connected.trianglepath.dotted",
                 tint: RuneCategoryColor.services,
@@ -49,7 +49,7 @@ extension RuneRootView {
             )
         case .ingresses:
             return OverviewCardPresentation(
-                title: "Ingresses",
+                title: interfaceLanguage.text(.ingresses),
                 count: viewModel.state.overviewIngressesCount,
                 symbol: "network",
                 tint: RuneCategoryColor.ingresses,
@@ -57,7 +57,7 @@ extension RuneRootView {
             )
         case .configMaps:
             return OverviewCardPresentation(
-                title: "ConfigMaps",
+                title: interfaceLanguage.text(.configMaps),
                 count: viewModel.state.overviewConfigMapsCount,
                 symbol: "doc.text.fill",
                 tint: RuneCategoryColor.configMaps,
@@ -65,7 +65,7 @@ extension RuneRootView {
             )
         case .cronJobs:
             return OverviewCardPresentation(
-                title: "CronJobs",
+                title: interfaceLanguage.text(.cronJobs),
                 count: viewModel.state.overviewCronJobsCount,
                 symbol: "calendar.badge.clock",
                 tint: RuneCategoryColor.cronJobs,
@@ -73,7 +73,7 @@ extension RuneRootView {
             )
         case .nodes:
             return OverviewCardPresentation(
-                title: "Nodes",
+                title: interfaceLanguage.text(.nodes),
                 count: viewModel.state.overviewNodesCount,
                 symbol: "server.rack",
                 tint: RuneCategoryColor.nodes,
@@ -81,7 +81,7 @@ extension RuneRootView {
             )
         case .events:
             return OverviewCardPresentation(
-                title: "Events",
+                title: interfaceLanguage.text(.events),
                 count: viewModel.state.overviewEvents.count,
                 symbol: "bolt.badge.clock.fill",
                 tint: RuneCategoryColor.events,
@@ -160,12 +160,12 @@ extension RuneRootView {
 
                     VStack(alignment: .leading, spacing: RuneUILayoutMetrics.contentControlSpacing) {
                         RuneSectionHeader(
-                            "Pod Health",
+                            interfaceLanguage.text(.overviewPodHealth),
                             systemImage: "heart.text.square",
                             tint: RuneSemanticColorRole.success.color(in: activeAppearanceTheme.palette)
                         ) {
                             RuneHeaderCapsule(
-                                "\(viewModel.state.overviewPods.count) total",
+                                interfaceLanguage.text(.overviewPodTotal, count: viewModel.state.overviewPods.count),
                                 role: .value
                             )
                         }
@@ -177,7 +177,7 @@ extension RuneRootView {
                             healthBadge(label: "Running", value: podStatusCount("running"), tone: .success)
                             healthBadge(label: "Pending", value: podStatusCount("pending"), tone: .warning)
                             healthBadge(label: "Failed", value: podStatusCount("failed"), tone: .danger)
-                            healthBadge(label: "Other", value: max(0, viewModel.state.overviewPods.count - podStatusCount("running") - podStatusCount("pending") - podStatusCount("failed")), tone: .neutral)
+                            healthBadge(label: interfaceLanguage.text(.overviewPodHealthOther), value: max(0, viewModel.state.overviewPods.count - podStatusCount("running") - podStatusCount("pending") - podStatusCount("failed")), tone: .neutral)
                         }
                     }
                     .runePanelCard()
@@ -215,7 +215,7 @@ extension RuneRootView {
         switch viewModel.state.selectedWorkloadKind {
         case .pod:
             let pods = viewModel.visiblePods
-            resourceListGate(kindTitle: "Pods", visibleCount: pods.count) {
+            resourceListGate(kindTitle: interfaceLanguage.text(.pods), visibleCount: pods.count) {
                 AppKitPodTableView(
                     pods: pods,
                     selectedPodID: viewModel.state.selectedPod?.id,
@@ -268,7 +268,7 @@ extension RuneRootView {
 
         case .deployment:
             let deployments = viewModel.visibleDeployments
-            resourceListGate(kindTitle: "Deployments", visibleCount: deployments.count) {
+            resourceListGate(kindTitle: interfaceLanguage.text(.deployments), visibleCount: deployments.count) {
                 AppKitDeploymentListView(
                     deployments: deployments,
                     selectedDeploymentID: viewModel.state.selectedDeployment?.id,
@@ -347,7 +347,7 @@ extension RuneRootView {
             switch viewModel.state.selectedWorkloadKind {
             case .service:
                 let services = viewModel.visibleServices
-                resourceListGate(kindTitle: "Services", visibleCount: services.count) {
+                resourceListGate(kindTitle: interfaceLanguage.text(.services), visibleCount: services.count) {
                     AppKitServiceListView(
                         services: services,
                         selectedServiceID: viewModel.state.selectedService?.id,
@@ -497,9 +497,11 @@ extension RuneRootView {
     var helmReleaseBrowser: some View {
         let releases = viewModel.visibleHelmReleases
         return resourceListGate(
-            kindTitle: "Helm releases",
+            kindTitle: interfaceLanguage.text(.helmReleasesListTitle),
             visibleCount: releases.count,
-            scopeDescription: viewModel.state.isHelmAllNamespaces ? "all namespaces" : resourceListScopeDescription
+            scopeDescription: viewModel.state.isHelmAllNamespaces
+                ? interfaceLanguage.text(.resourceListScopeAllNamespaces)
+                : resourceListScopeDescription
         ) {
             AppKitHelmReleaseListView(
                 releases: releases,
@@ -525,8 +527,8 @@ extension RuneRootView {
         let resources = viewModel.visibleOperatorResources
         return resourceListGate(
             kindTitle: viewModel.operatorResourceFocus == .all
-                ? "Operator resources"
-                : "\(viewModel.operatorResourceFocus.title) operator resources",
+                ? interfaceLanguage.text(.operatorResources)
+                : interfaceLanguage.text(.operatorResourcesFocusTitle, ["focus": viewModel.operatorResourceFocus.title]),
             visibleCount: resources.count,
             scopeDescription: operatorResourceScopeDescription
         ) {
@@ -570,7 +572,7 @@ extension RuneRootView {
 
     var eventsPane: some View {
         let events = viewModel.visibleEvents
-        return resourceListGate(kindTitle: "Events", visibleCount: events.count) {
+        return resourceListGate(kindTitle: interfaceLanguage.text(.events), visibleCount: events.count) {
             AppKitEventListView(
                 events: events,
                 selectedEventID: viewModel.state.selectedEvent?.id,

@@ -79,6 +79,7 @@ struct TerminalPodLogTabState: Equatable {
     ) -> [TerminalLogTabPresentation] {
         // Pinned tabs sit first, as pinned tabs do in Safari and Xcode.
         let ordered = Self.pinnedFirst(tabs) { tab in podsByID[tab.podID].map(isFavorite) ?? false }
+        let language = RuneLanguage.current
         return ordered.map { tab in
             let pod = podsByID[tab.podID]
             let title = pod?.name ?? tab.podName
@@ -89,8 +90,8 @@ struct TerminalPodLogTabState: Equatable {
                 title: title,
                 subtitle: namespace,
                 isFavorite: pod.map(isFavorite) ?? false,
-                accessibilityLabel: "\(title), namespace \(namespace)",
-                helpText: "Logs for \(namespace)/\(title)"
+                accessibilityLabel: language.text(.terminalLogTabAccessibility, ["pod": title, "namespace": namespace]),
+                helpText: language.text(.terminalLogTabHelp, ["pod": "\(namespace)/\(title)"])
             )
         }
     }

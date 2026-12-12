@@ -42,8 +42,8 @@ extension RuneAppViewModel {
             endLoading(.helmReleaseList(requestID))
         }
 
-        let scope = allNamespaces ? "all namespaces" : namespace
-        state.markResourceListsRefreshing([.helmReleases], message: "Refreshing \(context.name) / \(scope)")
+        let scope = allNamespaces ? RuneLanguage.current.text(.allNamespacesScope) : namespace
+        state.markResourceListsRefreshing([.helmReleases], message: RuneLanguage.current.text(.listRefreshingScope, ["context": context.name, "scope": scope]))
         let releases: [HelmReleaseSummary]
         do {
             releases = try await helmReleaseList(
@@ -63,7 +63,7 @@ extension RuneAppViewModel {
             guard !Self.isBenignCancellationError(error) else {
                 state.markResourceListsReconnecting(
                     [.helmReleases],
-                    message: "Helm release refresh cancelled; reconnecting."
+                    message: RuneLanguage.current.text(.helmRefreshCancelledReconnecting)
                 )
                 throw error
             }
@@ -85,7 +85,7 @@ extension RuneAppViewModel {
         )
         state.markResourceListsLive(
             [.helmReleases],
-            message: "Live for \(context.name) / \(scope)"
+            message: RuneLanguage.current.text(.listLiveScope, ["context": context.name, "scope": scope])
         )
         if loadDetails {
             await loadHelmDetailsForCurrentSelectionAsync()
@@ -137,7 +137,7 @@ extension RuneAppViewModel {
         }
         state.markResourceListsReconnecting(
             [.helmReleases],
-            message: "Cluster configuration changed; reloading Helm releases."
+            message: RuneLanguage.current.text(.helmReloadAfterConfigChange)
         )
         refreshSelectedHelmBrowserResource(family: .helmReleases)
     }
@@ -152,7 +152,7 @@ extension RuneAppViewModel {
         latestOperatorResourceListRequestID = requestID
         let sources = state.kubeConfigSources
         let sourceFingerprint = kubeConfigSourceFingerprint(for: sources)
-        state.markResourceListsRefreshing([.operatorResources], message: "Refreshing \(context.name) / \(namespace)")
+        state.markResourceListsRefreshing([.operatorResources], message: RuneLanguage.current.text(.listRefreshingScope, ["context": context.name, "scope": namespace]))
         let resources: [OperatorResourceSummary]
         do {
             resources = try await operatorResourceList(
@@ -180,7 +180,7 @@ extension RuneAppViewModel {
             if Self.isBenignCancellationError(error) {
                 state.markResourceListsReconnecting(
                     [.operatorResources],
-                    message: "Operator resource refresh cancelled; reconnecting."
+                    message: RuneLanguage.current.text(.operatorRefreshCancelledReconnecting)
                 )
                 return false
             }
@@ -210,7 +210,7 @@ extension RuneAppViewModel {
         operatorResourcePage = clampedOperatorResourcePage(
             forResourceCount: visibleOperatorResources.count
         )
-        state.markResourceListsLive([.operatorResources], message: "Live for \(context.name) / \(namespace)")
+        state.markResourceListsLive([.operatorResources], message: RuneLanguage.current.text(.listLiveScope, ["context": context.name, "scope": namespace]))
         if loadDetails,
            helmBrowserResourceFamily == .operatorResources,
            state.selectedOperatorResource != nil {
@@ -266,7 +266,7 @@ extension RuneAppViewModel {
         }
         state.markResourceListsReconnecting(
             [.operatorResources],
-            message: "Cluster configuration changed; reloading operator resources."
+            message: RuneLanguage.current.text(.operatorReloadAfterConfigChange)
         )
         refreshSelectedHelmBrowserResource(family: .operatorResources)
     }
@@ -322,7 +322,7 @@ extension RuneAppViewModel {
         guard !namespace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let requestID = UUID()
         latestReplicaSetListRequestID = requestID
-        state.markResourceListsRefreshing([.replicaSets], message: "Refreshing \(context.name) / \(namespace)")
+        state.markResourceListsRefreshing([.replicaSets], message: RuneLanguage.current.text(.listRefreshingScope, ["context": context.name, "scope": namespace]))
 
         Task { [weak self] in
             guard let self else { return }
@@ -367,7 +367,7 @@ extension RuneAppViewModel {
                     events: cached.events
                 )
                 self.state.setReplicaSets(replicaSets)
-                self.state.markResourceListsLive([.replicaSets], message: "Live for \(context.name) / \(namespace)")
+                self.state.markResourceListsLive([.replicaSets], message: RuneLanguage.current.text(.listLiveScope, ["context": context.name, "scope": namespace]))
             } catch {
                 guard self.replicaSetListRequestIsCurrent(
                     requestID,
@@ -388,7 +388,7 @@ extension RuneAppViewModel {
                 if Self.isBenignCancellationError(error) {
                     self.state.markResourceListsReconnecting(
                         [.replicaSets],
-                        message: "ReplicaSet refresh cancelled; reconnecting."
+                        message: RuneLanguage.current.text(.replicaSetRefreshCancelledReconnecting)
                     )
                     return
                 }
@@ -428,7 +428,7 @@ extension RuneAppViewModel {
         }
         state.markResourceListsReconnecting(
             [.replicaSets],
-            message: "Cluster configuration changed; reloading ReplicaSets."
+            message: RuneLanguage.current.text(.replicaSetReloadAfterConfigChange)
         )
         refreshReplicaSetsForCurrentNamespace()
     }

@@ -101,7 +101,7 @@ extension RuneAppViewModel {
                         state.markResourceListsLive(
                             [scope.family],
                             updatedAt: state.freshness(for: scope.family).updatedAt ?? Date(),
-                            message: "Live watch connected"
+                            message: RuneLanguage.current.text(.freshnessLiveWatchConnected)
                         )
                         continue
                     }
@@ -129,7 +129,7 @@ extension RuneAppViewModel {
                 }
                 state.markResourceListsReconnecting(
                     [scope.family],
-                    message: "Live watch reconnecting"
+                    message: RuneLanguage.current.text(.freshnessLiveWatchReconnecting)
                 )
             }
             guard !Task.isCancelled, liveResourceWatchScopeIsCurrent(scope) else { return }
@@ -370,13 +370,13 @@ extension RuneAppViewModel {
                 if latestSnapshotRequestID == requestID {
                     state.markResourceListsReconnecting(
                         cancellationFamilies,
-                        message: "Cluster configuration changed; waiting for a fresh reload."
+                        message: RuneLanguage.current.text(.freshnessClusterConfigurationChanged)
                     )
                     state.setSnapshotFreshness(
                         RuneSnapshotFreshness(
                             status: .reconnecting,
                             updatedAt: state.snapshotFreshness.updatedAt,
-                            message: "Cluster configuration changed; waiting for a fresh reload."
+                            message: RuneLanguage.current.text(.freshnessClusterConfigurationChanged)
                         )
                     )
                 }
@@ -456,25 +456,25 @@ extension RuneAppViewModel {
                 markOverviewCooldownBypass(contextName: context.name, namespace: namespace)
                 state.markResourceListsReconnecting(
                     cancellationFamilies,
-                    message: "Refresh cancelled; reconnecting to current view."
+                    message: RuneLanguage.current.text(.freshnessRefreshCancelled)
                 )
                 state.setSnapshotFreshness(
                     RuneSnapshotFreshness(
                         status: .reconnecting,
                         updatedAt: state.snapshotFreshness.updatedAt,
-                        message: "Refresh cancelled; reconnecting to current view."
+                        message: RuneLanguage.current.text(.freshnessRefreshCancelled)
                     )
                 )
                 diagnostics.trace("refresh", "performRefreshCurrentView cancelled")
                 return
             }
-            diagnostics.trace("refresh", "performRefreshCurrentView error=\(error.localizedDescription)")
-            diagnostics.log("refreshCurrentView failed: \(error.localizedDescription)")
+            diagnostics.trace("refresh", "performRefreshCurrentView error=\(error.runeSupportDescription)")
+            diagnostics.log("refreshCurrentView failed: \(error.runeSupportDescription)")
             state.setSnapshotFreshness(
                 RuneSnapshotFreshness(
                     status: .failed,
                     updatedAt: state.snapshotFreshness.updatedAt,
-                    message: error.localizedDescription
+                    message: error.runeDisplayDescription
                 )
             )
             state.setError(error)
@@ -491,7 +491,10 @@ extension RuneAppViewModel {
                     updatedAt: Date(),
                     message: currentFreshness.status == .stale
                         ? currentFreshness.message
-                        : "Live for \(context.name) / \(state.selectedNamespace)"
+                        : RuneLanguage.current.text(
+                            .freshnessLiveFor,
+                            ["context": context.name, "namespace": state.selectedNamespace]
+                        )
                 )
             )
         }

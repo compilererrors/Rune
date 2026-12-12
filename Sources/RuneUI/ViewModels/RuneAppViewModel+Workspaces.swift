@@ -84,7 +84,7 @@ extension RuneAppViewModel {
         if let contextName = workspace.contextName,
            !state.contexts.contains(where: { $0.name == contextName }) {
             state.setErrorMessage(
-                "This workspace was saved for the context \(contextName), which is not loaded. Add its kubeconfig to open the workspace."
+                RuneLanguage.current.text(.workspaceContextNotLoaded, ["context": contextName])
             )
             return
         }

@@ -163,7 +163,10 @@ final class ResourceListPresentationTests: XCTestCase {
                 visibleCount: index.isMultiple(of: 5) ? 1 : 0,
                 kindTitle: families[index % families.count],
                 filterQuery: index.isMultiple(of: 2) ? "" : "synthetic",
-                scopeDescription: "the synthetic scope"
+                scopeDescription: "the synthetic scope",
+                // The root view passes its language, so the KPI measures
+                // projection, not the Settings lookup.
+                language: .english
             )
             if case .state = presentation {
                 stateCount += 1

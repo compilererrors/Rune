@@ -7,6 +7,7 @@ struct AddClusterNativeContextSection: View {
     let isCheckingProfiles: Bool
     let analysisMessage: String?
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     private var selectedOption: AddClusterNativeContextOption? {
         guard let selectedBindingID else { return nil }
@@ -15,7 +16,7 @@ struct AddClusterNativeContextSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
-            Text("Imported context")
+            Text(language.text(.addClusterImportedContext))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
 
@@ -23,9 +24,9 @@ struct AddClusterNativeContextSection: View {
                 Label {
                     Text(
                         isCheckingProfiles
-                            ? "Checking imported contexts…"
+                            ? language.text(.addClusterCheckingImportedContexts)
                             : analysisMessage
-                                ?? "Import a kubeconfig to add this cluster. Rune checks its authentication settings after import."
+                                ?? language.text(.addClusterImportKubeconfigToAdd)
                     )
                 } icon: {
                     if isCheckingProfiles {
@@ -40,9 +41,9 @@ struct AddClusterNativeContextSection: View {
                 // Plain text inside the section's own box: no box in a box.
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                Picker("Native authentication context", selection: $selectedBindingID) {
+                Picker(language.text(.addClusterNativeAuthContext), selection: $selectedBindingID) {
                     if selectedBindingID == nil {
-                        Text("Choose a compatible context…")
+                        Text(language.text(.addClusterChooseCompatibleContext))
                             .tag(String?.none)
                     }
                     ForEach(options) { option in
@@ -52,13 +53,13 @@ struct AddClusterNativeContextSection: View {
                 }
                 .pickerStyle(.menu)
                 .controlSize(.regular)
-                .accessibilityLabel("Native authentication context")
+                .accessibilityLabel(language.text(.addClusterNativeAuthContext))
 
                 HStack(spacing: RuneSpacing.tight) {
                     if isCheckingProfiles {
                         ProgressView()
                             .controlSize(.small)
-                        Text("Checking credential profile…")
+                        Text(language.text(.addClusterCheckingCredentialProfile))
                     } else if let selectedOption {
                         let isConnected = connectedBindingIDs.contains(selectedOption.id)
                         Image(systemName: isConnected ? "checkmark.circle.fill" : "circle.dashed")
@@ -67,10 +68,10 @@ struct AddClusterNativeContextSection: View {
                                     ? RuneSemanticColorRole.success.color(in: runeThemePalette)
                                     : Color.secondary
                             )
-                        Text(isConnected ? "Credentials connected" : "Credentials not connected")
+                        Text(language.text(isConnected ? .addClusterCredentialsConnected : .addClusterCredentialsNotConnected))
                     } else {
                         Image(systemName: "arrow.up.and.down")
-                        Text("Choose which imported context to connect")
+                        Text(language.text(.addClusterChooseImportedContextToConnect))
                     }
                 }
                 .runeText(.micro)
@@ -88,10 +89,13 @@ struct AddClusterNativeContextSection: View {
     }
 
     private var profileAccessibilityLabel: String {
-        guard !isCheckingProfiles else { return "Checking native credential profile" }
-        guard let selectedOption else { return "Choose a compatible native authentication context" }
-        return connectedBindingIDs.contains(selectedOption.id)
-            ? "Native credentials connected for \(selectedOption.contextName)"
-            : "Native credentials not connected for \(selectedOption.contextName)"
+        guard !isCheckingProfiles else { return language.text(.addClusterCheckingNativeCredentialProfile) }
+        guard let selectedOption else { return language.text(.addClusterChooseCompatibleNativeContext) }
+        return language.text(
+            connectedBindingIDs.contains(selectedOption.id)
+                ? .addClusterNativeCredentialsConnectedFor
+                : .addClusterNativeCredentialsNotConnectedFor,
+            ["context": selectedOption.contextName]
+        )
     }
 }

@@ -1684,7 +1684,7 @@ final class AppKitResourceTableInfrastructureTests: XCTestCase {
         XCTAssertTrue(source.contains("scrollView.horizontalScrollElasticity = .automatic"))
         XCTAssertTrue(source.contains("scrollView.usesPredominantAxisScrolling = true"))
         XCTAssertTrue(source.contains("RuneHorizontalTableOverflowState.resolve("))
-        XCTAssertTrue(source.contains("More columns are available. Scroll horizontally to reveal them."))
+        XCTAssertTrue(source.contains("RuneLanguage.current.text(.tableMoreColumnsHelp)"))
     }
 
     @MainActor

@@ -212,8 +212,8 @@ final class RuneTypographyTests: XCTestCase {
         // Fact-grid labels are caption size and regular weight, as in Get Info.
         XCTAssertTrue(designSource.contains("Text(title)\n            .runeText(.caption)\n            .foregroundStyle(.runeSecondary)"))
         XCTAssertTrue(importSource.contains("Text(context.name)\n                                .runeText(.micro)\n                                .foregroundStyle(.runeSecondary)"))
-        XCTAssertTrue(importSource.contains("Duplicate handling requires an explicit choice before saving:"))
-        XCTAssertTrue(nativeContextSource.contains("Text(\"Imported context\")\n                .runeText(.micro)\n                .foregroundStyle(.runeSecondary)"))
+        XCTAssertTrue(importSource.contains("Text(language.text(.kubeConfigImportDuplicateChoiceRequired))\n                    .runeText(.micro)\n                    .foregroundStyle(.runeSecondary)"))
+        XCTAssertTrue(nativeContextSource.contains("Text(language.text(.addClusterImportedContext))\n                .runeText(.micro)\n                .foregroundStyle(.runeSecondary)"))
     }
 
     private func fittingSize(dynamicTypeSize: DynamicTypeSize) -> CGSize {

@@ -128,15 +128,16 @@ struct ManifestActionToolbar<PrimaryActions: View, SecondaryActions: View>: View
 struct ManifestEditorUndoButton: View {
     let canUndo: Bool
     let onUndo: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         Button(action: onUndo) {
-            Label("Undo", systemImage: "arrow.uturn.backward")
+            Label(language.text(.undo), systemImage: "arrow.uturn.backward")
                 .labelStyle(.iconOnly)
         }
         .buttonStyle(RuneToolbarButtonStyle(isIconOnly: true))
         .disabled(!canUndo)
-        .help(canUndo ? "Undo the last local YAML edit (⌘Z)." : "No local YAML edit to undo.")
+        .help(language.text(canUndo ? .manifestUndoHelp : .manifestUndoUnavailableHelp))
         .keyboardShortcut("z", modifiers: [.command])
         .accessibilityIdentifier("manifest-editor-undo")
     }
@@ -154,37 +155,38 @@ struct ManifestYAMLActionMenus: View {
     let onExport: () -> Void
     let onExportToExportFolder: () -> Void
     let onExportAndOpen: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneToolbarMenu {
-            Button("Apply Last Fetched YAML", action: onReapplySnapshot)
+            Button(language.text(.yamlApplyLastFetched), action: onReapplySnapshot)
                 .disabled(!canReapplySnapshot)
-                .help("Apply the last YAML fetched for this resource again. Rune shows a confirmation and diff before sending it.")
+                .help(language.text(.yamlApplyLastFetchedHelp))
 
             Divider()
 
-            Button("Revert Draft", action: onRevert)
+            Button(language.text(.yamlRevertDraft), action: onRevert)
                 .disabled(!hasUnsavedEdits)
-                .help("Discard local YAML edits and return to the current loaded draft.")
+                .help(language.text(.yamlRevertDraftHelp))
         } label: {
             Label(draftTitle, systemImage: "clock.arrow.circlepath")
         }
 
         RuneToolbarMenu {
-            Button("Import YAML…", action: onImport)
-                .help("Replace the editor with the contents of a YAML file.")
+            Button(language.text(.yamlImport), action: onImport)
+                .help(language.text(.yamlImportHelp))
 
-            Button("Export YAML…", action: onExport)
+            Button(language.text(.yamlExport), action: onExport)
                 .disabled(yamlTextIsEmpty)
-                .help("Export the current YAML text to a file.")
+                .help(language.text(.yamlExportHelp))
 
-            Button("Save YAML to Export Folder", action: onExportToExportFolder)
+            Button(language.text(.yamlSaveToExportFolder), action: onExportToExportFolder)
                 .disabled(yamlTextIsEmpty)
-                .help("Save the current YAML text to the configured export folder.")
+                .help(language.text(.yamlSaveToExportFolderHelp))
 
-            Button("Save YAML and Open", action: onExportAndOpen)
+            Button(language.text(.yamlSaveAndOpen), action: onExportAndOpen)
                 .disabled(yamlTextIsEmpty)
-                .help("Save the current YAML text to the configured export folder and open it.")
+                .help(language.text(.yamlSaveAndOpenHelp))
         } label: {
             Label(fileTitle, systemImage: "doc")
         }
@@ -209,23 +211,24 @@ struct ManifestYAMLMoreMenu: View {
     let onExport: () -> Void
     let onExportToExportFolder: () -> Void
     let onExportAndOpen: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneToolbarMenu {
             Section(draftTitle) {
-                Button("Apply Last Fetched YAML", action: onReapplySnapshot)
+                Button(language.text(.yamlApplyLastFetched), action: onReapplySnapshot)
                     .disabled(!canReapplySnapshot)
-                Button("Revert Draft", action: onRevert)
+                Button(language.text(.yamlRevertDraft), action: onRevert)
                     .disabled(!hasUnsavedEdits)
             }
 
             Section(fileTitle) {
-                Button("Import YAML…", action: onImport)
-                Button("Export YAML…", action: onExport)
+                Button(language.text(.yamlImport), action: onImport)
+                Button(language.text(.yamlExport), action: onExport)
                     .disabled(yamlTextIsEmpty)
-                Button("Save YAML to Export Folder", action: onExportToExportFolder)
+                Button(language.text(.yamlSaveToExportFolder), action: onExportToExportFolder)
                     .disabled(yamlTextIsEmpty)
-                Button("Save YAML and Open", action: onExportAndOpen)
+                Button(language.text(.yamlSaveAndOpen), action: onExportAndOpen)
                     .disabled(yamlTextIsEmpty)
             }
 
@@ -235,11 +238,11 @@ struct ManifestYAMLMoreMenu: View {
                     .disabled(managedFieldsDisabled)
             }
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            Label(language.text(.more), systemImage: "ellipsis.circle")
                 .labelStyle(.iconOnly)
         }
-        .help("Draft, file and view options")
-        .accessibilityLabel("More YAML actions")
+        .help(language.text(.yamlMoreMenuHelp))
+        .accessibilityLabel(language.text(.yamlMoreMenuAccessibility))
         .accessibilityIdentifier("manifest-yaml-more-menu")
     }
 }
@@ -307,12 +310,15 @@ struct ManifestToolbarGroup<Content: View>: View {
 struct ManifestStatusChip: View {
     let text: String
     var systemImage = "clock"
+    @Environment(\.runeLanguage) private var language
 
     /// Toolbar rows run out of width first at their trailing end, so the chip
     /// shows only the time next to its clock and keeps the full text as help.
     private var compactText: String {
-        let prefix = "Last updated "
-        return text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text
+        let parts = language.text(.manifestLastUpdated).components(separatedBy: "{time}")
+        guard parts.count == 2, text.hasPrefix(parts[0]), text.hasSuffix(parts[1]),
+              text.count > parts[0].count + parts[1].count else { return text }
+        return String(text.dropFirst(parts[0].count).dropLast(parts[1].count))
     }
 
     var body: some View {

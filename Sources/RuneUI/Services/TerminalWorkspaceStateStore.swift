@@ -49,8 +49,8 @@ public struct TerminalWorkspaceSessionSnapshot: Codable, Equatable, Sendable {
             lastExitCode: nil,
             lastDiagnostic: PodTerminalSessionDiagnostic(
                 category: .transportDisconnected,
-                summary: "Terminal tab restored without an active shell connection.",
-                recoveryHint: "Reconnect when you need an interactive shell."
+                summary: RuneLanguage.current.text(.terminalRestoredWithoutConnection),
+                recoveryHint: RuneLanguage.current.text(.terminalRestoredReconnectHint)
             )
         )
     }

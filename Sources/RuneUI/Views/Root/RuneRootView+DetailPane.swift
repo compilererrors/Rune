@@ -21,8 +21,8 @@ extension RuneRootView {
                             // empty state, not actions that cannot do anything.
                             inspectorEmptyState(
                                 .empty(
-                                    title: "No cluster selected",
-                                    message: "Import a kubeconfig or add a cluster to inspect it here."
+                                    title: appString(.noClusterSelected),
+                                    message: appString(.inspectorNoClusterMessage)
                                 ),
                                 symbol: "point.3.connected.trianglepath.dotted"
                             )
@@ -79,7 +79,7 @@ extension RuneRootView {
         VStack(alignment: .leading, spacing: RuneSpacing.sm) {
             // The overview inspector describes the current cluster context.
             VStack(alignment: .leading, spacing: RuneSpacing.hairline) {
-                Text(viewModel.state.selectedContext?.name ?? "No cluster selected")
+                Text(viewModel.state.selectedContext?.name ?? appString(.noClusterSelected))
                     .runeText(.title, weight: .bold)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -87,50 +87,50 @@ extension RuneRootView {
                 // The same header block as every inspector: the context is the
                 // title, so the facts below never repeat it; mode is the pill.
                 HStack(spacing: RuneSpacing.xs) {
-                    Text(inspectorSubtitle("Cluster", namespace: viewModel.state.selectedNamespace))
+                    Text(inspectorSubtitle(appString(.cluster), namespace: viewModel.state.selectedNamespace))
                         .runeText(.caption)
                         .foregroundStyle(.runeSecondary)
                         .lineLimit(1)
                     RuneBadge(
-                        viewModel.state.isReadOnlyMode ? "Read-only" : "Read/Write",
+                        viewModel.state.isReadOnlyMode ? appString(.readOnlyBadge) : appString(.readWriteBadge),
                         tone: viewModel.state.isReadOnlyMode ? .warning : .neutral
                     )
-                    .accessibilityLabel("Mode: \(viewModel.state.isReadOnlyMode ? "Read-only" : "Read/Write")")
+                    .accessibilityLabel(interfaceLanguage.text(.modeAccessibility, ["mode": viewModel.state.isReadOnlyMode ? appString(.readOnlyBadge) : appString(.readWriteBadge)]))
                 }
             }
 
             inspectorActionButtonRow {
-                Button("Open Workloads") {
+                Button(appString(.openWorkloads)) {
                     viewModel.setSection(.workloads)
                 }
 
-                Button("Open Events") {
+                Button(appString(.openEvents)) {
                     viewModel.setSection(.events)
                 }
 
-                Button("Open Helm") {
+                Button(appString(.openHelm)) {
                     viewModel.setSection(.helm)
                 }
 
-                Button("Reload") {
+                Button(appString(.reload)) {
                     viewModel.refreshCurrentView(debounced: false)
                 }
 
                 if !simpleMode {
                     RuneToolbarMenu {
-                        Button("Save Bundle") {
+                        Button(appString(.saveBundle)) {
                             viewModel.saveSupportBundle()
                         }
 
-                        Button("Save Bundle to Export Folder") {
+                        Button(appString(.saveBundleToExportFolder)) {
                             viewModel.saveSupportBundleToExportFolder(openAfterSave: false)
                         }
 
-                        Button("Save Bundle and Open") {
+                        Button(appString(.saveBundleAndOpen)) {
                             viewModel.saveSupportBundleToExportFolder(openAfterSave: true)
                         }
                     } label: {
-                        Label("Save Bundle", systemImage: "square.and.arrow.down")
+                        Label(appString(.saveBundle), systemImage: "square.and.arrow.down")
                     }
                 }
             }
@@ -139,40 +139,40 @@ extension RuneRootView {
 
             VStack(alignment: .leading, spacing: RuneSpacing.xs) {
                 HStack(spacing: RuneSpacing.xs) {
-                    Text("Write Audit")
+                    Text(appString(.writeAudit))
                         .runeText(.headline)
                     Spacer(minLength: 0)
                     RuneToolbarMenu {
-                        Button("Export JSON…") {
+                        Button(appString(.exportJSON)) {
                             viewModel.saveVisibleWriteAuditLog()
                         }
 
-                        Button("Save JSON to Export Folder") {
+                        Button(appString(.saveJSONToExportFolder)) {
                             viewModel.saveVisibleWriteAuditLogToExportFolder(openAfterSave: false)
                         }
 
-                        Button("Save JSON and Open") {
+                        Button(appString(.saveJSONAndOpen)) {
                             viewModel.saveVisibleWriteAuditLogToExportFolder(openAfterSave: true)
                         }
                     } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
+                        Label(appString(.export), systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                     .controlSize(.small)
                     .disabled(viewModel.state.writeAuditLog.isEmpty)
-                    .help("Export visible write audit entries")
+                    .help(appString(.writeAuditExportHelp))
                 }
 
                 if viewModel.state.writeAuditLog.isEmpty {
-                    Text("No write actions in this session.")
+                    Text(appString(.writeAuditEmpty))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                 } else {
-                    TextField("Search audit", text: $viewModel.writeAuditSearchQuery)
+                    TextField(appString(.writeAuditSearchPlaceholder), text: $viewModel.writeAuditSearchQuery)
                         .textFieldStyle(RuneControlTextFieldStyle())
 
                     if viewModel.visibleWriteAuditEntries.isEmpty {
-                        Text("No audit entries match the current search.")
+                        Text(appString(.writeAuditNoMatches))
                             .runeText(.micro)
                             .foregroundStyle(.runeSecondary)
                     }
@@ -180,10 +180,10 @@ extension RuneRootView {
                     ForEach(viewModel.visibleWriteAuditEntries.prefix(8)) { entry in
                         VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
                             HStack {
-                                Text(entry.action)
+                                Text(RuneWriteAuditDisplay.action(entry.action, interfaceLanguage))
                                     .runeText(.microEmphasis)
                                 Spacer(minLength: 8)
-                                Text(entry.status)
+                                Text(RuneWriteAuditDisplay.status(entry.status, interfaceLanguage))
                                     .runeText(.microEmphasis)
                                     .foregroundStyle(entry.status == "Succeeded" ? RuneTextStyle.success : .danger)
                             }
@@ -246,19 +246,19 @@ extension RuneRootView {
                let replicas = viewModel.selectedStatefulSetReplicaCounts {
                 HStack(spacing: RuneSpacing.xs) {
                     RuneStatusDot((replicas.ready >= replicas.desired ? RuneSemanticColorRole.success : replicas.ready > 0 ? .warning : .danger).color(in: activeAppearanceTheme.palette))
-                    Text("\(replicas.ready) of \(replicas.desired) ready")
+                    Text(interfaceLanguage.text(.replicasReady, ["ready": "\(replicas.ready)", "desired": "\(replicas.desired)"]))
                         .runeText(.body, weight: .semibold)
                 }
 
                 WorkloadReplicaScaleControlsView(
-                    label: "Replicas",
+                    label: appString(.replicas),
                     isDirty: viewModel.scaleReplicaInput != replicas.desired,
                     canMutate: viewModel.canApplyClusterMutations,
                     replicas: $viewModel.scaleReplicaInput,
                     action: viewModel.requestScaleSelectedStatefulSet
                 )
 
-                Button("Restart Rollout") {
+                Button(appString(.restartRollout)) {
                     viewModel.requestRolloutRestartSelectedStatefulSet()
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
@@ -289,17 +289,17 @@ extension RuneRootView {
             if viewModel.state.selectedCronJob != nil {
                 HStack(spacing: RuneSpacing.inset) {
                     if viewModel.state.selectedCronJob?.secondaryText == "Suspended" {
-                        Button("Resume") {
+                        Button(appString(.cronJobResume)) {
                             viewModel.setSelectedCronJobSuspended(false)
                         }
                         .disabled(!viewModel.canApplyClusterMutations)
                     } else {
-                        Button("Suspend") {
+                        Button(appString(.cronJobSuspend)) {
                             viewModel.setSelectedCronJobSuspended(true)
                         }
                         .disabled(!viewModel.canApplyClusterMutations)
                     }
-                    Button("Create job now") {
+                    Button(appString(.createJobNow)) {
                         viewModel.createManualJobFromSelectedCronJob()
                     }
                     .disabled(!viewModel.canApplyClusterMutations)
@@ -307,7 +307,7 @@ extension RuneRootView {
             }
             let relatedJobs = viewModel.selectedCronJobRelatedJobs
             if !relatedJobs.isEmpty {
-                ResourceRelationshipSection(title: "Related Jobs", rowCount: relatedJobs.count) {
+                ResourceRelationshipSection(title: appString(.relatedJobs), rowCount: relatedJobs.count) {
                     ForEach(relatedJobs) { job in
                         ResourceRelationshipLinkButton(
                             title: job.name,
@@ -334,7 +334,7 @@ extension RuneRootView {
     var horizontalPodAutoscalerDetails: some View {
         genericResourceDetails(resource: viewModel.state.selectedHorizontalPodAutoscaler) {
             if let target = viewModel.selectedHorizontalPodAutoscalerScaleTarget {
-                ResourceRelationshipSection(title: "Scale Target") {
+                ResourceRelationshipSection(title: appString(.scaleTarget)) {
                     ResourceRelationshipLinkButton(
                         title: target.name,
                         subtitle: target.subtitle,
@@ -368,7 +368,7 @@ extension RuneRootView {
         genericResourceDetails(resource: viewModel.state.selectedIngress) {
             let relatedServices = viewModel.selectedIngressRelatedServices
             if !relatedServices.isEmpty {
-                ResourceRelationshipSection(title: "Related Services", rowCount: relatedServices.count) {
+                ResourceRelationshipSection(title: appString(.relatedServices), rowCount: relatedServices.count) {
                     ForEach(relatedServices) { service in
                         ResourceRelationshipLinkButton(
                             title: service.name,
@@ -416,7 +416,7 @@ extension RuneRootView {
     var persistentVolumeClaimDetails: some View {
         genericResourceDetails(resource: viewModel.state.selectedPersistentVolumeClaim) {
             if let persistentVolume = viewModel.selectedPersistentVolumeClaimRelatedPersistentVolume {
-                ResourceRelationshipSection(title: "Related PersistentVolume") {
+                ResourceRelationshipSection(title: appString(.relatedPersistentVolume)) {
                     ResourceRelationshipLinkButton(
                         title: persistentVolume.name,
                         subtitle: "\(persistentVolume.primaryText) · \(persistentVolume.secondaryText)",
@@ -433,7 +433,7 @@ extension RuneRootView {
         genericResourceDetails(resource: viewModel.state.selectedPersistentVolume) {
             let relatedClaims = viewModel.selectedPersistentVolumeRelatedPersistentVolumeClaims
             if !relatedClaims.isEmpty {
-                ResourceRelationshipSection(title: "Related PVCs", rowCount: relatedClaims.count) {
+                ResourceRelationshipSection(title: appString(.relatedPVCs), rowCount: relatedClaims.count) {
                     ForEach(relatedClaims) { pvc in
                         ResourceRelationshipLinkButton(
                             title: pvc.name,
@@ -460,10 +460,10 @@ extension RuneRootView {
     var rbacDetails: some View {
         genericResourceDetails(resource: viewModel.state.selectedRBACResource) {
             if let role = viewModel.selectedRBACBindingReferencedRole {
-                ResourceRelationshipSection(title: "Referenced Role") {
+                ResourceRelationshipSection(title: appString(.referencedRole)) {
                     ResourceRelationshipLinkButton(
                         title: role.name,
-                        subtitle: "\(role.namespace ?? "Cluster") · \(role.primaryText)",
+                        subtitle: "\(role.namespace ?? appString(.clusterScope)) · \(role.primaryText)",
                         symbol: role.kind == .clusterRole ? "lock.shield" : "person.badge.key"
                     ) {
                         viewModel.openRBACBindingReferencedRole(role)
@@ -473,11 +473,11 @@ extension RuneRootView {
 
             let relatedBindings = viewModel.selectedRBACRoleRelatedBindings
             if !relatedBindings.isEmpty {
-                ResourceRelationshipSection(title: "Related Bindings", rowCount: relatedBindings.count) {
+                ResourceRelationshipSection(title: appString(.relatedBindings), rowCount: relatedBindings.count) {
                     ForEach(relatedBindings) { binding in
                         ResourceRelationshipLinkButton(
                             title: binding.name,
-                            subtitle: "\(binding.namespace ?? "Cluster") · \(binding.secondaryText)",
+                            subtitle: "\(binding.namespace ?? appString(.clusterScope)) · \(binding.secondaryText)",
                             symbol: binding.kind == .clusterRoleBinding ? "person.2.badge.key" : "person.badge.key"
                         ) {
                             viewModel.openRBACRoleRelatedBinding(binding)
@@ -499,9 +499,9 @@ extension RuneRootView {
             } else if let release = viewModel.state.selectedHelmRelease {
                 RuneInspectorScaffold(
                     title: release.name,
-                    subtitle: inspectorSubtitle("Helm release", namespace: release.namespace),
+                    subtitle: inspectorSubtitle(appString(.helmReleaseSubtitle), namespace: release.namespace),
                     status: RuneInspectorStatus(release.status.capitalized, tone: RuneInspectorStatus.tone(for: release.status)),
-                    copyAccessibilityLabel: "Copy Helm release name",
+                    copyAccessibilityLabel: appString(.copyHelmReleaseName),
                     bodyScrollBehavior: helmInspectorTab == .overview || helmInspectorTab == .history
                         ? .vertical
                         : .selfManaged,
@@ -513,7 +513,7 @@ extension RuneRootView {
                     },
                     tabs: {
                         RuneTabBar("", selection: $helmInspectorTab, tabs: HelmInspectorTab.allCases) { $0.localizedTitle(appString) }
-                        .accessibilityLabel("Helm inspector")
+                        .accessibilityLabel(appString(.helmInspectorAccessibility))
                     },
                     actions: {
                         helmInspectorActions
@@ -525,12 +525,12 @@ extension RuneRootView {
                         case .values:
                             exportableTextPane(
                                 text: viewModel.state.helmValues,
-                                emptyText: "No values loaded"
+                                emptyText: appString(.noValuesLoaded)
                             )
                         case .manifest:
                             exportableTextPane(
                                 text: viewModel.state.helmManifest,
-                                emptyText: "No manifest loaded"
+                                emptyText: appString(.noManifestLoaded)
                             )
                         case .history:
                             helmHistoryPane
@@ -540,8 +540,8 @@ extension RuneRootView {
             } else {
                 inspectorEmptyState(
                     .unselected(
-                        title: "Select a Helm release",
-                        message: "Select an item in the center list to inspect details and actions here."
+                        title: appString(.selectHelmRelease),
+                        message: appString(.inspectorSelectItemMessage)
                     ),
                     symbol: "ferry"
                 )
@@ -553,11 +553,11 @@ extension RuneRootView {
     /// Every release fact in one grid on Overview; status is the header pill
     /// and the namespace is in the subtitle, so neither repeats here.
     func helmReleaseCoreInfo(_ release: HelmReleaseSummary) -> some View {
-        RuneFactGrid("Release") {
-            inspectorInfoRow("Chart", value: release.chart)
-            inspectorInfoRow("App version", value: release.appVersion)
-            inspectorInfoRow("Revision", value: String(release.revision))
-            inspectorInfoRow("Updated", value: release.updated)
+        RuneFactGrid(appString(.helmReleaseFacts)) {
+            inspectorInfoRow(appString(.helmChart), value: release.chart)
+            inspectorInfoRow(appString(.helmAppVersion), value: release.appVersion)
+            inspectorInfoRow(appString(.revision), value: String(release.revision))
+            inspectorInfoRow(appString(.helmUpdated), value: release.updated)
         }
     }
 
@@ -565,13 +565,13 @@ extension RuneRootView {
     var helmInspectorActions: some View {
         switch helmInspectorTab {
         case .values:
-            Button("Save Values…", action: viewModel.saveCurrentHelmValues)
+            Button(appString(.saveValuesEllipsis), action: viewModel.saveCurrentHelmValues)
                 .buttonStyle(RuneToolbarButtonStyle())
         case .manifest:
-            Button("Save Manifest…", action: viewModel.saveCurrentHelmManifest)
+            Button(appString(.saveManifestEllipsis), action: viewModel.saveCurrentHelmManifest)
                 .buttonStyle(RuneToolbarButtonStyle())
         case .history:
-            Button("Save History…", action: viewModel.saveCurrentHelmHistory)
+            Button(appString(.saveHistoryEllipsis), action: viewModel.saveCurrentHelmHistory)
                 .buttonStyle(RuneToolbarButtonStyle())
         case .overview:
             EmptyView()
@@ -583,8 +583,8 @@ extension RuneRootView {
         if viewModel.state.helmHistory.isEmpty {
             inspectorEmptyState(
                 .empty(
-                    title: "No history loaded",
-                    message: "Revision history will appear after it is returned by the cluster."
+                    title: appString(.noHistoryLoaded),
+                    message: appString(.revisionHistoryEmptyMessage)
                 ),
                 symbol: "clock.arrow.circlepath"
             )
@@ -601,15 +601,15 @@ extension RuneRootView {
                 }
 
                 VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                RuneSectionLabel("Revisions")
+                RuneSectionLabel(appString(.revisions))
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(viewModel.state.helmHistory) { entry in
                         VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
                             HStack {
-                                Text("Revision \(entry.revision)")
+                                Text(interfaceLanguage.text(.revisionNumber, ["revision": "\(entry.revision)"]))
                                     .runeText(.microEmphasis)
                                 Spacer()
-                                Button("Rollback") {
+                                Button(appString(.rollback)) {
                                     viewModel.requestHelmRollback(revision: entry.revision)
                                 }
                                 .disabled(!viewModel.canApplyClusterMutations)
@@ -646,7 +646,7 @@ extension RuneRootView {
             title: resource.name,
             subtitle: inspectorSubtitle(resource.kind, namespace: resource.namespace),
             status: resource.status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : RuneInspectorStatus(resource.status),
-            copyAccessibilityLabel: "Copy \(resource.kind) name",
+            copyAccessibilityLabel: interfaceLanguage.text(.copyKindName, ["kind": resource.kind]),
             bodyScrollBehavior: genericResourceManifestTab == .overview ? .vertical : .selfManaged,
             showsActions: false,
             onCopy: { copyToClipboard(resource.name) },
@@ -656,7 +656,7 @@ extension RuneRootView {
             },
             tabs: {
                 RuneTabBar(appString(.manifest), selection: $genericResourceManifestTab, tabs: GenericResourceManifestTab.allCases) { $0.localizedTitle(appString) }
-                .accessibilityLabel("Inspector")
+                .accessibilityLabel(appString(.inspectorAccessibility))
             },
             actions: {
                 EmptyView()
@@ -676,7 +676,7 @@ extension RuneRootView {
         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.inspectorGroupSpacing) {
             if !resource.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                    RuneSectionLabel("Message")
+                    RuneSectionLabel(appString(.inspectorMessage))
                     Text(resource.message)
                         .runeText(.body)
                         .textSelection(.enabled)
@@ -685,12 +685,12 @@ extension RuneRootView {
                 }
             }
 
-            RuneFactGrid("Details") {
-                inspectorInfoRow("Family", value: resource.family)
+            RuneFactGrid(appString(.details)) {
+                inspectorInfoRow(appString(.operatorFamily), value: resource.family)
                 if resource.namespace == nil {
-                    inspectorInfoRow("Scope", value: "Cluster")
+                    inspectorInfoRow(appString(.scope), value: appString(.clusterScope))
                 }
-                inspectorInfoRow("API path", value: resource.apiPath)
+                inspectorInfoRow(appString(.apiPath), value: resource.apiPath)
                 ForEach(Array(resource.printerColumns.enumerated()), id: \.offset) { _, column in
                     inspectorInfoRow(column.title, value: column.value)
                 }

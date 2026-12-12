@@ -43,7 +43,7 @@ struct WorkspaceTerminalCommandDocumentLauncher: TerminalCommandDocumentLaunchin
         ) else {
             throw RuneError.commandFailed(
                 command: "Terminal",
-                message: "Terminal could not be found on this Mac."
+                message: RuneLanguage.current.text(.cloudImportTerminalNotFoundError)
             )
         }
 
@@ -105,7 +105,7 @@ struct TerminalCloudKubeConfigCommandRunner: CloudKubeConfigCommandRunning {
     ) async throws -> CloudKubeConfigCommandResult {
         try Task.checkCancellation()
         guard Self.isAllowed(command) else {
-            throw RuneError.invalidInput(message: "Unsupported cloud import command.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.cloudImportUnsupportedCommandError))
         }
         guard timeout.isFinite, timeout > 0 else {
             return CloudKubeConfigCommandResult(exitCode: 124, stdout: "", stderr: "", timedOut: true)
@@ -166,7 +166,7 @@ struct TerminalCloudKubeConfigCommandRunner: CloudKubeConfigCommandRunning {
         guard let targetPath,
               !targetPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw RuneError.invalidInput(
-                message: "Cloud import requires an isolated kubeconfig destination."
+                message: RuneLanguage.current.text(.cloudImportIsolatedDestinationError)
             )
         }
 
@@ -360,7 +360,7 @@ struct TerminalCloudKubeConfigCommandRunner: CloudKubeConfigCommandRunning {
             if launchState.hasFailed {
                 throw RuneError.commandFailed(
                     command: command.executable,
-                    message: "Terminal could not start the cloud import command."
+                    message: RuneLanguage.current.text(.cloudImportTerminalLaunchFailedError)
                 )
             }
             stdout.read(from: files.stdout, stream: .stdout, onOutput: onOutput)

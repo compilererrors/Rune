@@ -291,5 +291,6 @@ public struct RuneRootView: View {
             systemDynamicTypeSize: dynamicTypeSize
         )
         .runeAppearanceTheme(activeAppearanceTheme)
+        .environment(\.runeLanguage, interfaceLanguage)
     }
 }

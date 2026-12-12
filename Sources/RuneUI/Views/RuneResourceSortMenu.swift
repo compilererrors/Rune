@@ -6,14 +6,18 @@ struct RuneResourceSortMenu<Column: Hashable>: View {
     let options: [(Column, String)]
     let column: Column
     let ascending: Bool
-    var ascendingTitle = "Ascending"
-    var descendingTitle = "Descending"
+    var ascendingTitle: String?
+    var descendingTitle: String?
     let onSelectColumn: (Column) -> Void
     let onReverseDirection: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
+        let ascendingTitle = ascendingTitle ?? language.text(.sortAscending)
+        let descendingTitle = descendingTitle ?? language.text(.sortDescending)
+        let orderTitle = ascending ? ascendingTitle : descendingTitle
         RuneToolbarMenu {
-            Picker("Sort By", selection: Binding(
+            Picker(language.text(.sortMenuSortBy), selection: Binding(
                 get: { column },
                 set: { if $0 != column { onSelectColumn($0) } }
             )) {
@@ -25,7 +29,7 @@ struct RuneResourceSortMenu<Column: Hashable>: View {
 
             Divider()
 
-            Picker("Order", selection: Binding(
+            Picker(language.text(.sortMenuOrder), selection: Binding(
                 get: { ascending },
                 set: { if $0 != ascending { onReverseDirection() } }
             )) {
@@ -34,11 +38,11 @@ struct RuneResourceSortMenu<Column: Hashable>: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
+            Label(language.text(.sortMenuSort), systemImage: "arrow.up.arrow.down")
         }
-        .help("Sort by \(selectedTitle), \(ascending ? ascendingTitle.lowercased() : descendingTitle.lowercased())")
-        .accessibilityLabel("Sort resources")
-        .accessibilityValue("\(selectedTitle), \(ascending ? ascendingTitle : descendingTitle)")
+        .help(language.text(.sortMenuHelp, ["column": selectedTitle, "order": orderTitle.lowercased()]))
+        .accessibilityLabel(language.text(.sortMenuAccessibilityLabel))
+        .accessibilityValue(language.text(.sortMenuAccessibilityValue, ["column": selectedTitle, "order": orderTitle]))
         .accessibilityIdentifier("resource-sort-menu")
     }
 

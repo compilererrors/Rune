@@ -38,18 +38,28 @@ final class InterfaceLanguageRenderingTests: XCTestCase {
             let shown = Self.visibleTexts(in: window.contentView)
             RuneTestWindow.close(window)
 
-            for key in [RuneLocalizedStringKey.overview, .logs, .describe, .portForward] {
+            // Inspector tabs, then text that used to be written in English in
+            // the views: AppKit table headers, toolbar menus, and a row's
+            // accessibility label with its name filled in.
+            let keys: [RuneLocalizedStringKey] = [
+                .overview, .logs, .describe, .portForward,
+                .columnName, .columnRestarts, .columnAge, .sortMenuSort, .resourceTypePicker
+            ]
+            for key in keys {
                 let expected = strings.string(key, language: language)
                 XCTAssertTrue(
                     shown.contains { $0.contains(expected) },
                     "\(language.rawValue): \(key.rawValue) shows as \"\(expected)\""
                 )
             }
+            let rowLabel = strings.string(.bulkSelectionSelectResource, language: language, arguments: ["name": "sample-api-0"])
+            XCTAssertTrue(shown.contains(rowLabel), "\(language.rawValue): the row checkbox reads \"\(rowLabel)\"")
             if language != .english {
-                let english = strings.string(.overview, language: .english)
-                let translated = strings.string(.overview, language: language)
-                if english != translated {
-                    XCTAssertFalse(shown.contains(english), "\(language.rawValue) still shows the English \(english)")
+                for key in [RuneLocalizedStringKey.overview, .columnName, .columnRestarts, .columnAge] {
+                    let english = strings.string(key, language: .english)
+                    if english != strings.string(key, language: language) {
+                        XCTAssertFalse(shown.contains(english), "\(language.rawValue) still shows the English \(english)")
+                    }
                 }
             }
         }

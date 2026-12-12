@@ -8,12 +8,12 @@ final class FixedTruncatedValueHoverTests: XCTestCase {
         let relationships = try source("Sources/RuneUI/Views/ResourceRelationshipViews.swift")
         let rollout = try source("Sources/RuneUI/Views/DeploymentRolloutHistoryView.swift")
 
-        XCTAssertTrue(root.contains(".help(viewModel.state.selectedContext?.name ?? \"No Context\")"))
+        XCTAssertTrue(root.contains(".help(viewModel.state.selectedContext?.name ?? interfaceLanguage.text(.toolbarNoContext))"))
         XCTAssertTrue(root.contains(".help(namespaceMenuTitle)"))
-        XCTAssertTrue(terminal.contains("? \"Default container\"\n                        : selectedTerminalContainerName)"))
-        XCTAssertTrue(relationships.contains(".help(\"Open \\(title) — \\(subtitle)\")"))
+        XCTAssertTrue(terminal.contains("? language.text(.terminalDefaultContainer)\n                        : selectedTerminalContainerName)"))
+        XCTAssertTrue(relationships.contains(".help(language.text(.openRelatedHelp, [\"title\": title, \"subtitle\": subtitle]))"))
         XCTAssertTrue(rollout.contains(".help(row.replicaSet)"))
-        XCTAssertTrue(rollout.contains(".help(row.changeCause.isEmpty ? \"No change cause\" : row.changeCause)"))
+        XCTAssertTrue(rollout.contains(".help(row.changeCause.isEmpty ? language.text(.noChangeCause) : row.changeCause)"))
         XCTAssertTrue(rollout.contains(".help(value)"))
     }
 
@@ -33,9 +33,9 @@ final class FixedTruncatedValueHoverTests: XCTestCase {
             review.components(separatedBy: ".help(contextDetailText(context))").count - 1,
             2
         )
-        XCTAssertTrue(terminal.contains(".help(\"Insert into terminal prompt: \\(command)\")"))
-        XCTAssertTrue(addCluster.contains(".help(\"\\(title) — \\(subtitle)\")"))
-        XCTAssertTrue(addCluster.contains(".help(\"\\(provider.title) — \\(presentation.compactSubtitle)\")"))
+        XCTAssertTrue(terminal.contains(".help(language.text(.terminalInsertCommandHelp, [\"command\": command]))"))
+        XCTAssertTrue(addCluster.contains(".help(language.text(.addClusterTileHelp, [\"title\": title, \"subtitle\": subtitle]))"))
+        XCTAssertTrue(addCluster.contains(".help(language.text(.addClusterTileHelp, [\"title\": provider.title, \"subtitle\": presentation.compactSubtitle]))"))
         XCTAssertTrue(yaml.contains(".help(text)"))
         XCTAssertTrue(preferences.contains(".help(displayThemesDirectoryPath)"))
         XCTAssertTrue(preferences.contains(".help(DebugTraceWriter.logFileURL.path)"))

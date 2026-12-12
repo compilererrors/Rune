@@ -404,7 +404,7 @@ struct RuneToolbarToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: { configuration.label }
             .buttonStyle(RuneToolbarButtonStyle(isSelected: configuration.isOn, isIconOnly: isIconOnly))
-            .accessibilityValue(configuration.isOn ? "On" : "Off")
+            .accessibilityValue(RuneLanguage.current.text(configuration.isOn ? .toggleStateOn : .toggleStateOff))
             .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }

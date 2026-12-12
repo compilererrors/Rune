@@ -43,7 +43,7 @@ extension RuneAppViewModel {
                   ) else {
                 state.setError(
                     RuneError.invalidInput(
-                        message: "The terminal target changed. Open a new shell tab for the current context, namespace, pod, and container."
+                        message: RuneLanguage.current.text(.terminalTargetChanged)
                     )
                 )
                 return

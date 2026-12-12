@@ -178,8 +178,10 @@ final class RuneLocalizationTests: XCTestCase {
             XCTAssertFalse(frenchText.contains(spelledOut), "French spells \(spelledOut) without accents")
         }
         let spanishText = RuneLocalizedStringKey.allCases.map { strings.string($0, language: .spanish) }.joined(separator: " ")
+        // Whole words: the correct plural "actualizaciones" contains "actualizacion".
         for spelledOut in ["Copiar seleccion", "actualizacion", "Tamano", "pestanas", "rapida"] {
-            XCTAssertFalse(spanishText.contains(spelledOut), "Spanish spells \(spelledOut) without accents")
+            let word = "\\b\(NSRegularExpression.escapedPattern(for: spelledOut))\\b"
+            XCTAssertNil(spanishText.range(of: word, options: .regularExpression), "Spanish spells \(spelledOut) without accents")
         }
     }
 
@@ -369,20 +371,48 @@ final class RuneLocalizationTests: XCTestCase {
         XCTAssertTrue(yamlSource.contains("Label(t(.hideManaged), systemImage: \"eye.slash\")"))
 
         XCTAssertTrue(describeSource.contains("@RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
-        XCTAssertTrue(describeSource.contains("Label(\"Edit YAML…\", systemImage: \"square.and.pencil\")"))
+        XCTAssertTrue(describeSource.contains("Label(t(.editYAMLEllipsis), systemImage: \"square.and.pencil\")"))
         XCTAssertFalse(describeSource.contains(".confirmationDialog("))
         XCTAssertTrue(describeSource.contains("applyTitle: t(.apply)"))
         XCTAssertTrue(describeSource.contains("placeholder: t(.findInDescribe)"))
         XCTAssertTrue(manifestPresentationSource.contains("Button(applyTitle, action: onApply)"))
     }
 
-    func testKubeConfigPickerUsesOneConsistentEnglishPromptFlow() throws {
+    func testKubeConfigPickerPromptsComeFromTheCatalogInOneLanguage() throws {
         let source = try String(contentsOfFile: kubeConfigPickerPath, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("panel.prompt = \"Import\""))
-        XCTAssertTrue(source.contains("panel.prompt = \"Add Folder\""))
-        XCTAssertTrue(source.contains("panel.prompt = \"Use Config\""))
-        XCTAssertFalse(source.contains("Importera"))
+        XCTAssertTrue(source.contains("panel.prompt = language.text(.importAction)"))
+        XCTAssertTrue(source.contains("panel.prompt = language.text(.kubeConfigPickerAddFolder)"))
+        XCTAssertTrue(source.contains("panel.message = language.text(.kubeConfigPickerFolderMessage)"))
+        XCTAssertTrue(source.contains("panel.prompt = language.text(.kubeConfigPickerUseConfig)"))
+        XCTAssertTrue(source.contains("panel.message = language.text(.kubeConfigPickerDefaultConfigMessage)"))
+        XCTAssertTrue(source.contains("panel.title = language.text(.gkeCredentialFilePanelTitle)"))
+        XCTAssertFalse(source.contains("panel.prompt = \""), "open panel prompts are not hard-coded")
+        XCTAssertFalse(source.contains("panel.message = \""), "open panel messages are not hard-coded")
+        XCTAssertFalse(source.contains("panel.title = \""), "open panel titles are not hard-coded")
+        XCTAssertFalse(source.contains("RuneLanguage.current.text"), "each panel resolves the language once")
+        // Every panel reads the language once, before it is set up, so its title, prompt
+        // and message can't end up in different languages.
+        XCTAssertEqual(
+            source.components(separatedBy: "let panel = NSOpenPanel()").count - 1,
+            source.components(separatedBy: "let language = RuneLanguage.current\n        let panel = NSOpenPanel()").count - 1
+        )
+
+        for language in RuneLanguage.allCases {
+            let prompts: [RuneLocalizedStringKey] = [
+                .importAction,
+                .kubeConfigPickerAddFolder,
+                .kubeConfigPickerFolderMessage,
+                .kubeConfigPickerUseConfig,
+                .kubeConfigPickerDefaultConfigMessage,
+            ]
+            for key in prompts {
+                XCTAssertFalse(language.text(key).isEmpty, "\(language.rawValue) \(key.rawValue)")
+            }
+        }
+        XCTAssertEqual(RuneLanguage.english.text(.importAction), "Import")
+        XCTAssertEqual(RuneLanguage.english.text(.kubeConfigPickerAddFolder), "Add Folder")
+        XCTAssertEqual(RuneLanguage.english.text(.kubeConfigPickerUseConfig), "Use Config")
     }
 
     func testSettingsLanguagePickerUsesSharedRightAlignedSettingsGrid() throws {
@@ -397,7 +427,7 @@ final class RuneLocalizationTests: XCTestCase {
 
         XCTAssertTrue(source.contains("settingsControlRow(\n                    title: settingsString(.language)"))
         XCTAssertTrue(source.contains("detail: settingsString(.settingsLanguageDetail)"))
-        XCTAssertTrue(source.contains("RuneToolbarPicker(title: \"Language\", selection: $interfaceLanguageRaw,"))
+        XCTAssertTrue(source.contains("RuneToolbarPicker(title: settingsString(.language), selection: $interfaceLanguageRaw,"))
         XCTAssertTrue(source.contains(".id(interfaceLanguageRaw)"))
         XCTAssertTrue(source.contains("Label(pane.title(settingsString), systemImage: pane.symbol)"), "pane tabs use localized titles")
         XCTAssertTrue(source.contains("title: settingsString(.settingsGeneral)"))

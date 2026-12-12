@@ -3,19 +3,19 @@ import SwiftUI
 
 struct CommandPalettePrefixShortcut: Identifiable, Equatable, Sendable {
     let queryPrefix: String
-    let title: String
+    let titleKey: RuneLocalizedStringKey
 
     var id: String { queryPrefix }
 }
 
 enum CommandPalettePresentation {
     static let commonPrefixShortcuts = [
-        CommandPalettePrefixShortcut(queryPrefix: ":po", title: "Pods"),
-        CommandPalettePrefixShortcut(queryPrefix: ":deploy", title: "Deployments"),
-        CommandPalettePrefixShortcut(queryPrefix: ":svc", title: "Services"),
-        CommandPalettePrefixShortcut(queryPrefix: ":logs", title: "Open Logs"),
-        CommandPalettePrefixShortcut(queryPrefix: ":so", title: "Save & Open"),
-        CommandPalettePrefixShortcut(queryPrefix: ":ns", title: "Namespaces")
+        CommandPalettePrefixShortcut(queryPrefix: ":po", titleKey: .pods),
+        CommandPalettePrefixShortcut(queryPrefix: ":deploy", titleKey: .deployments),
+        CommandPalettePrefixShortcut(queryPrefix: ":svc", titleKey: .services),
+        CommandPalettePrefixShortcut(queryPrefix: ":logs", titleKey: .paletteOpenLogs),
+        CommandPalettePrefixShortcut(queryPrefix: ":so", titleKey: .paletteSaveAndOpenShort),
+        CommandPalettePrefixShortcut(queryPrefix: ":ns", titleKey: .namespaces)
     ]
 
     static func prefillQuery(for prefix: String) -> String {
@@ -77,6 +77,7 @@ struct CommandPaletteView: View {
     @FocusState private var focusedTarget: FocusTarget?
     @FocusState private var prefixHelpFocusedItemID: String?
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -85,15 +86,15 @@ struct CommandPaletteView: View {
         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.dialogSectionSpacing) {
             HStack(alignment: .top, spacing: RuneSpacing.sm) {
                 VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-                    Text("Command Palette")
+                    Text(language.text(.commandPalette))
                         .runeText(.title)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Search by name, or type : to browse command prefixes.")
+                    Text(language.text(.paletteInstructions))
                         .runeText(.micro)
                         .foregroundStyle(runeThemePalette?.secondaryText ?? Color.secondary)
                 }
                 Spacer(minLength: 0)
-                RuneDialogCloseButton("Close Command Palette") {
+                RuneDialogCloseButton(language.text(.paletteClose)) {
                     dismiss()
                 }
             }
@@ -101,7 +102,7 @@ struct CommandPaletteView: View {
             HStack(spacing: RuneSpacing.inset) {
                 Image(systemName: query.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(":") ? "terminal" : "magnifyingglass")
                     .foregroundStyle(runeThemePalette?.secondaryText ?? Color.secondary)
-                TextField("Search commands and resources", text: $query)
+                TextField(language.text(.paletteSearchPlaceholder), text: $query)
                     .textFieldStyle(.plain)
                     .accessibilityIdentifier("rune.command-palette.input")
                     .focused($focusedTarget, equals: .input)
@@ -142,17 +143,17 @@ struct CommandPaletteView: View {
                             RuneContentStateView(
                                 query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     ? .empty(
-                                        title: "No Commands Found",
-                                        message: "Commands will appear when their features are available."
+                                        title: language.text(.paletteNoCommandsFound),
+                                        message: language.text(.paletteNoCommandsYet)
                                     )
                                     : .filteredEmpty(
-                                        title: "No Commands Found",
-                                        message: "Try another name or prefix."
+                                        title: language.text(.paletteNoCommandsFound),
+                                        message: language.text(.paletteTryAnotherNameOrPrefix)
                                     ),
                                 variant: .centered,
                                 action: query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                     ? nil
-                                    : RuneContentStateAction("Clear Search", systemImage: "xmark.circle") {
+                                    : RuneContentStateAction(language.text(.clearSearch), systemImage: "xmark.circle") {
                                         query = ""
                                         focusedTarget = .input
                                     }
@@ -261,13 +262,17 @@ struct CommandPaletteView: View {
     }
 
     private func prefixShortcut(_ shortcut: CommandPalettePrefixShortcut) -> some View {
-        Button {
+        let title = language.text(shortcut.titleKey)
+        // English lowercases the list name mid-sentence; other languages keep
+        // their own capitalization (German nouns stay capitalized).
+        let inlineTitle = language == .english ? title.lowercased() : title
+        return Button {
             applyPrefix(shortcut.queryPrefix)
         } label: {
             HStack(spacing: RuneSpacing.tight) {
                 Text(shortcut.queryPrefix)
                     .runeText(.micro, weight: .bold, design: .monospaced)
-                Text(shortcut.title)
+                Text(title)
                     .runeText(.micro, weight: .medium)
             }
             .padding(.horizontal, RuneSpacing.inset)
@@ -277,8 +282,8 @@ struct CommandPaletteView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Use \(shortcut.queryPrefix) to find \(shortcut.title.lowercased())")
-        .accessibilityLabel("Use \(shortcut.queryPrefix) for \(shortcut.title)")
+        .help(language.text(.palettePrefixHelp, ["prefix": shortcut.queryPrefix, "title": inlineTitle]))
+        .accessibilityLabel(language.text(.palettePrefixAccessibilityLabel, ["prefix": shortcut.queryPrefix, "title": title]))
     }
 
     private var fullPrefixHelpButton: some View {
@@ -288,12 +293,12 @@ struct CommandPaletteView: View {
             }
             isPrefixHelpPresented.toggle()
         } label: {
-            Label("All Prefixes", systemImage: "questionmark.circle")
+            Label(language.text(.paletteAllPrefixes), systemImage: "questionmark.circle")
                 .runeMinimumInteractiveTarget()
         }
         .buttonStyle(RuneToolbarButtonStyle())
         .controlSize(.small)
-        .help("Browse all command prefixes")
+        .help(language.text(.paletteAllPrefixesHelp))
         .popover(isPresented: $isPrefixHelpPresented, arrowEdge: .bottom) {
             fullPrefixHelp
         }
@@ -303,7 +308,7 @@ struct CommandPaletteView: View {
         let prefixItems = viewModel.commandPaletteItems(query: ":")
 
         return VStack(alignment: .leading, spacing: RuneSpacing.inset) {
-            Text("Command Prefixes")
+            Text(language.text(.paletteCommandPrefixes))
                 .runeText(.headline)
                 .accessibilityAddTraits(.isHeader)
 
@@ -368,12 +373,12 @@ struct CommandPaletteView: View {
 
     private func keyboardHint() -> some View {
         HStack(spacing: RuneSpacing.tight) {
-            Text("Tab")
+            Text(language.text(.paletteTabKey))
                 .runeText(.micro, weight: .bold)
                 .padding(.horizontal, RuneSpacing.tight)
                 .padding(.vertical, RuneSpacing.xxs)
                 .background(runeThemePalette?.chipFill ?? Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: RuneUILayoutMetrics.compactGlyphCornerRadius, style: .continuous))
-            Text("focus results, arrows select, Enter runs")
+            Text(language.text(.paletteKeyboardHint))
                 .runeText(.micro, weight: .medium)
                 .foregroundStyle(runeThemePalette?.secondaryText ?? Color.secondary)
         }

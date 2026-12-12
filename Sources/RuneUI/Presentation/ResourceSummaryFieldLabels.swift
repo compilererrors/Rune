@@ -5,6 +5,43 @@ import RuneCore
 struct ResourceSummaryFieldLabel: Equatable, Sendable {
     let title: String
     let symbol: String
+
+    /// The title shown in the inspector. `title` stays English because it is
+    /// compared; Kubelet is a component name and stays as is.
+    func localizedTitle(_ language: RuneLanguage) -> String {
+        let key: RuneLocalizedStringKey
+        switch title {
+        case "Ready": key = .ready
+        case "Selector": key = .selector
+        case "Status": key = .status
+        case "Progress": key = .progress
+        case "Schedule": key = .schedule
+        case "State": key = .state
+        case "Capacity": key = .capacity
+        case "Provisioner": key = .provisioner
+        case "Default": key = .isDefault
+        case "Replicas": key = .replicas
+        case "Target": key = .target
+        case "Policy types": key = .policyTypes
+        case "Pod selector": key = .podSelector
+        case "Ports": key = .ports
+        case "Host": key = .host
+        case "Backend": key = .backend
+        case "Keys": key = .keys
+        case "Values": key = .dataValues
+        case "Type": key = .resourceType
+        case "Secrets": key = .secrets
+        case "Pull secrets": key = .pullSecrets
+        case "Rules": key = .rules
+        case "Scope": key = .scope
+        case "Role": key = .boundRole
+        case "Subjects": key = .subjects
+        case "Summary": key = .summary
+        case "Details": key = .details
+        default: return title
+        }
+        return language.text(key)
+    }
 }
 
 extension KubeResourceKind {

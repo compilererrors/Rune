@@ -34,18 +34,18 @@ public struct AuthDoctorRBACCapability: Hashable, Sendable {
         return "\(groupPrefix)\(resource)\(subresource.map { "/" + $0 } ?? "")"
     }
 
-    fileprivate var deniedCapabilityLabel: String {
+    fileprivate func deniedCapabilityLabel(_ language: RuneLanguage) -> String {
         switch (resource, subresource) {
         case ("pods", nil):
-            return "pod listing"
+            return language.text(.authDoctorDeniedPodListing)
         case ("deployments", nil):
-            return "deployment listing"
+            return language.text(.authDoctorDeniedDeploymentListing)
         case ("pods", "log"):
-            return "logs"
+            return language.text(.authDoctorDeniedLogs)
         case ("pods", "exec"):
-            return "exec"
+            return language.text(.authDoctorDeniedExec)
         case ("pods", "portforward"):
-            return "port-forward"
+            return language.text(.authDoctorDeniedPortForward)
         default:
             return target
         }
@@ -54,14 +54,14 @@ public struct AuthDoctorRBACCapability: Hashable, Sendable {
 
 public enum AuthDoctorRBACProjector {
     public static func check(for capability: AuthDoctorRBACCapability, namespace: String?) -> RuneHealthCheck {
-        let scope = namespace ?? "cluster scope"
+        let language = RuneLanguage.current
+        let scope = namespace ?? language.text(.authDoctorClusterScope)
+        let arguments = ["verb": capability.verb, "target": capability.target, "scope": scope]
         return RuneHealthCheck(
             id: capability.id,
             title: capability.title,
             status: capability.allowed ? .passed : .warning,
-            message: capability.allowed
-                ? "RBAC allows \(capability.verb) \(capability.target) in \(scope)."
-                : "RBAC denied \(capability.verb) \(capability.target) in \(scope)."
+            message: language.text(capability.allowed ? .authDoctorRBACAllows : .authDoctorRBACDenied, arguments)
         )
     }
 
@@ -69,19 +69,20 @@ public enum AuthDoctorRBACProjector {
         guard let podList = capabilities.first(where: { $0.resource == "pods" && $0.subresource == nil && $0.verb == "list" }) else {
             return nil
         }
+        let language = RuneLanguage.current
 
         if !podList.allowed {
             return RuneHealthCheck(
                 id: "rbac-access-summary",
-                title: "RBAC access summary",
+                title: language.text(.authDoctorRBACAccessSummary),
                 status: .failed,
-                message: "RBAC denied pod listing in namespace \(namespace). Workloads can appear empty even when pods exist."
+                message: language.text(.authDoctorRBACDeniedPodListing, ["namespace": namespace])
             )
         }
 
         let denied = capabilities
             .filter { !$0.allowed && !($0.resource == "pods" && $0.subresource == nil && $0.verb == "list") }
-            .map(\.deniedCapabilityLabel)
+            .map { $0.deniedCapabilityLabel(language) }
 
         if denied.isEmpty, !hasCompletePodMatrix(capabilities) {
             return nil
@@ -90,17 +91,20 @@ public enum AuthDoctorRBACProjector {
         if denied.isEmpty {
             return RuneHealthCheck(
                 id: "rbac-access-summary",
-                title: "RBAC access summary",
+                title: language.text(.authDoctorRBACAccessSummary),
                 status: .passed,
-                message: "RBAC allows pod listing, logs, exec, and port-forward in namespace \(namespace)."
+                message: language.text(.authDoctorRBACAllowsPodAccess, ["namespace": namespace])
             )
         }
 
         return RuneHealthCheck(
             id: "rbac-access-summary",
-            title: "RBAC access summary",
+            title: language.text(.authDoctorRBACAccessSummary),
             status: .warning,
-            message: "Partial pod access in namespace \(namespace): pods can be listed, but \(listPhrase(denied)) denied."
+            message: language.text(
+                denied.count == 1 ? .authDoctorPartialPodAccessOne : .authDoctorPartialPodAccessMany,
+                ["namespace": namespace, "denied": listPhrase(denied, language: language)]
+            )
         )
     }
 
@@ -114,16 +118,10 @@ public enum AuthDoctorRBACProjector {
         ])
     }
 
-    private static func listPhrase(_ values: [String]) -> String {
-        switch values.count {
-        case 0:
-            return ""
-        case 1:
-            return "\(values[0]) is"
-        case 2:
-            return "\(values[0]) and \(values[1]) are"
-        default:
-            return "\(values.dropLast().joined(separator: ", ")), and \(values.last ?? "") are"
-        }
+    /// "a", "a and b", "a, b, and c" in English; joined the way the language lists things.
+    private static func listPhrase(_ values: [String], language: RuneLanguage) -> String {
+        let formatter = ListFormatter()
+        formatter.locale = language.numberLocale
+        return formatter.string(from: values) ?? values.joined(separator: ", ")
     }
 }

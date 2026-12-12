@@ -122,7 +122,7 @@ final class RuneInspectorScaffoldTests: XCTestCase {
         let source = try String(contentsOfFile: scaffoldPath, encoding: .utf8)
 
         XCTAssertTrue(source.contains("RuneIconButton("))
-        XCTAssertTrue(source.contains("\"Refresh inspector\""))
+        XCTAssertTrue(source.contains("language.text(.refreshInspector)"))
         XCTAssertTrue(source.contains("RuneInspectorActionRow"))
         XCTAssertTrue(source.contains("case vertical"))
         XCTAssertTrue(source.contains("case selfManaged"))
@@ -291,7 +291,7 @@ final class RuneInspectorScaffoldTests: XCTestCase {
         XCTAssertTrue(pod.contains("showsActions: podInspectorTab == .overview"))
         XCTAssertTrue(deployment.contains("showsActions: deploymentInspectorTab == .overview"))
         XCTAssertTrue(service.contains("showsActions: serviceInspectorTab == .overview"))
-        XCTAssertTrue(deployment.contains("RuneAdaptiveToolbar(\"Deployment rollout actions\")"))
+        XCTAssertTrue(deployment.contains("RuneAdaptiveToolbar(appString(.deploymentRolloutActions))"))
 
         for block in [generic, operatorResource, helm, event] {
             XCTAssertTrue(block.contains("RuneInspectorScaffold("))
@@ -351,20 +351,20 @@ final class RuneInspectorScaffoldTests: XCTestCase {
         let overviewIndex = try XCTUnwrap(helm.range(of: "case .overview:\n                            helmReleaseCoreInfo(release)")).lowerBound
         XCTAssertLessThan(identityIndex, tabsIndex)
         XCTAssertLessThan(tabsIndex, overviewIndex)
-        XCTAssertTrue(helm.contains("subtitle: inspectorSubtitle(\"Helm release\", namespace: release.namespace)"))
+        XCTAssertTrue(helm.contains("subtitle: inspectorSubtitle(appString(.helmReleaseSubtitle), namespace: release.namespace)"))
         XCTAssertTrue(helm.contains("status: RuneInspectorStatus(release.status.capitalized"))
 
         let coreInfo = try sourceBlock(from: "func helmReleaseCoreInfo", to: "var helmInspectorActions", source: source)
-        XCTAssertTrue(coreInfo.contains("RuneFactGrid(\"Release\")"))
-        XCTAssertFalse(coreInfo.contains("inspectorInfoRow(\"Status\""), "status is the header pill")
+        XCTAssertTrue(coreInfo.contains("RuneFactGrid(appString(.helmReleaseFacts))"))
+        XCTAssertFalse(coreInfo.contains("inspectorInfoRow(appString(.status)"), "status is the header pill")
         XCTAssertFalse(coreInfo.contains("inspectorInfoRow(\"Namespace\""), "namespace is in the subtitle")
-        let chartIndex = try XCTUnwrap(coreInfo.range(of: "inspectorInfoRow(\"Chart\"")).lowerBound
-        let updatedIndex = try XCTUnwrap(coreInfo.range(of: "inspectorInfoRow(\"Updated\"")).lowerBound
+        let chartIndex = try XCTUnwrap(coreInfo.range(of: "inspectorInfoRow(appString(.helmChart)")).lowerBound
+        let updatedIndex = try XCTUnwrap(coreInfo.range(of: "inspectorInfoRow(appString(.helmUpdated)")).lowerBound
         XCTAssertLessThan(chartIndex, updatedIndex)
         XCTAssertTrue(helm.contains("var helmInspectorActions"))
-        XCTAssertTrue(helm.contains("Save Values…"))
-        XCTAssertTrue(helm.contains("Save Manifest…"))
-        XCTAssertTrue(helm.contains("Save History…"))
+        XCTAssertTrue(helm.contains("appString(.saveValuesEllipsis)"))
+        XCTAssertTrue(helm.contains("appString(.saveManifestEllipsis)"))
+        XCTAssertTrue(helm.contains("appString(.saveHistoryEllipsis)"))
 
         let history = try sourceBlock(from: "var helmHistoryPane", to: "func operatorResourceDetails", source: source)
         XCTAssertFalse(history.contains("ScrollView"))

@@ -103,7 +103,7 @@ extension RuneAppViewModel {
                         try? FileManager.default.removeItem(at: temporaryDirectory)
                     }
                 }
-                self.cloudKubeConfigImportStatus = "Import cancelled."
+                self.cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportCancelledStatus)
                 self.cloudKubeConfigImportDiagnostic = nil
                 self.diagnostics.log("cloud kubeconfig import cancelled")
             } catch {
@@ -113,7 +113,7 @@ extension RuneAppViewModel {
                 self.cloudKubeConfigImportStatus = AddClusterCloudImportWorkflow.failedStatus()
                 self.cloudKubeConfigImportDiagnostic = AddClusterCloudImportWorkflow.diagnostic(for: error, provider: request.provider)
                 self.state.setAuthDoctorChecks(AddClusterCloudImportWorkflow.cloudLoginFailureChecks(for: request.provider))
-                self.diagnostics.log("cloud kubeconfig import failed: \(error.localizedDescription)")
+                self.diagnostics.log("cloud kubeconfig import failed: \(error.runeSupportDescription)")
             }
         }
     }
@@ -126,7 +126,7 @@ extension RuneAppViewModel {
         }
         guard isRunningCloudKubeConfigImport else { return }
         cloudKubeConfigOutputID = nil
-        cloudKubeConfigImportStatus = "Cancelling import…"
+        cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportCancellingStatus)
         cloudKubeConfigImportTask?.cancel()
     }
 
@@ -145,8 +145,8 @@ extension RuneAppViewModel {
         activeAzureCLISignInID = signInID
         cloudKubeConfigOutputID = nil
         cloudKubeConfigImportDiagnostic = nil
-        cloudKubeConfigImportStatus = "Waiting for Azure sign-in in your browser…"
-        cloudKubeConfigImportOutput = "$ az login\nComplete the secure Microsoft sign-in in your browser. Account details are not shown or logged by Rune.\n"
+        cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportAzureSignInWaitingStatus)
+        cloudKubeConfigImportOutput = "$ az login\n\(RuneLanguage.current.text(.cloudImportAzureSignInBrowserHint))\n"
         state.clearError()
 
         let task = Task { @MainActor [weak self] in
@@ -158,20 +158,20 @@ extension RuneAppViewModel {
                 self.azureCLISignInTask = nil
                 self.activeAzureCLISignInID = nil
                 self.isSigningInToAzure = false
-                self.cloudKubeConfigImportStatus = "Azure sign-in complete. Retrying AKS import…"
+                self.cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportAzureSignInCompleteStatus)
                 self.runCloudKubeConfigImport(request)
             } catch is CancellationError {
                 guard self.activeAzureCLISignInID == signInID else { return }
                 self.azureCLISignInTask = nil
                 self.activeAzureCLISignInID = nil
                 self.isSigningInToAzure = false
-                self.cloudKubeConfigImportStatus = "Azure sign-in cancelled."
+                self.cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportAzureSignInCancelledStatus)
             } catch {
                 guard self.activeAzureCLISignInID == signInID else { return }
                 self.azureCLISignInTask = nil
                 self.activeAzureCLISignInID = nil
                 self.isSigningInToAzure = false
-                self.cloudKubeConfigImportStatus = "Azure sign-in failed."
+                self.cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportAzureSignInFailedStatus)
                 self.cloudKubeConfigImportDiagnostic = AddClusterCloudImportWorkflow.azureSignInDiagnostic(
                     for: error
                 )
@@ -187,7 +187,7 @@ extension RuneAppViewModel {
         let task = azureCLISignInTask
         azureCLISignInTask = nil
         isSigningInToAzure = false
-        cloudKubeConfigImportStatus = "Azure sign-in cancelled."
+        cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportAzureSignInCancelledStatus)
         task?.cancel()
     }
 
@@ -271,8 +271,8 @@ extension RuneAppViewModel {
         cloudKubeConfigImportDiagnostic = nil
         cloudKubeConfigImportOutput = ""
         if state.lastError != nil { state.clearError() }
-        cloudKubeConfigImportStatus = "Choose a Google service-account JSON file…"
-        nativeKubernetesAuthStatus = "Choose a Google service-account JSON file…"
+        cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportChooseGoogleServiceAccountStatus)
+        nativeKubernetesAuthStatus = RuneLanguage.current.text(.cloudImportChooseGoogleServiceAccountStatus)
         let reservation = UUID()
         nativeGKEImportPickerReservation = reservation
         gkeCredentialFilePicker.beginSelection { [weak self] selection in
@@ -307,7 +307,7 @@ extension RuneAppViewModel {
             return
         }
         guard isRunningNativeCloudClusterImport else { return }
-        cloudKubeConfigImportStatus = "Cancelling native cluster import…"
+        cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportCancellingNativeStatus)
         nativeKubernetesAuthStatus = nil
         nativeCloudClusterImportTask?.cancel()
     }
@@ -350,7 +350,7 @@ extension RuneAppViewModel {
         cloudKubeConfigImportDiagnostic = nil
         cloudKubeConfigImportOutput = ""
         if state.lastError != nil { state.clearError() }
-        cloudKubeConfigImportStatus = "Connecting securely to the cloud provider…"
+        cloudKubeConfigImportStatus = RuneLanguage.current.text(.cloudImportConnectingNativeStatus)
 
         nativeCloudClusterImportTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -363,7 +363,7 @@ extension RuneAppViewModel {
                 let result = try await operation()
                 try Task.checkCancellation()
                 guard result.provider == provider else {
-                    throw RuneError.invalidInput(message: "The cloud provider returned an unexpected import result.")
+                    throw RuneError.invalidInput(message: RuneLanguage.current.text(.cloudImportUnexpectedResultError))
                 }
                 try await self.importKubeConfigPayloads(
                     [(raw: result.rawKubeConfig, sourceName: result.sourceName, sourceURL: nil)],
@@ -375,7 +375,7 @@ extension RuneAppViewModel {
                 self.pendingCloudKubeConfigProvider = provider
                 self.cloudKubeConfigImportStatus = AddClusterCloudImportWorkflow.nativeReadyForReviewStatus(for: provider)
                 self.cloudKubeConfigImportDiagnostic = nil
-                self.nativeKubernetesAuthStatus = "Cluster access is ready for review. Credentials remain in memory until you confirm."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.cloudImportNativeReadyAuthStatus)
             } catch where error is CancellationError || Task.isCancelled {
                 self.discardPendingKubeConfigImport(clearReview: true)
                 self.cloudKubeConfigImportStatus = AddClusterCloudImportWorkflow.nativeCancelledStatus(for: provider)
@@ -398,14 +398,14 @@ extension RuneAppViewModel {
         )
         cloudKubeConfigImportStatus = AddClusterCloudImportWorkflow.failedStatus()
         cloudKubeConfigImportDiagnostic = diagnostic
-        nativeKubernetesAuthStatus = "Native cluster import could not be completed."
+        nativeKubernetesAuthStatus = RuneLanguage.current.text(.cloudImportNativeFailedAuthStatus)
         state.setAuthDoctorChecks(
             AddClusterCloudImportWorkflow.nativeImportFailureChecks(
                 for: provider,
                 diagnostic: diagnostic
             )
         )
-        diagnostics.log("native cloud import failed provider=\(provider.rawValue) classification=\(diagnostic.classification)")
+        diagnostics.log("native cloud import failed provider=\(provider.rawValue) classification=\(diagnostic.supportFields.classification)")
     }
 
     private func isolatedCloudKubeConfigImportRequest(
@@ -477,8 +477,8 @@ extension RuneAppViewModel {
                 expiration: expiration
             )
         } catch {
-            nativeKubernetesAuthStatus = "AWS native authentication could not be connected."
-            diagnostics.log("native AWS auth context selection failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "AWS"])
+            diagnostics.log("native AWS auth context selection failed: \(error.runeSupportDescription)")
             state.setError(error)
         }
     }
@@ -496,8 +496,8 @@ extension RuneAppViewModel {
         do {
             try validateNativeCredentialRequest(request, expectedProvider: .awsEKS)
         } catch {
-            nativeKubernetesAuthStatus = "AWS native authentication could not be connected."
-            diagnostics.log("native AWS auth request validation failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "AWS"])
+            diagnostics.log("native AWS auth request validation failed: \(error.runeSupportDescription)")
             state.setError(error)
             return
         }
@@ -505,7 +505,7 @@ extension RuneAppViewModel {
         let secretAccessKey = secretAccessKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let sessionToken = sessionToken.trimmingCharacters(in: .whitespacesAndNewlines)
         isConnectingNativeKubernetesAuth = true
-        nativeKubernetesAuthStatus = "Connecting AWS credentials…"
+        nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectingAWS)
         if state.lastError != nil { state.clearError() }
 
         Task { @MainActor [weak self] in
@@ -525,23 +525,23 @@ extension RuneAppViewModel {
                     displayName: "AWS EKS"
                 )
                 profileWasSaved = true
-                self.nativeKubernetesAuthStatus = "AWS credentials connected. Verifying the selected context…"
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthVerifyingStatus, ["provider": "AWS"])
                 try await self.reloadContexts()
-                self.nativeKubernetesAuthStatus = "AWS native authentication is connected."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectedStatus, ["provider": "AWS"])
                 if !UserDefaults.standard.runeSimpleMode {
                     self.runAuthDoctor()
                 }
             } catch {
                 guard !Self.isBenignCancellationError(error) else {
                     self.nativeKubernetesAuthStatus = profileWasSaved
-                        ? "AWS credentials connected. Verification was superseded by a newer cluster reload."
+                        ? RuneLanguage.current.text(.nativeAuthVerificationSupersededStatus, ["provider": "AWS"])
                         : nil
                     return
                 }
                 self.nativeKubernetesAuthStatus = profileWasSaved
-                    ? "AWS credentials were saved, but the selected context could not be verified. Run Auth Doctor and try again."
-                    : "AWS native authentication could not be connected."
-                self.diagnostics.log("native AWS auth connection failed: \(error.localizedDescription)")
+                    ? RuneLanguage.current.text(.nativeAuthVerificationFailedStatus, ["provider": "AWS"])
+                    : RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "AWS"])
+                self.diagnostics.log("native AWS auth connection failed: \(error.runeSupportDescription)")
                 self.state.setError(error)
             }
         }
@@ -555,8 +555,8 @@ extension RuneAppViewModel {
             let request = try selectedNativeCredentialRequest(expectedProvider: .azureKubelogin)
             connectAKSNativeAuth(request: request, clientSecret: clientSecret)
         } catch {
-            nativeKubernetesAuthStatus = "Azure native authentication could not be connected."
-            diagnostics.log("native Azure auth context selection failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Azure"])
+            diagnostics.log("native Azure auth context selection failed: \(error.runeSupportDescription)")
             state.setError(error)
         }
     }
@@ -570,13 +570,13 @@ extension RuneAppViewModel {
         do {
             try validateNativeCredentialRequest(request, expectedProvider: .azureKubelogin)
         } catch {
-            nativeKubernetesAuthStatus = "Azure native authentication could not be connected."
-            diagnostics.log("native Azure auth request validation failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Azure"])
+            diagnostics.log("native Azure auth request validation failed: \(error.runeSupportDescription)")
             state.setError(error)
             return
         }
         isConnectingNativeKubernetesAuth = true
-        nativeKubernetesAuthStatus = "Connecting Azure service principal…"
+        nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectingAzure)
         if state.lastError != nil { state.clearError() }
 
         Task { @MainActor [weak self] in
@@ -590,23 +590,23 @@ extension RuneAppViewModel {
                     displayName: "Azure AKS"
                 )
                 profileWasSaved = true
-                self.nativeKubernetesAuthStatus = "Azure credentials connected. Verifying the selected context…"
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthVerifyingStatus, ["provider": "Azure"])
                 try await self.reloadContexts()
-                self.nativeKubernetesAuthStatus = "Azure native authentication is connected."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectedStatus, ["provider": "Azure"])
                 if !UserDefaults.standard.runeSimpleMode {
                     self.runAuthDoctor()
                 }
             } catch {
                 guard !Self.isBenignCancellationError(error) else {
                     self.nativeKubernetesAuthStatus = profileWasSaved
-                        ? "Azure credentials connected. Verification was superseded by a newer cluster reload."
+                        ? RuneLanguage.current.text(.nativeAuthVerificationSupersededStatus, ["provider": "Azure"])
                         : nil
                     return
                 }
                 self.nativeKubernetesAuthStatus = profileWasSaved
-                    ? "Azure credentials were saved, but the selected context could not be verified. Run Auth Doctor and try again."
-                    : "Azure native authentication could not be connected."
-                self.diagnostics.log("native Azure auth connection failed: \(error.localizedDescription)")
+                    ? RuneLanguage.current.text(.nativeAuthVerificationFailedStatus, ["provider": "Azure"])
+                    : RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Azure"])
+                self.diagnostics.log("native Azure auth connection failed: \(error.runeSupportDescription)")
                 self.state.setError(error)
             }
         }
@@ -620,7 +620,7 @@ extension RuneAppViewModel {
             let request = try selectedNativeCredentialRequest(expectedProvider: .googleGKE)
             chooseAndConnectGKENativeAuth(request: request)
         } catch {
-            nativeKubernetesAuthStatus = "Select a compatible imported Google GKE context first."
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthSelectCompatibleContext, ["provider": "Google GKE"])
             state.setError(error)
         }
     }
@@ -632,13 +632,13 @@ extension RuneAppViewModel {
         do {
             try validateNativeCredentialRequest(request, expectedProvider: .googleGKE)
         } catch {
-            nativeKubernetesAuthStatus = "Google native authentication could not be connected."
-            diagnostics.log("native Google auth picker request validation failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Google"])
+            diagnostics.log("native Google auth picker request validation failed: \(error.runeSupportDescription)")
             state.setError(error)
             return
         }
         isConnectingNativeKubernetesAuth = true
-        nativeKubernetesAuthStatus = "Choose a Google service-account JSON file…"
+        nativeKubernetesAuthStatus = RuneLanguage.current.text(.cloudImportChooseGoogleServiceAccountStatus)
         let reservation = UUID()
         nativeGKECredentialConnectPickerReservation = reservation
         gkeCredentialFilePicker.beginSelection { [weak self] selection in
@@ -652,7 +652,7 @@ extension RuneAppViewModel {
             case .selected(let data):
                 self.connectGKENativeAuth(request: request, serviceAccountJSON: data)
             case .failed(let error):
-                self.nativeKubernetesAuthStatus = "Google native authentication could not be connected."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Google"])
                 self.state.setError(error)
             }
         }
@@ -675,8 +675,8 @@ extension RuneAppViewModel {
             let request = try selectedNativeCredentialRequest(expectedProvider: .googleGKE)
             connectGKENativeAuth(request: request, serviceAccountJSON: serviceAccountJSON)
         } catch {
-            nativeKubernetesAuthStatus = "Google native authentication could not be connected."
-            diagnostics.log("native Google auth context selection failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Google"])
+            diagnostics.log("native Google auth context selection failed: \(error.runeSupportDescription)")
             state.setError(error)
         }
     }
@@ -690,13 +690,13 @@ extension RuneAppViewModel {
         do {
             try validateNativeCredentialRequest(request, expectedProvider: .googleGKE)
         } catch {
-            nativeKubernetesAuthStatus = "Google native authentication could not be connected."
-            diagnostics.log("native Google auth request validation failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Google"])
+            diagnostics.log("native Google auth request validation failed: \(error.runeSupportDescription)")
             state.setError(error)
             return
         }
         isConnectingNativeKubernetesAuth = true
-        nativeKubernetesAuthStatus = "Connecting Google service account…"
+        nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectingGoogle)
         if state.lastError != nil { state.clearError() }
 
         Task { @MainActor [weak self] in
@@ -710,23 +710,23 @@ extension RuneAppViewModel {
                     displayName: "Google GKE"
                 )
                 profileWasSaved = true
-                self.nativeKubernetesAuthStatus = "Google credentials connected. Verifying the selected context…"
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthVerifyingStatus, ["provider": "Google"])
                 try await self.reloadContexts()
-                self.nativeKubernetesAuthStatus = "Google native authentication is connected."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectedStatus, ["provider": "Google"])
                 if !UserDefaults.standard.runeSimpleMode {
                     self.runAuthDoctor()
                 }
             } catch {
                 guard !Self.isBenignCancellationError(error) else {
                     self.nativeKubernetesAuthStatus = profileWasSaved
-                        ? "Google credentials connected. Verification was superseded by a newer cluster reload."
+                        ? RuneLanguage.current.text(.nativeAuthVerificationSupersededStatus, ["provider": "Google"])
                         : nil
                     return
                 }
                 self.nativeKubernetesAuthStatus = profileWasSaved
-                    ? "Google credentials were saved, but the selected context could not be verified. Run Auth Doctor and try again."
-                    : "Google native authentication could not be connected."
-                self.diagnostics.log("native Google auth connection failed: \(error.localizedDescription)")
+                    ? RuneLanguage.current.text(.nativeAuthVerificationFailedStatus, ["provider": "Google"])
+                    : RuneLanguage.current.text(.nativeAuthConnectFailedStatus, ["provider": "Google"])
+                self.diagnostics.log("native Google auth connection failed: \(error.runeSupportDescription)")
                 self.state.setError(error)
             }
         }
@@ -744,7 +744,7 @@ extension RuneAppViewModel {
             let request = try selectedNativeCredentialRequest(expectedProvider: nil)
             disconnectNativeAuth(request: request, expectedProvider: request.provider)
         } catch {
-            nativeKubernetesAuthStatus = "Native authentication could not be disconnected."
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthDisconnectFailedStatus)
             state.setError(error)
         }
     }
@@ -759,8 +759,8 @@ extension RuneAppViewModel {
         do {
             try validateNativeCredentialRequest(request, expectedProvider: expectedProvider)
         } catch {
-            nativeKubernetesAuthStatus = "Native authentication could not be disconnected."
-            diagnostics.log("native auth disconnect request validation failed: \(error.localizedDescription)")
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthDisconnectFailedStatus)
+            diagnostics.log("native auth disconnect request validation failed: \(error.runeSupportDescription)")
             state.setError(error)
             return
         }
@@ -770,9 +770,9 @@ extension RuneAppViewModel {
             defer { self.isConnectingNativeKubernetesAuth = false }
             do {
                 try await self.nativeAuthConfigurator.removeProfile(for: request.bindingID)
-                self.nativeKubernetesAuthStatus = "Native authentication disconnected."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthDisconnectedStatus)
             } catch {
-                self.nativeKubernetesAuthStatus = "Native authentication could not be disconnected."
+                self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthDisconnectFailedStatus)
                 self.state.setError(error)
             }
         }
@@ -788,7 +788,7 @@ extension RuneAppViewModel {
             _ = try selectedNativeCredentialRequest(expectedProvider: provider)
             return true
         } catch {
-            nativeKubernetesAuthStatus = "Select a compatible imported \(provider.displayName) context first."
+            nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthSelectCompatibleContext, ["provider": provider.displayName])
             state.setError(error)
             return false
         }
@@ -798,20 +798,23 @@ extension RuneAppViewModel {
         expectedProvider: KubernetesNativeAuthProviderKind?
     ) throws -> KubernetesNativeCredentialRequest {
         guard let selectedContextName = state.selectedContext?.name else {
-            throw RuneError.invalidInput(message: "Select an imported Kubernetes context first.")
+            throw RuneError.invalidInput(message: RuneLanguage.current.text(.nativeAuthSelectImportedContextError))
         }
         let analysis = try KubeConfigNativeAuthAnalyzer().analyze(sources: state.kubeConfigSources)
         if let descriptor = analysis.contexts.first(where: { $0.contextName == selectedContextName }),
            let request = descriptor.credentialRequest {
             if let expectedProvider, request.provider != expectedProvider {
                 throw RuneError.invalidInput(
-                    message: "The selected context uses \(request.provider.displayName), not \(expectedProvider.displayName)."
+                    message: RuneLanguage.current.text(.nativeAuthSelectedContextProviderMismatch, [
+                        "actual": request.provider.displayName,
+                        "expected": expectedProvider.displayName
+                    ])
                 )
             }
             return request
         }
         throw RuneError.invalidInput(
-            message: "The selected context does not contain a supported native authentication configuration."
+            message: RuneLanguage.current.text(.nativeAuthUnsupportedContextError)
         )
     }
 
@@ -821,7 +824,10 @@ extension RuneAppViewModel {
     ) throws {
         guard request.provider == expectedProvider else {
             throw RuneError.invalidInput(
-                message: "The requested context uses \(request.provider.displayName), not \(expectedProvider.displayName)."
+                message: RuneLanguage.current.text(.nativeAuthRequestedContextProviderMismatch, [
+                    "actual": request.provider.displayName,
+                    "expected": expectedProvider.displayName
+                ])
             )
         }
     }

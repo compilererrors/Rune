@@ -77,8 +77,8 @@ extension RuneRootView {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(RuneCompactButtonStyle())
-                .help("Back to Add Cluster")
-                .accessibilityLabel("Back to Add Cluster")
+                .help(appString(.addClusterBackToAddCluster))
+                .accessibilityLabel(appString(.addClusterBackToAddCluster))
                 .disabled(
                     viewModel.isRunningCloudKubeConfigImport
                         || viewModel.isRunningNativeCloudClusterImport
@@ -119,11 +119,11 @@ extension RuneRootView {
                             closeAddClusterProviderSheet()
                             viewModel.importKubeConfig()
                         } label: {
-                            Label("Import kubeconfig…", systemImage: "doc.badge.plus")
+                            Label(appString(.addClusterImportKubeconfig), systemImage: "doc.badge.plus")
                         }
                         .buttonStyle(RuneToolbarButtonStyle())
                         .disabled(viewModel.isRunningCloudKubeConfigImport || viewModel.isSigningInToAzure)
-                        .help("Choose a kubeconfig file and review its contexts before adding them.")
+                        .help(appString(.addClusterImportKubeconfigHelp))
                         .accessibilityIdentifier("rune.add-cluster.provider.import-kubeconfig")
                     } else {
                         Text(presentation.note)
@@ -147,7 +147,7 @@ extension RuneRootView {
                         && (!presentation.requiresCompatibleImportedContext || selectedNativeContext != nil) {
                         Group {
                             if provider.cloudProvider != nil {
-                                addClusterProviderFormSection("Cluster") {
+                                addClusterProviderFormSection(appString(.addClusterClusterSection)) {
                                     providerCredentialFields(presentation.fields)
                                 }
 
@@ -172,7 +172,7 @@ extension RuneRootView {
                         Group {
                             if provider.cloudProvider != nil {
                                 RuneDisclosureSection(
-                                    "Help & tools",
+                                    appString(.addClusterHelpAndTools),
                                     isExpanded: $isAddClusterProviderToolsExpanded,
                                     accessibilityIdentifier: "rune.add-cluster.provider.tools"
                                 ) {
@@ -192,11 +192,11 @@ extension RuneRootView {
                                     .runeInsetCard(padding: 12)
                                     .padding(.top, RuneSpacing.xs)
                                 } label: {
-                                    Label("Help & tools", systemImage: "wrench.and.screwdriver")
+                                    Label(appString(.addClusterHelpAndTools), systemImage: "wrench.and.screwdriver")
                                         .runeInterfaceFont(relativeSize: -1, weight: .semibold)
                                 }
                             } else {
-                                addClusterProviderFormSection("Tools") {
+                                addClusterProviderFormSection(appString(.addClusterTools)) {
                                     LazyVGrid(columns: addClusterProviderActionColumns, spacing: RuneUILayoutMetrics.dialogControlSpacing) {
                                         ForEach(generalUtilityActions) { action in
                                             addClusterProviderUtilityAction(
@@ -220,7 +220,7 @@ extension RuneRootView {
                         Text(nativeStatus)
                             .runeInterfaceFont(relativeSize: -1)
                             .foregroundStyle(.runeSecondary)
-                            .accessibilityLabel("Authentication status: \(nativeStatus)")
+                            .accessibilityLabel(interfaceLanguage.text(.addClusterAuthenticationStatusLabel, ["status": nativeStatus]))
                     }
 
                     if provider.cloudProvider != nil,
@@ -230,7 +230,7 @@ extension RuneRootView {
 
                     if presentation.showsCommandDetails {
                         RuneDisclosureSection(
-                            "Command Details",
+                            appString(.addClusterCommandDetails),
                             isExpanded: $isAddClusterProviderCommandDetailsExpanded,
                             accessibilityIdentifier: "rune.add-cluster.provider.command-details"
                         ) {
@@ -264,8 +264,8 @@ extension RuneRootView {
                                                 .contentShape(Rectangle())
                                         }
                                         .buttonStyle(RuneCompactButtonStyle())
-                                        .help("Copy \(item.title.lowercased()) command")
-                                        .accessibilityLabel("Copy \(item.title) command")
+                                        .help(interfaceLanguage.text(.addClusterCopyNamedCommand, ["name": item.title.lowercased()]))
+                                        .accessibilityLabel(interfaceLanguage.text(.addClusterCopyNamedCommand, ["name": item.title]))
                                     }
                                     .padding(RuneSpacing.xs)
                                     .background(RuneSurfaceBackground(kind: .inset))
@@ -273,7 +273,7 @@ extension RuneRootView {
                             }
                             .padding(.top, RuneSpacing.xs)
                         } label: {
-                            Label("Command Details", systemImage: "terminal")
+                            Label(appString(.addClusterCommandDetails), systemImage: "terminal")
                                 .runeInterfaceFont(relativeSize: -1, weight: .semibold)
                         }
                     }
@@ -283,7 +283,7 @@ extension RuneRootView {
                     Button(role: .cancel) {
                         viewModel.cancelAzureCLISignIn()
                     } label: {
-                        RuneDialogButtonLabel("Cancel Sign-in")
+                        RuneDialogButtonLabel(appString(.addClusterCancelSignIn))
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                     .keyboardShortcut(.cancelAction)
@@ -291,7 +291,7 @@ extension RuneRootView {
                     Button(role: .cancel) {
                         viewModel.cancelCloudKubeConfigImport()
                     } label: {
-                        RuneDialogButtonLabel("Cancel Import")
+                        RuneDialogButtonLabel(appString(.addClusterCancelImport))
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                     .keyboardShortcut(.cancelAction)
@@ -299,7 +299,7 @@ extension RuneRootView {
                     Button {
                         closeAddClusterProviderSheet()
                     } label: {
-                        RuneDialogButtonLabel("Close")
+                        RuneDialogButtonLabel(appString(.close))
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                     .keyboardShortcut(.cancelAction)
@@ -334,7 +334,7 @@ extension RuneRootView {
 
     func addClusterCloudImportOutputView(_ output: String) -> some View {
         RuneDisclosureSection(
-            "Login Output",
+            appString(.addClusterLoginOutput),
             isExpanded: $isAddClusterProviderLoginOutputExpanded,
             accessibilityIdentifier: "rune.add-cluster.provider.login-output"
         ) {
@@ -349,7 +349,7 @@ extension RuneRootView {
             .background(RuneSurfaceBackground(kind: .inset))
             .padding(.top, RuneSpacing.xs)
         } label: {
-            Label("Login Output", systemImage: "terminal")
+            Label(appString(.addClusterLoginOutput), systemImage: "terminal")
                 .runeInterfaceFont(relativeSize: -1, weight: .semibold)
         }
     }
@@ -385,8 +385,8 @@ extension RuneRootView {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(RuneCompactButtonStyle())
-                .help("Dismiss provider warning")
-                .accessibilityLabel("Dismiss provider warning")
+                .help(appString(.addClusterDismissProviderWarning))
+                .accessibilityLabel(appString(.addClusterDismissProviderWarning))
             }
 
             Text(diagnostic.message)
@@ -430,12 +430,12 @@ extension RuneRootView {
                             cloudCredentialDraft.request(provider: .aks)
                         )
                     } label: {
-                        Label("Sign in to Azure & Retry", systemImage: "person.badge.key")
+                        Label(appString(.addClusterSignInToAzureAndRetry), systemImage: "person.badge.key")
                     }
                     .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
                     .controlSize(.small)
                     .disabled(viewModel.isSigningInToAzure || viewModel.isRunningCloudKubeConfigImport)
-                    .help("Open secure Microsoft sign-in, then retry this AKS import automatically.")
+                    .help(appString(.addClusterSignInToAzureAndRetryHelp))
                 }
             }
         }
@@ -464,7 +464,7 @@ extension RuneRootView {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Provider status: \(status)")
+        .accessibilityLabel(interfaceLanguage.text(.addClusterProviderStatusLabel, ["status": status]))
     }
 
     var addClusterProviderActionColumns: [GridItem] {
@@ -499,7 +499,7 @@ extension RuneRootView {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(RuneToolbarButtonStyle())
-            .help("Import another kubeconfig and review its contexts before adding them.")
+            .help(appString(.addClusterImportAnotherHelp))
 
         case .runNativeImport:
             if let cloudProvider = provider.cloudProvider,
@@ -543,9 +543,9 @@ extension RuneRootView {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(RuneToolbarButtonStyle())
-            .help(action.id == .copyLocalSetupCommand
-                ? "Copy the local cluster setup command."
-                : "Copy the provider CLI command.")
+            .help(appString(action.id == .copyLocalSetupCommand
+                ? .addClusterCopyLocalSetupCommandHelp
+                : .addClusterCopyProviderCommandHelp))
 
         case .refreshContexts:
             Button {
@@ -563,9 +563,9 @@ extension RuneRootView {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(RuneToolbarButtonStyle())
-            .help(provider == .local
-                ? "Refresh detected contexts after your local cluster tool writes kubeconfig."
-                : "Refresh imported contexts and native credential status.")
+            .help(appString(provider == .local
+                ? .addClusterRefreshLocalContextsHelp
+                : .addClusterRefreshImportedContextsHelp))
 
         case .runAuthDoctor:
             Button {
@@ -576,7 +576,7 @@ extension RuneRootView {
             }
             .buttonStyle(RuneToolbarButtonStyle())
             .disabled(viewModel.state.isRunningAuthDoctor)
-            .help("Run Auth Doctor for provider login, kubeconfig, RBAC, and API access checks.")
+            .help(appString(.addClusterRunAuthDoctorHelp))
 
         case .disconnectNativeCredentials:
             if let selectedNativeContext, let expectedProvider = provider.nativeAuthProvider {
@@ -591,7 +591,10 @@ extension RuneRootView {
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .disabled(viewModel.isConnectingNativeKubernetesAuth)
-                .help("Remove native credentials only for \(selectedNativeContext.contextName).")
+                .help(interfaceLanguage.text(
+                    .addClusterRemoveNativeCredentialsHelp,
+                    ["context": selectedNativeContext.contextName]
+                ))
             }
 
         case .runExternalCLI, .connectNativeCredentials:
@@ -606,20 +609,20 @@ extension RuneRootView {
         if isReady {
             switch provider {
             case .aks:
-                return "Fetch AKS access using the optional service-principal method."
+                return appString(.addClusterAKSOptionalImportHelp)
             case .eks:
-                return "Fetch EKS access using the optional access-key method."
+                return appString(.addClusterEKSOptionalImportHelp)
             case .gke:
-                return "Choose a service-account JSON file and fetch GKE access using the optional service-account method."
+                return appString(.addClusterGKEOptionalImportHelp)
             case .local:
                 return ""
             }
         }
         guard let cloudProvider = provider.cloudProvider,
               let missingFields = cloudCredentialDraft.missingRequiredNativeFieldSummary(for: cloudProvider) else {
-            return "Complete the fields for this optional import method."
+            return appString(.addClusterCompleteOptionalMethodFields)
         }
-        return "Optional method: enter \(missingFields) to continue."
+        return interfaceLanguage.text(.addClusterOptionalMethodEnterFields, ["fields": missingFields])
     }
 
     @MainActor
@@ -704,7 +707,10 @@ extension RuneRootView {
                   viewModel.state.kubeConfigSources == sources else { return }
             connectedAddClusterNativeContextBindingIDs = connected
             if options.isEmpty {
-                addClusterNativeContextAnalysisMessage = "Import a \(provider.title) kubeconfig to add this cluster. Rune checks its authentication settings after import."
+                addClusterNativeContextAnalysisMessage = interfaceLanguage.text(
+                    .addClusterImportProviderKubeconfigToAdd,
+                    ["provider": provider.title]
+                )
             }
         } catch is CancellationError {
             return
@@ -714,7 +720,7 @@ extension RuneRootView {
             addClusterNativeContextOptions = []
             selectedAddClusterNativeContextBindingID = nil
             connectedAddClusterNativeContextBindingIDs = []
-            addClusterNativeContextAnalysisMessage = "Rune could not read the imported contexts. Import a kubeconfig or try Refresh."
+            addClusterNativeContextAnalysisMessage = appString(.addClusterCouldNotReadImportedContexts)
         }
     }
 
@@ -782,7 +788,7 @@ extension RuneRootView {
         selectedNativeContext: AddClusterNativeContextOption?
     ) -> some View {
         RuneDisclosureSection(
-            "Optional \(presentation.credentialSectionTitle)",
+            interfaceLanguage.text(.addClusterOptionalSection, ["title": presentation.credentialSectionTitle]),
             isExpanded: $isAddClusterProviderAdvancedImportExpanded,
             accessibilityIdentifier: "rune.add-cluster.provider.advanced-import"
         ) {
@@ -796,7 +802,7 @@ extension RuneRootView {
 
                 if let cloudProvider = provider.cloudProvider,
                    let missingFields = cloudCredentialDraft.missingRequiredNativeFieldSummary(for: cloudProvider) {
-                    Label("Required for this method: \(missingFields).", systemImage: "info.circle")
+                    Label(interfaceLanguage.text(.addClusterRequiredForThisMethod, ["fields": missingFields]), systemImage: "info.circle")
                         .runeInterfaceFont(relativeSize: -1)
                         .foregroundStyle(.runeSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -816,13 +822,13 @@ extension RuneRootView {
             .padding(.top, RuneSpacing.xs)
         } label: {
             HStack(spacing: RuneSpacing.xs) {
-                Label("Advanced", systemImage: "slider.horizontal.3")
+                Label(appString(.addClusterAdvanced), systemImage: "slider.horizontal.3")
                     .runeInterfaceFont(relativeSize: -1, weight: .semibold)
                 Spacer(minLength: 8)
                 Text(presentation.credentialSectionTitle)
                     .runeInterfaceFont(relativeSize: -1)
                     .foregroundStyle(.runeSecondary)
-                Text("Optional")
+                Text(appString(.addClusterOptional))
                     .runeInterfaceFont(relativeSize: -2, weight: .semibold)
                     .foregroundStyle(.runeSecondary)
                     .padding(.horizontal, RuneSpacing.tight)
@@ -836,7 +842,7 @@ extension RuneRootView {
         provider: RuneAddClusterProvider,
         presentation: AddClusterProviderPresentation
     ) -> some View {
-        let cliName = provider.cloudCLIName ?? "provider CLI"
+        let cliName = provider.cloudCLIName ?? appString(.addClusterProviderCLI)
 
         return HStack(alignment: .top, spacing: RuneSpacing.inset) {
                 Image(systemName: "terminal.fill")
@@ -846,9 +852,9 @@ extension RuneRootView {
                     .background(Circle().fill(provider.accent.opacity(0.12)))
 
                 VStack(alignment: .leading, spacing: RuneSpacing.hairline) {
-                    Text("Connect with \(cliName)")
+                    Text(interfaceLanguage.text(.addClusterConnectWith, ["cli": cliName]))
                         .runeInterfaceFont(relativeSize: -1, weight: .semibold)
-                    Text("Recommended")
+                    Text(appString(.addClusterRecommended))
                         .runeInterfaceFont(relativeSize: -2, weight: .semibold)
                         .foregroundStyle(.runeAccent)
                     Text(presentation.note)
@@ -858,10 +864,10 @@ extension RuneRootView {
                 }
             }
         .runeInsetCard(padding: 12)
-        .help("Rune runs the provider CLI locally, reads its isolated kubeconfig, and opens review automatically.")
+        .help(appString(.addClusterRecommendedHelp))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Connect with \(cliName), recommended")
-        .accessibilityHint("Rune runs the provider CLI locally and opens kubeconfig review automatically.")
+        .accessibilityLabel(interfaceLanguage.text(.addClusterConnectWithRecommendedLabel, ["cli": cliName]))
+        .accessibilityHint(appString(.addClusterRecommendedHint))
         .accessibilityIdentifier("rune.add-cluster.provider.recommended")
     }
 
@@ -884,23 +890,23 @@ extension RuneRootView {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    RuneIconButton("Copy sign-in command", systemImage: "doc.on.doc") {
+                    RuneIconButton(appString(.addClusterCopySignInCommand), systemImage: "doc.on.doc") {
                         copyToPasteboard(command)
                     }
-                    .help("Copy this command to run in Terminal.")
+                    .help(appString(.addClusterCopySignInCommandHelp))
                 }
                 .runeInsetCard(padding: 8)
             }
 
             if presentation.provider == .eks {
-                Text("Replace <profile> with your SSO profile name before running the sign-in command in Terminal.")
+                Text(appString(.addClusterReplaceProfileNote))
                     .runeInterfaceFont(relativeSize: -2)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let url = presentation.localCLISetupDocumentationURL {
-                Link("Installation & sign-in guide", destination: url)
+                Link(appString(.addClusterInstallationGuide), destination: url)
                     .runeInterfaceFont(relativeSize: -1, weight: .semibold)
             }
         }
@@ -951,11 +957,16 @@ extension RuneRootView {
             AddClusterProviderCredentialTextInput(field: field, text: $cloudCredentialDraft.nativeAKSClientSecret)
         case .googleServiceAccountJSON:
             AddClusterProviderCredentialField(field: field) {
-                Label("Choose the JSON document with “Import with service account…” below.", systemImage: "doc.badge.plus")
+                Label(
+                    interfaceLanguage.text(
+                        .addClusterChooseJSONBelow,
+                        ["action": appString(.addClusterImportWithServiceAccount)]
+                    ),
+                    systemImage: "doc.badge.plus")
                     .runeInterfaceFont(relativeSize: -1)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityValue("Choose with Import with service account below")
+                    .accessibilityValue(appString(.addClusterChooseJSONBelowValue))
             }
         }
     }
@@ -980,15 +991,15 @@ extension RuneRootView {
             }
             .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
             .keyboardShortcut(.defaultAction)
-            .help("Import kubeconfig from a file.")
+            .help(appString(.addClusterImportKubeconfigFromFileHelp))
         case .runExternalCLI:
             if let cloudProvider = provider.cloudProvider {
-                let idleTitle = isAddClusterProviderAdvancedImportExpanded ? "Add with CLI" : action.title
+                let idleTitle = isAddClusterProviderAdvancedImportExpanded ? appString(.addClusterAddWithCLI) : action.title
                 Button {
                     viewModel.runCloudKubeConfigImport(cloudCredentialDraft.request(provider: cloudProvider))
                 } label: {
                     Label {
-                        Text(viewModel.isRunningCloudKubeConfigImport ? "Connecting…" : idleTitle)
+                        Text(viewModel.isRunningCloudKubeConfigImport ? appString(.addClusterConnectingEllipsis) : idleTitle)
                     } icon: {
                         Image(systemName: "icloud.and.arrow.down")
                     }
@@ -1007,7 +1018,7 @@ extension RuneRootView {
                 runNativeCloudImport(provider)
             } label: {
                 Label {
-                    Text(viewModel.isRunningCloudKubeConfigImport ? "Importing" : action.title)
+                    Text(viewModel.isRunningCloudKubeConfigImport ? appString(.addClusterImporting) : action.title)
                 } icon: {
                     Image(systemName: action.systemImage)
                 }
@@ -1027,7 +1038,7 @@ extension RuneRootView {
                     chooseAndRunNativeGKEImport()
                 } label: {
                     Label(
-                        viewModel.isRunningCloudKubeConfigImport ? "Importing" : action.title,
+                        viewModel.isRunningCloudKubeConfigImport ? appString(.addClusterImporting) : action.title,
                         systemImage: action.systemImage
                     )
                     .frame(
@@ -1117,7 +1128,7 @@ extension RuneRootView {
                     sessionToken: sessionToken
                 )
             } label: {
-                Label(viewModel.isConnectingNativeKubernetesAuth ? "Connecting" : "Connect", systemImage: "key.fill")
+                Label(appString(viewModel.isConnectingNativeKubernetesAuth ? .addClusterConnecting : .addClusterConnect), systemImage: "key.fill")
                     .frame(
                         minWidth: RuneUILayoutMetrics.dialogFooterButtonLabelMinWidth,
                         minHeight: RuneUILayoutMetrics.dialogButtonLabelMinHeight
@@ -1130,7 +1141,7 @@ extension RuneRootView {
                     || !cloudCredentialDraft.hasNativeAWSCredentials
                     || viewModel.isConnectingNativeKubernetesAuth
             )
-            .help("Bind AWS credentials to the compatible imported EKS context selected above.")
+            .help(appString(.addClusterBindAWSCredentialsHelp))
         case .aks:
             Button {
                 guard let nativeContext = selectedAddClusterNativeContextOption else { return }
@@ -1138,7 +1149,7 @@ extension RuneRootView {
                 cloudCredentialDraft.nativeAKSClientSecret = ""
                 viewModel.connectAKSNativeAuth(request: nativeContext.request, clientSecret: secret)
             } label: {
-                Label(viewModel.isConnectingNativeKubernetesAuth ? "Connecting" : "Connect", systemImage: "key.fill")
+                Label(appString(viewModel.isConnectingNativeKubernetesAuth ? .addClusterConnecting : .addClusterConnect), systemImage: "key.fill")
                     .frame(
                         minWidth: RuneUILayoutMetrics.dialogFooterButtonLabelMinWidth,
                         minHeight: RuneUILayoutMetrics.dialogButtonLabelMinHeight
@@ -1151,13 +1162,13 @@ extension RuneRootView {
                     || !cloudCredentialDraft.hasNativeAKSClientSecret
                     || viewModel.isConnectingNativeKubernetesAuth
             )
-            .help("Bind an Azure service-principal secret to the compatible imported AKS context selected above.")
+            .help(appString(.addClusterBindAzureSecretHelp))
         case .gke:
             Button {
                 guard let nativeContext = selectedAddClusterNativeContextOption else { return }
                 viewModel.chooseAndConnectGKENativeAuth(request: nativeContext.request)
             } label: {
-                Label(viewModel.isConnectingNativeKubernetesAuth ? "Connecting" : "Choose JSON…", systemImage: "key.fill")
+                Label(appString(viewModel.isConnectingNativeKubernetesAuth ? .addClusterConnecting : .addClusterChooseJSON), systemImage: "key.fill")
                     .frame(
                         minWidth: RuneUILayoutMetrics.dialogFooterButtonLabelMinWidth,
                         minHeight: RuneUILayoutMetrics.dialogButtonLabelMinHeight
@@ -1166,7 +1177,7 @@ extension RuneRootView {
             .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
             .keyboardShortcut(.defaultAction)
             .disabled(selectedAddClusterNativeContextOption == nil || viewModel.isConnectingNativeKubernetesAuth)
-            .help("Choose and bind a Google service-account JSON file to the compatible imported GKE context selected above.")
+            .help(appString(.addClusterBindGoogleServiceAccountHelp))
         case .local:
             EmptyView()
         }
@@ -1189,18 +1200,18 @@ extension RuneRootView {
         canRunCredentialImport: Bool
     ) -> String {
         guard let cloudProvider = provider.cloudProvider else {
-            return "Run the provider CLI locally, validate kubeconfig, and refresh contexts."
+            return appString(.addClusterRunProviderCLIHelp)
         }
         if viewModel.isRunningCloudKubeConfigImport {
-            return "Provider import is already running."
+            return appString(.addClusterProviderImportRunning)
         }
         if canRunCredentialImport {
-            return "Run the provider CLI locally in the background, then review and add its kubeconfig automatically."
+            return appString(.addClusterRunProviderCLIInBackgroundHelp)
         }
         if let missingFields = cloudCredentialDraft.missingRequiredFieldSummary(for: cloudProvider) {
-            return "Enter \(missingFields) to run provider import."
+            return interfaceLanguage.text(.addClusterEnterFieldsToRunImport, ["fields": missingFields])
         }
-        return "Run the provider CLI locally, validate kubeconfig, and refresh contexts."
+        return appString(.addClusterRunProviderCLIHelp)
     }
 
     func copyToPasteboard(_ value: String) {

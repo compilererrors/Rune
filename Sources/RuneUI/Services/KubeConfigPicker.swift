@@ -7,11 +7,12 @@ public enum GKECredentialFileSelectionError: LocalizedError, Sendable {
     case invalidSize
 
     public var errorDescription: String? {
+        let language = RuneLanguage.current
         switch self {
         case .unreadable:
-            return "The Google service-account JSON could not be read."
+            return language.text(.gkeCredentialFileUnreadable)
         case .invalidSize:
-            return "The Google service-account JSON must be between 1 byte and 1 MiB."
+            return language.text(.gkeCredentialFileInvalidSize)
         }
     }
 }
@@ -46,9 +47,10 @@ public final class OpenPanelGKECredentialFilePicker: GKECredentialFilePicking {
             return
         }
 
+        let language = RuneLanguage.current
         let panel = NSOpenPanel()
-        panel.title = "Choose Google service-account JSON"
-        panel.prompt = "Import"
+        panel.title = language.text(.gkeCredentialFilePanelTitle)
+        panel.prompt = language.text(.importAction)
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -117,11 +119,12 @@ public final class OpenPanelKubeConfigPicker: KubeConfigPicking {
 
     @MainActor
     public func pickFiles() throws -> [URL] {
+        let language = RuneLanguage.current
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.prompt = "Import"
+        panel.prompt = language.text(.importAction)
 
         let result = panel.runModal()
         guard result == .OK else {
@@ -133,12 +136,13 @@ public final class OpenPanelKubeConfigPicker: KubeConfigPicking {
 
     @MainActor
     public func pickFolder() throws -> URL? {
+        let language = RuneLanguage.current
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.prompt = "Add Folder"
-        panel.message = "Select a folder containing kubeconfig files."
+        panel.prompt = language.text(.kubeConfigPickerAddFolder)
+        panel.message = language.text(.kubeConfigPickerFolderMessage)
 
         let result = panel.runModal()
         guard result == .OK else {
@@ -150,6 +154,7 @@ public final class OpenPanelKubeConfigPicker: KubeConfigPicking {
 
     @MainActor
     public func pickDefaultKubeConfig(at defaultURL: URL) throws -> URL? {
+        let language = RuneLanguage.current
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -157,8 +162,8 @@ public final class OpenPanelKubeConfigPicker: KubeConfigPicking {
         panel.directoryURL = defaultURL.deletingLastPathComponent()
         panel.nameFieldStringValue = defaultURL.lastPathComponent
         panel.showsHiddenFiles = true
-        panel.prompt = "Use Config"
-        panel.message = "Select your kubeconfig file to grant Rune access."
+        panel.prompt = language.text(.kubeConfigPickerUseConfig)
+        panel.message = language.text(.kubeConfigPickerDefaultConfigMessage)
 
         let result = panel.runModal()
         guard result == .OK else {

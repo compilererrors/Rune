@@ -47,6 +47,7 @@ struct RuneInspectorScaffold<Info: View, Tabs: View, Actions: View, Body: View>:
     @ViewBuilder let tabs: Tabs
     @ViewBuilder let actions: Actions
     @ViewBuilder let content: Body
+    @Environment(\.runeLanguage) private var language
 
     init(
         title: String,
@@ -142,7 +143,7 @@ struct RuneInspectorScaffold<Info: View, Tabs: View, Actions: View, Body: View>:
                         action: onCopy
                     )
                     RuneIconButton(
-                        "Refresh inspector",
+                        language.text(.refreshInspector),
                         systemImage: "arrow.clockwise",
                         action: onRefresh
                     )
@@ -162,7 +163,12 @@ struct RuneInspectorScaffold<Info: View, Tabs: View, Actions: View, Body: View>:
                     }
                     if let status {
                         RuneBadge(status.text, tone: status.tone)
-                            .accessibilityLabel("Status: \(status.text)")
+                            .accessibilityLabel(
+                                language.text(
+                                    .headerCapsuleAccessibility,
+                                    ["role": language.text(.headerCapsuleStatus), "text": status.text]
+                                )
+                            )
                             .accessibilityIdentifier("rune.inspector.status")
                     }
                 }

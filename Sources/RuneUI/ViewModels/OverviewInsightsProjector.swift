@@ -128,6 +128,7 @@ public struct OverviewInsightsProjector: Sendable {
     public let nodes: [ClusterResourceSummary]
     public let operatorResources: [OperatorResourceSummary]
     private let now: Date
+    private let language: RuneLanguage
 
     public init(
         pods: [PodSummary],
@@ -140,7 +141,8 @@ public struct OverviewInsightsProjector: Sendable {
         jobs: [ClusterResourceSummary] = [],
         nodes: [ClusterResourceSummary] = [],
         operatorResources: [OperatorResourceSummary] = [],
-        now: Date = Date()
+        now: Date = Date(),
+        language: RuneLanguage = .current
     ) {
         self.pods = pods
         self.deployments = deployments
@@ -153,12 +155,14 @@ public struct OverviewInsightsProjector: Sendable {
         self.nodes = nodes
         self.operatorResources = operatorResources
         self.now = now
+        self.language = language
     }
 
     /// Whether `other` was made from the very same lists. Their contents are
     /// not compared, so this costs the same for ten rows and ten thousand.
     func sharesInputs(with other: OverviewInsightsProjector) -> Bool {
-        runeArraysShareStorage(pods, other.pods)
+        language == other.language
+            && runeArraysShareStorage(pods, other.pods)
             && runeArraysShareStorage(deployments, other.deployments)
             && runeArraysShareStorage(services, other.services)
             && runeArraysShareStorage(ingresses, other.ingresses)
@@ -197,14 +201,16 @@ public struct OverviewInsightsProjector: Sendable {
             let status = pod.displayStatus.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = status.lowercased()
             let isSuccessfulTerminalPod = Self.successfulTerminalPodStatuses.contains(normalized)
-            let readyWarning = isSuccessfulTerminalPod ? nil : pod.containersReady.flatMap { Self.readinessWarning($0) }
+            let readyWarning = isSuccessfulTerminalPod ? nil : pod.containersReady.flatMap { readinessWarning($0) }
             if normalized != "running" && !isSuccessfulTerminalPod {
                 let severity: OverviewSignalSeverity = Self.isCriticalPodStatus(normalized) ? .critical : .warning
                 if hasRoom(for: severity) {
                     append(OverviewSignalItem(
                         id: "pod-status|\(pod.id)|\(status)",
                         title: pod.name,
-                        detail: "Pod \(status.isEmpty ? "has unknown status" : "is \(status)")",
+                        detail: status.isEmpty
+                            ? language.text(.insightPodUnknownStatus)
+                            : language.text(.insightPodStatus, ["status": status]),
                         badge: "Pod",
                         severity: severity,
                         target: OverviewResourceReference(kind: .pod, namespace: pod.namespace, name: pod.name)
@@ -226,8 +232,8 @@ public struct OverviewInsightsProjector: Sendable {
                 append(OverviewSignalItem(
                     id: "pod-restarts|\(pod.id)|\(pod.totalRestarts)",
                     title: pod.name,
-                    detail: "\(pod.totalRestarts) container restart\(pod.totalRestarts == 1 ? "" : "s")",
-                    badge: "Restart",
+                    detail: language.text(.insightContainerRestartCount, count: pod.totalRestarts),
+                    badge: language.text(.insightRestartBadge),
                     severity: pod.totalRestarts >= 5 ? .critical : .warning,
                     target: OverviewResourceReference(kind: .pod, namespace: pod.namespace, name: pod.name)
                 ))
@@ -239,7 +245,10 @@ public struct OverviewInsightsProjector: Sendable {
             append(OverviewSignalItem(
                 id: "deployment-ready|\(deployment.id)|\(deployment.readyReplicas)-\(deployment.desiredReplicas)",
                 title: deployment.name,
-                detail: "\(deployment.readyReplicas)/\(deployment.desiredReplicas) replicas ready",
+                detail: language.text(
+                    .insightReplicasReady,
+                    ["ready": String(deployment.readyReplicas), "desired": String(deployment.desiredReplicas)]
+                ),
                 badge: "Deploy",
                 severity: deployment.readyReplicas == 0 ? .critical : .warning,
                 target: OverviewResourceReference(kind: .deployment, namespace: deployment.namespace, name: deployment.name)
@@ -321,7 +330,7 @@ public struct OverviewInsightsProjector: Sendable {
                 items.append(OverviewDependencyItem(
                     id: "ingress-service|\(ingress.id)|\(service.id)",
                     source: "Ingress/" + ingress.name,
-                    relation: "routes to",
+                    relation: language.text(.insightRelationRoutesTo),
                     target: "Service/" + service.name,
                     detail: ingress.primaryText.isEmpty ? service.type : ingress.primaryText,
                     primaryTarget: OverviewResourceReference(kind: .service, namespace: service.namespace, name: service.name)
@@ -343,7 +352,7 @@ public struct OverviewInsightsProjector: Sendable {
             items.append(OverviewDependencyItem(
                 id: "pvc-pv|\(persistentVolumeClaim.id)|\(persistentVolume.id)",
                 source: "PVC/" + persistentVolumeClaim.name,
-                relation: "binds to",
+                relation: language.text(.insightRelationBindsTo),
                 target: "PV/" + persistentVolume.name,
                 detail: persistentVolumeClaim.primaryText.isEmpty ? persistentVolume.primaryText : persistentVolumeClaim.primaryText,
                 primaryTarget: OverviewResourceReference(kind: .persistentVolume, namespace: nil, name: persistentVolume.name)
@@ -374,12 +383,12 @@ public struct OverviewInsightsProjector: Sendable {
             for deployment in deploymentTargets {
                 let pods = podsLikelyOwned(by: deployment)
                 let podDetail = pods.isEmpty
-                    ? "No matching pods loaded"
-                    : "\(pods.count) pod\(pods.count == 1 ? "" : "s")"
+                    ? language.text(.insightNoMatchingPods)
+                    : language.text(.insightPodCount, count: pods.count)
                 items.append(OverviewDependencyItem(
                     id: "service-deployment|\(service.id)|\(deployment.id)",
                     source: "Service/" + service.name,
-                    relation: "routes to",
+                    relation: language.text(.insightRelationRoutesTo),
                     target: "Deployment/" + deployment.name,
                     detail: podDetail,
                     primaryTarget: OverviewResourceReference(kind: .deployment, namespace: deployment.namespace, name: deployment.name)
@@ -394,8 +403,8 @@ public struct OverviewInsightsProjector: Sendable {
                     items.append(OverviewDependencyItem(
                         id: "service-pods|\(service.id)",
                         source: "Service/" + service.name,
-                        relation: "selects",
-                        target: "\(matchingPods.count) pod\(matchingPods.count == 1 ? "" : "s")",
+                        relation: language.text(.insightRelationSelects),
+                        target: language.text(.insightPodCount, count: matchingPods.count),
                         detail: service.type,
                         primaryTarget: OverviewResourceReference(kind: .service, namespace: service.namespace, name: service.name)
                     ))
@@ -411,9 +420,9 @@ public struct OverviewInsightsProjector: Sendable {
                 items.append(OverviewDependencyItem(
                     id: "deployment-pods|\(deployment.id)",
                     source: "Deployment/" + deployment.name,
-                    relation: "owns",
-                    target: "\(matchingPods.count) pod\(matchingPods.count == 1 ? "" : "s")",
-                    detail: deployment.replicaText + " replicas ready",
+                    relation: language.text(.insightRelationOwns),
+                    target: language.text(.insightPodCount, count: matchingPods.count),
+                    detail: language.text(.insightReplicaTextReady, ["replicas": deployment.replicaText]),
                     primaryTarget: OverviewResourceReference(kind: .deployment, namespace: deployment.namespace, name: deployment.name)
                 ))
             }
@@ -435,8 +444,11 @@ public struct OverviewInsightsProjector: Sendable {
         var items: [OverviewGitOpsRollupItem] = [
             OverviewGitOpsRollupItem(
                 id: "gitops-all",
-                title: "GitOps resources",
-                detail: "\(gitOps.count) loaded • Flux \(flux.count) • ArgoCD \(argo.count)",
+                title: language.text(.insightGitOpsResources),
+                detail: language.text(
+                    .insightGitOpsAllDetail,
+                    ["total": String(gitOps.count), "flux": String(flux.count), "argo": String(argo.count)]
+                ),
                 badge: "\(gitOps.count)",
                 severity: unhealthyTotal > 0 ? .warning : .info,
                 controller: .all
@@ -447,7 +459,11 @@ public struct OverviewInsightsProjector: Sendable {
             items.append(OverviewGitOpsRollupItem(
                 id: "gitops-flux",
                 title: "Flux",
-                detail: "\(flux.count) resource\(flux.count == 1 ? "" : "s") • \(unhealthyFlux.count) unhealthy",
+                detail: language.text(
+                    .insightGitOpsControllerDetail,
+                    count: flux.count,
+                    ["unhealthy": String(unhealthyFlux.count)]
+                ),
                 badge: "\(unhealthyFlux.count)",
                 severity: unhealthyFlux.isEmpty ? .info : .critical,
                 controller: .flux
@@ -458,7 +474,11 @@ public struct OverviewInsightsProjector: Sendable {
             items.append(OverviewGitOpsRollupItem(
                 id: "gitops-argocd",
                 title: "ArgoCD",
-                detail: "\(argo.count) resource\(argo.count == 1 ? "" : "s") • \(unhealthyArgo.count) unhealthy",
+                detail: language.text(
+                    .insightGitOpsControllerDetail,
+                    count: argo.count,
+                    ["unhealthy": String(unhealthyArgo.count)]
+                ),
                 badge: "\(unhealthyArgo.count)",
                 severity: unhealthyArgo.isEmpty ? .info : .critical,
                 controller: .argoCD
@@ -468,8 +488,8 @@ public struct OverviewInsightsProjector: Sendable {
         if unhealthyTotal > 0 {
             items.append(OverviewGitOpsRollupItem(
                 id: "gitops-unhealthy",
-                title: "Unhealthy GitOps",
-                detail: "\(unhealthyTotal) resource\(unhealthyTotal == 1 ? "" : "s") need attention",
+                title: language.text(.insightUnhealthyGitOps),
+                detail: language.text(.insightGitOpsNeedAttention, count: unhealthyTotal),
                 badge: "\(unhealthyTotal)",
                 severity: .critical,
                 controller: .unhealthy
@@ -504,12 +524,12 @@ public struct OverviewInsightsProjector: Sendable {
     private static let restartSignalThreshold = 3
     private static let certificateExpiryWarningWindow: TimeInterval = 14 * 24 * 60 * 60
 
-    private static func readinessWarning(_ readyText: String) -> String? {
+    private func readinessWarning(_ readyText: String) -> String? {
         let parts = readyText
             .split(separator: "/", maxSplits: 1)
             .compactMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         guard parts.count == 2, parts[0] < parts[1] else { return nil }
-        return "\(parts[0])/\(parts[1]) containers ready"
+        return language.text(.insightContainersReady, ["ready": String(parts[0]), "total": String(parts[1])])
     }
 
     private static func selectorsOverlap(_ lhs: [String: String]?, _ rhs: [String: String]?) -> Bool {
@@ -589,7 +609,7 @@ public struct OverviewInsightsProjector: Sendable {
         return OverviewSignalItem(
             id: "job-failed|\(resource.id)|\(resource.primaryText)|\(resource.secondaryText)",
             title: resource.name,
-            detail: Self.signalDetail(resource, fallback: "Job has failed"),
+            detail: Self.signalDetail(resource, fallback: language.text(.insightJobFailed)),
             badge: "Job",
             severity: .critical,
             target: OverviewResourceReference(kind: .job, namespace: resource.namespace, name: resource.name)
@@ -609,7 +629,7 @@ public struct OverviewInsightsProjector: Sendable {
         return OverviewSignalItem(
             id: "node-not-ready|\(resource.id)|\(resource.primaryText)|\(resource.secondaryText)",
             title: resource.name,
-            detail: Self.signalDetail(resource, fallback: "Node is not ready"),
+            detail: Self.signalDetail(resource, fallback: language.text(.insightNodeNotReady)),
             badge: "Node",
             severity: text.contains("notready") || text.contains("not ready") ? .critical : .warning,
             target: OverviewResourceReference(kind: .node, namespace: nil, name: resource.name)
@@ -628,7 +648,7 @@ public struct OverviewInsightsProjector: Sendable {
                 return operatorSignal(
                     resource,
                     idPrefix: "certificate-expired",
-                    detail: "Certificate expired \(Self.shortDate(expiry))",
+                    detail: language.text(.insightCertificateExpired, ["date": Self.shortDate(expiry)]),
                     badge: "Cert",
                     severity: .critical
                 )
@@ -637,7 +657,7 @@ public struct OverviewInsightsProjector: Sendable {
                 return operatorSignal(
                     resource,
                     idPrefix: "certificate-expiring",
-                    detail: "Certificate expires \(Self.shortDate(expiry))",
+                    detail: language.text(.insightCertificateExpires, ["date": Self.shortDate(expiry)]),
                     badge: "Cert",
                     severity: .warning
                 )
@@ -648,7 +668,7 @@ public struct OverviewInsightsProjector: Sendable {
         return operatorSignal(
             resource,
             idPrefix: "certificate-ready",
-            detail: Self.signalDetail(resource, fallback: "Certificate is not ready"),
+            detail: Self.signalDetail(resource, fallback: language.text(.insightCertificateNotReady)),
             badge: "Cert",
             severity: .warning
         )
@@ -664,7 +684,7 @@ public struct OverviewInsightsProjector: Sendable {
         return operatorSignal(
             resource,
             idPrefix: "gateway-ready",
-            detail: Self.signalDetail(resource, fallback: "Gateway listeners are not ready"),
+            detail: Self.signalDetail(resource, fallback: language.text(.insightGatewayNotReady)),
             badge: "Gateway",
             severity: statusText.contains("failed") ? .critical : .warning
         )
@@ -684,7 +704,7 @@ public struct OverviewInsightsProjector: Sendable {
         return operatorSignal(
             resource,
             idPrefix: isFlux ? "flux-drift" : "argocd-drift",
-            detail: Self.signalDetail(resource, fallback: isFlux ? "Flux resource is not reconciled" : "ArgoCD resource is not synced"),
+            detail: Self.signalDetail(resource, fallback: language.text(isFlux ? .insightFluxNotReconciled : .insightArgoCDNotSynced)),
             badge: isFlux ? "Flux" : "ArgoCD",
             severity: statusText.contains("degraded") || statusText.contains("failed") ? .critical : .warning
         )

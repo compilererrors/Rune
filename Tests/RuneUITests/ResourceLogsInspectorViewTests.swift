@@ -41,7 +41,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("func makeNSView(context: Context) -> NSPopUpButton"))
         XCTAssertTrue(source.contains("LogToolbarStatusIndicator("))
         XCTAssertTrue(source.contains("private struct LogToolbarStatusIndicator"))
-        XCTAssertTrue(source.contains("sourcePanelTitle: \"Pods\""))
+        XCTAssertTrue(source.contains("sourcePanelTitle: RuneLanguage.current.text(.pods)"))
         XCTAssertTrue(source.contains("LogToolbarSourceSummary("))
         XCTAssertTrue(source.contains("sourceSummaryTitle: source.sourcePanelTitle"))
         XCTAssertTrue(source.contains(".toggleStyle(RuneToolbarToggleStyle(isIconOnly: true))"))
@@ -52,14 +52,14 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("RuneUILayoutMetrics.inspectorToolbarGroupSpacing"))
         XCTAssertTrue(source.contains("RuneUILayoutMetrics.inspectorToolbarControlSpacing"))
         XCTAssertTrue(source.contains("Label(t(.saveLogs), systemImage: \"square.and.arrow.down\")"))
-        XCTAssertTrue(source.contains("Label(\"Current Logs\", systemImage: \"doc.text\")"))
-        XCTAssertTrue(source.contains("Label(\"Save to Export Folder\", systemImage: \"folder\")"))
-        XCTAssertTrue(source.contains("Label(\"Save and Open\", systemImage: \"arrow.up.right.square\")"))
-        XCTAssertTrue(source.contains("Label(\"Save As...\", systemImage: \"doc.zipper\")"))
-        XCTAssertTrue(source.contains("Label(\"Save As...\", systemImage: \"archivebox\")"))
-        XCTAssertTrue(source.contains("Label(\"Save As...\", systemImage: \"shippingbox\")"))
-        XCTAssertTrue(source.contains("Label(\"Save to Export Folder\", systemImage: \"folder.badge.plus\")"))
-        XCTAssertTrue(source.contains("Label(\"Save and Open\", systemImage: \"archivebox\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsCurrentLogs), systemImage: \"doc.text\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveToExportFolder), systemImage: \"folder\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveAndOpen), systemImage: \"arrow.up.right.square\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveAsDots), systemImage: \"doc.zipper\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveAsDots), systemImage: \"archivebox\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveAsDots), systemImage: \"shippingbox\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveToExportFolder), systemImage: \"folder.badge.plus\")"))
+        XCTAssertTrue(source.contains("Label(t(.logsSaveAndOpen), systemImage: \"archivebox\")"))
         XCTAssertTrue(source.contains(".buttonStyle(RuneToolbarButtonStyle())"))
         XCTAssertTrue(source.contains("Label(t(.more), systemImage: \"ellipsis.circle\")"))
         XCTAssertTrue(source.contains("t(.exportVisibleResultsZip)"))
@@ -1090,11 +1090,11 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         // With lines on screen the failure is shown above them (ResourceLogsOutputWhileLoadingTests).
         XCTAssertTrue(logsViewSource.contains("ResourceLogsFailedReadNotice(message: error, onReload: onReload)"))
         XCTAssertTrue(logsViewSource.contains("RuneContentStateAction("))
-        XCTAssertTrue(logsViewSource.contains("\"Retry\","))
+        XCTAssertTrue(logsViewSource.contains("language.text(.retry),"))
         XCTAssertTrue(logsViewSource.contains("perform: onReload"))
         XCTAssertTrue(logsViewSource.contains("Label(t(.reload), systemImage: \"arrow.clockwise\")"))
         XCTAssertTrue(rootViewSource.contains("errorMessage: viewModel.state.lastLogFetchError"))
-        XCTAssertTrue(rootViewSource.contains("return \"Reconnect failed\""))
+        XCTAssertTrue(rootViewSource.contains("return appString(.logStatusReconnectFailed)"))
     }
 
     func testLogStatusUsesCompactChipInsteadOfFullWidthBanner() throws {
@@ -1144,7 +1144,8 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("popup.toolTip = text"))
         XCTAssertTrue(source.contains("popup.setAccessibilityHelp(text)"))
         XCTAssertTrue(summarySource.contains("Label(joinedValues"))
-        XCTAssertTrue(summarySource.contains(".help(\"\\(title): \\(joinedValues)\")"))
+        XCTAssertTrue(summarySource.contains(".help(summaryText)"))
+        XCTAssertTrue(summarySource.contains("language.text(.logsSourceSummaryHelp, [\"title\": title, \"values\": joinedValues])"))
         XCTAssertTrue(summarySource.contains("values.joined(separator: \", \")"))
     }
 
@@ -1229,7 +1230,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
             to: "private struct LogToolbarSourceSummary"
         ))
 
-        XCTAssertTrue(source.contains(".help(\"\\(statusText). \\(tailActionHelp)\")"))
+        XCTAssertTrue(source.contains(".help(t(.logsTailStatusHelp, [\"status\": statusText, \"help\": tailActionHelp]))"))
         XCTAssertTrue(source.contains(".accessibilityValue(statusText)"))
         XCTAssertTrue(source.contains(".accessibilityLabel(tailActionTitle)"))
         XCTAssertFalse(source.contains(".accessibilityElement(children: .ignore)"), "The playback button must retain its native accessible button role.")
@@ -1247,7 +1248,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(toolbarSource.contains("t(.startTailHelp)"))
         XCTAssertTrue(toolbarSource.contains("t(.pauseTailHelp)"))
         XCTAssertTrue(toolbarSource.contains("t(.resumeTailHelp)"))
-        XCTAssertTrue(toolbarSource.contains(".help(\"\\(statusText). \\(tailActionHelp)\")"))
+        XCTAssertTrue(toolbarSource.contains(".help(t(.logsTailStatusHelp, [\"status\": statusText, \"help\": tailActionHelp]))"))
         XCTAssertTrue(toolbarSource.contains("Label(title, systemImage: systemImage)"))
         XCTAssertTrue(toolbarSource.contains(".help(help)"))
         XCTAssertTrue(toolbarSource.contains(".accessibilityLabel(title)"))
@@ -1259,7 +1260,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         // Titles are the pod name with the namespace as secondary text, no index.
         XCTAssertTrue(tabBarSource.contains("TerminalTabTitle(primaryTitle: tab.title, secondaryTitle: tab.subtitle)"))
         XCTAssertTrue(tabBarSource.contains(".help(tab.helpText)"))
-        XCTAssertTrue(tabBarSource.contains("\"Close log tab for \\(tab.title)\""))
+        XCTAssertTrue(tabBarSource.contains("language.text(.terminalLogsCloseTabFor, [\"title\": tab.title])"))
         XCTAssertTrue(tabBarSource.contains("TerminalTabAccessoryButton("))
     }
 
@@ -1393,9 +1394,9 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
     func testLogSearchUIShowsCurrentMatchPosition() throws {
         let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("matchPositionText(selectedIndex: selectedMatchIndex)"))
-        XCTAssertTrue(source.contains("RuneLocalizedStrings.shared.string(.noResults, language: RuneLanguage.resolved(interfaceLanguageRaw))"))
-        XCTAssertTrue(source.contains("language: RuneLanguage.resolved(interfaceLanguageRaw)"))
+        XCTAssertTrue(source.contains("matchPositionText(selectedIndex: selectedMatchIndex, language: language)"))
+        XCTAssertTrue(source.contains("RuneLocalizedStrings.shared.string(.noResults, language: language)"))
+        XCTAssertTrue(source.contains("RuneLanguage.resolved(interfaceLanguageRaw)"))
         XCTAssertFalse(source.contains("ResourceLogsSearchSummaryBar("))
         XCTAssertTrue(source.contains("selectedMatchIndex: $selectedSearchMatchIndex"))
         XCTAssertTrue(source.contains(".monospacedDigit()"))
@@ -1403,8 +1404,8 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("prepareJumpPopover(for: searchSummary)"))
         XCTAssertTrue(source.contains("jumpToMatchPopover(matchCount: jumpMatchCount)"))
         XCTAssertTrue(source.contains("private func commitJump(matchCount: Int)"))
-        XCTAssertTrue(source.contains("Button(\"Go\")"))
-        XCTAssertTrue(source.contains("Go to match"))
+        XCTAssertTrue(source.contains("Button(language.text(.logsJumpGo))"))
+        XCTAssertTrue(source.contains("Text(language.text(.logsGoToMatch))"))
         XCTAssertTrue(source.contains(".background(RuneSurfaceBackground(kind: .editor))"))
     }
 

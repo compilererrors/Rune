@@ -16,18 +16,24 @@ enum ResourceListPresentation: Sendable, Equatable {
         kindTitle: String,
         filterQuery: String,
         scopeDescription: String,
-        freshness: RuneResourceListFreshness? = nil
+        freshness: RuneResourceListFreshness? = nil,
+        language: RuneLanguage? = nil
     ) -> ResourceListPresentation {
         if visibleCount > 0 {
             return .content
         }
 
+        let language = language ?? .current
+
         let resourceName = kindTitle.lowercased()
         if isLoading || freshness?.status == .refreshing || freshness?.status == .reconnecting {
             return .state(
                 .loading(
-                    title: "Loading \(kindTitle)",
-                    message: "Refreshing \(resourceName) for \(scopeDescription)."
+                    title: language.text(.resourceListLoadingTitle, ["kind": kindTitle]),
+                    message: language.text(
+                        .resourceListLoadingMessage,
+                        ["resources": resourceName, "scope": scopeDescription]
+                    )
                 ),
                 action: nil
             )
@@ -36,10 +42,10 @@ enum ResourceListPresentation: Sendable, Equatable {
         if freshness?.status == .failed {
             let failureMessage = freshness?.message.trimmingCharacters(in: .whitespacesAndNewlines)
             let message = failureMessage.flatMap { $0.isEmpty ? nil : $0 }
-                ?? "Refresh failed for \(scopeDescription). Try again."
+                ?? language.text(.resourceListRefreshFailedMessage, ["scope": scopeDescription])
             return .state(
                 .retryableError(
-                    title: "Could not load \(resourceName)",
+                    title: language.text(.resourceListLoadFailedTitle, ["resources": resourceName]),
                     message: message
                 ),
                 action: .retry
@@ -50,8 +56,14 @@ enum ResourceListPresentation: Sendable, Equatable {
         if !query.isEmpty {
             return .state(
                 .filteredEmpty(
-                    title: "No \(resourceName) match \"\(query)\"",
-                    message: "This filter searches \(resourceName) loaded for \(scopeDescription). Clear the filter, switch scope, or choose another kind."
+                    title: language.text(
+                        .resourceListFilteredEmptyTitle,
+                        ["resources": resourceName, "query": query]
+                    ),
+                    message: language.text(
+                        .resourceListFilteredEmptyMessage,
+                        ["resources": resourceName, "scope": scopeDescription]
+                    )
                 ),
                 action: .clearFilter
             )
@@ -59,8 +71,11 @@ enum ResourceListPresentation: Sendable, Equatable {
 
         return .state(
             .empty(
-                title: "No \(resourceName) loaded",
-                message: "Rune has no \(resourceName) to show for \(scopeDescription)."
+                title: language.text(.resourceListEmptyTitle, ["resources": resourceName]),
+                message: language.text(
+                    .resourceListEmptyMessage,
+                    ["resources": resourceName, "scope": scopeDescription]
+                )
             ),
             action: nil
         )

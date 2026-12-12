@@ -408,8 +408,8 @@ final class RuneUIComponentGalleryTests: XCTestCase {
         XCTAssertTrue(gallerySource.contains("KubeConfigImportReviewPanel("))
         XCTAssertTrue(portForwardSource.contains(".accessibilityIdentifier(\"rune.port-forward.primary-action\")"))
         XCTAssertTrue(providerFieldSource.contains(".accessibilityIdentifier(fieldAccessibilityIdentifier)"))
-        XCTAssertTrue(commandPaletteSource.contains("RuneDialogCloseButton(\"Close Command Palette\")"))
-        XCTAssertTrue(importReviewSource.contains("isConfirmationPending ? \"Cancel kubeconfig import\""))
+        XCTAssertTrue(commandPaletteSource.contains("RuneDialogCloseButton(language.text(.paletteClose))"))
+        XCTAssertTrue(importReviewSource.contains("isConfirmationPending ? .kubeConfigImportCancelAccessibility"))
     }
 
     func testCompositeAccessibilityContractKeepsActionsDistinctAndStateful() throws {
@@ -433,7 +433,7 @@ final class RuneUIComponentGalleryTests: XCTestCase {
         XCTAssertTrue(gallerySource.contains("RuneUIComponentGalleryFixtures.closeDialogActionLabel"))
         XCTAssertTrue(gallerySource.contains("TerminalLogTabBar("))
         XCTAssertTrue(iconSource.contains(".accessibilityLabel(accessibilityLabel)"))
-        XCTAssertTrue(iconSource.contains(".accessibilityValue(isSelected ? \"Selected\" : \"Not selected\")"))
+        XCTAssertTrue(iconSource.contains(".accessibilityValue(language.text(isSelected ? .selected : .notSelected))"))
         XCTAssertTrue(iconSource.contains(".disabled(isDisabled)"))
         XCTAssertTrue(logTabSource.contains(".accessibilityElement(children: .contain)"))
         XCTAssertTrue(logTabSource.contains("isSelected: tab.isFavorite"))

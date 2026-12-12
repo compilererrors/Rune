@@ -184,18 +184,31 @@ struct PortForwardEndpointFields: View {
     @Binding var remotePort: String
     @Binding var address: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         PortForwardEndpointLayout(compactMinimumHeight: compactMinimumHeight) {
-            endpointField("Local port", placeholder: "Local", text: $localPort)
+            endpointField(
+                language.text(.portForwardLocalPort),
+                placeholder: language.text(.portForwardLocalPlaceholder),
+                text: $localPort
+            )
             directionIndicator
-            endpointField("Remote port", placeholder: "Remote", text: $remotePort)
-            endpointField("Address", placeholder: "Address", text: $address)
+            endpointField(
+                language.text(.portForwardRemotePort),
+                placeholder: language.text(.portForwardRemotePlaceholder),
+                text: $remotePort
+            )
+            endpointField(
+                language.text(.portForwardAddress),
+                placeholder: language.text(.portForwardAddressPlaceholder),
+                text: $address
+            )
         }
         .controlSize(dynamicTypeSize.isAccessibilitySize ? .large : .regular)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Port-forward endpoint")
+        .accessibilityLabel(language.text(.portForwardEndpointAccessibility))
     }
 
     private func endpointField(
@@ -246,6 +259,7 @@ struct PortForwardPrimaryActionButton: View {
     let usesUniformWidth: Bool
     let onStart: () -> Void
     let onStop: (PortForwardSession) -> Void
+    @Environment(\.runeLanguage) private var language
 
     init(
         activeSession: PortForwardSession?,
@@ -265,7 +279,7 @@ struct PortForwardPrimaryActionButton: View {
 
     var primaryActionTitle: String {
         guard let activeSession else { return startTitle }
-        return activeSession.status == .starting ? "Cancel" : "Stop"
+        return language.text(activeSession.status == .starting ? .portForwardCancel : .portForwardStop)
     }
 
     private var primaryActionSystemImage: String {
@@ -279,7 +293,7 @@ struct PortForwardPrimaryActionButton: View {
                 systemImage: primaryActionSystemImage,
                 density: .regular,
                 usesUniformWidth: usesUniformWidth,
-                reservedTitles: [startTitle, "Stop", "Cancel"]
+                reservedTitles: [startTitle, language.text(.portForwardStop), language.text(.portForwardCancel)]
             )
         }
         .buttonStyle(RuneToolbarButtonStyle())
@@ -303,6 +317,7 @@ struct PortForwardPrimaryActionButton: View {
 struct PortForwardPrimaryActionLayout<Primary: View, Utilities: View>: View {
     @ViewBuilder let primary: Primary
     @ViewBuilder let utilities: Utilities
+    @Environment(\.runeLanguage) private var language
 
     init(
         @ViewBuilder primary: () -> Primary,
@@ -328,6 +343,6 @@ struct PortForwardPrimaryActionLayout<Primary: View, Utilities: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Port-forward actions")
+        .accessibilityLabel(language.text(.portForwardActionsAccessibility))
     }
 }

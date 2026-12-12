@@ -72,7 +72,7 @@ final class RuneTabBarTests: XCTestCase {
         let source = try String(contentsOfFile: sourcePath, encoding: .utf8)
 
         XCTAssertTrue(source.contains("ScrollView(.horizontal, showsIndicators: false)"), "no scroller that could change the bar's height")
-        XCTAssertTrue(source.contains("Scroll horizontally to reveal additional choices"))
+        XCTAssertTrue(source.contains(".tabBarOverflowHint"))
         XCTAssertTrue(source.contains("control.scrollToVisible("), "the selected tab is kept in view")
         XCTAssertFalse(source.contains("ScrollViewReader"), "scrolling the bar must not scroll the inspector around it")
         XCTAssertFalse(source.contains(".pickerStyle(.menu)"))

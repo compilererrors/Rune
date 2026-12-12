@@ -26,16 +26,21 @@ enum AddClusterPopoverStatePresentation {
         contextCount: Int,
         isLoading: Bool
     ) -> String {
+        let language = RuneLanguage.current
         if isLoading {
-            return "Reading cluster contexts..."
+            return language.text(.addClusterReadingContexts)
         }
         if contextCount > 0 {
-            return "\(contextCount) context\(contextCount == 1 ? "" : "s") available from \(kubeConfigSourceCount) source\(kubeConfigSourceCount == 1 ? "" : "s")"
+            return language.text(
+                .addClusterContextsAvailableFromSources,
+                count: contextCount,
+                ["sources": language.text(.addClusterSourceCount, count: kubeConfigSourceCount)]
+            )
         }
         if kubeConfigSourceCount > 0 {
-            return "\(kubeConfigSourceCount) kubeconfig source\(kubeConfigSourceCount == 1 ? "" : "s") loaded"
+            return language.text(.addClusterKubeconfigSourcesLoaded, count: kubeConfigSourceCount)
         }
-        return "Watching for kubeconfig sources"
+        return language.text(.addClusterWatchingForSources)
     }
 
     private static func hasValue(_ value: String) -> Bool {
@@ -67,6 +72,7 @@ struct AddClusterPopoverView: View {
     let onImportManualToken: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         ZStack {
@@ -110,7 +116,7 @@ struct AddClusterPopoverView: View {
                 .foregroundStyle(.runeAccent)
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(Color.accentColor.opacity(0.12)))
-            Text("Add Cluster")
+            Text(language.text(.addCluster))
                 .runeText(.headline)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
@@ -119,39 +125,39 @@ struct AddClusterPopoverView: View {
 
     private var standardSection: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
-            sectionLabel("Kubeconfig files")
+            sectionLabel(language.text(.addClusterKubeconfigFiles))
 
             LazyVGrid(columns: gridColumns, spacing: RuneSpacing.xs) {
                 quickAction(
-                    title: "Import File",
-                    subtitle: "Choose kubeconfig",
+                    title: language.text(.addClusterImportFileTile),
+                    subtitle: language.text(.addClusterChooseKubeconfig),
                     symbolName: "doc.badge.plus",
                     action: onImportFile
                 )
 
                 quickAction(
-                    title: "Paste Kubeconfig",
-                    subtitle: "From clipboard",
+                    title: language.text(.menuPasteKubeconfig),
+                    subtitle: language.text(.addClusterFromClipboard),
                     symbolName: "doc.on.clipboard",
                     action: onPasteKubeconfig
                 )
 
                 quickAction(
-                    title: "Import Folder",
-                    subtitle: "Direct YAML files",
+                    title: language.text(.addClusterImportFolder),
+                    subtitle: language.text(.addClusterDirectYAMLFiles),
                     symbolName: "folder.badge.plus",
                     action: onImportFolder
                 )
 
                 quickAction(
-                    title: "Use Default",
+                    title: language.text(.addClusterUseDefault),
                     subtitle: "~/.kube/config",
                     symbolName: "folder.badge.gearshape",
                     action: onUseDefaultKubeconfig
                 )
             }
 
-            Toggle("Favorite imported contexts", isOn: $favoriteImportedContexts)
+            Toggle(language.text(.addClusterFavoriteImportedContexts), isOn: $favoriteImportedContexts)
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
         }
@@ -159,7 +165,7 @@ struct AddClusterPopoverView: View {
 
     private var providerToolsSection: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
-            sectionLabel("Cloud providers & local clusters")
+            sectionLabel(language.text(.addClusterCloudAndLocalSection))
 
             LazyVGrid(columns: gridColumns, spacing: RuneSpacing.xs) {
                 ForEach(AddClusterProviderIdentifier.allCases) { provider in
@@ -171,21 +177,21 @@ struct AddClusterPopoverView: View {
 
     private var manualTokenSection: some View {
         RuneDisclosureSection(
-            "Manual Token Server",
+            language.text(.addClusterManualTokenServer),
             isExpanded: $isManualTokenExpanded
         ) {
             VStack(alignment: .leading, spacing: RuneSpacing.inset) {
                 AddClusterProviderCredentialField(
-                    title: "Context name",
+                    title: language.text(.addClusterFieldContextName),
                     isRequired: true,
                     accessibilityIdentifier: "rune.add-cluster.manual-field.context-name"
                 ) {
-                    TextField("Example: development", text: $manualContextName)
+                    TextField(language.text(.addClusterContextNamePlaceholder), text: $manualContextName)
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .runeTextInputCursor()
                 }
                 AddClusterProviderCredentialField(
-                    title: "Server URL",
+                    title: language.text(.addClusterFieldServerURL),
                     isRequired: true,
                     accessibilityIdentifier: "rune.add-cluster.manual-field.server-url"
                 ) {
@@ -194,29 +200,29 @@ struct AddClusterPopoverView: View {
                         .runeTextInputCursor()
                 }
                 AddClusterProviderCredentialField(
-                    title: "Namespace",
+                    title: language.text(.addClusterFieldNamespace),
                     isRequired: false,
                     accessibilityIdentifier: "rune.add-cluster.manual-field.namespace"
                 ) {
-                    TextField("Optional namespace", text: $manualNamespace)
+                    TextField(language.text(.addClusterOptionalNamespacePlaceholder), text: $manualNamespace)
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .runeTextInputCursor()
                 }
                 AddClusterProviderCredentialField(
-                    title: "Bearer token",
+                    title: language.text(.addClusterFieldBearerToken),
                     isRequired: true,
                     accessibilityIdentifier: "rune.add-cluster.manual-field.bearer-token"
                 ) {
-                    SecureField("Required token", text: $manualBearerToken)
+                    SecureField(language.text(.addClusterRequiredTokenPlaceholder), text: $manualBearerToken)
                         .textFieldStyle(RuneControlTextFieldStyle())
-                        .accessibilityLabel("Bearer token")
-                        .accessibilityHint("Required field")
+                        .accessibilityLabel(language.text(.addClusterFieldBearerToken))
+                        .accessibilityHint(language.text(.addClusterRequiredFieldHint))
                         .accessibilityIdentifier("rune.add-cluster.manual-field.bearer-token")
                         .runeTextInputCursor()
                 }
 
                 Button(action: onImportManualToken) {
-                    Label("Add Manual Token Cluster", systemImage: "key")
+                    Label(language.text(.addClusterAddManualTokenCluster), systemImage: "key")
                 }
                 .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
                 .controlSize(.regular)
@@ -224,7 +230,7 @@ struct AddClusterPopoverView: View {
             }
             .padding(.top, RuneSpacing.xs)
         } label: {
-            Label("Manual Token Server", systemImage: "key")
+            Label(language.text(.addClusterManualTokenServer), systemImage: "key")
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
         }
@@ -276,7 +282,7 @@ struct AddClusterPopoverView: View {
             Spacer(minLength: 0)
 
             RuneIconButton(
-                "Refresh detected contexts",
+                language.text(.addClusterRefreshDetectedContexts),
                 systemImage: "arrow.clockwise",
                 action: onRefresh
             )
@@ -319,7 +325,7 @@ struct AddClusterPopoverView: View {
             )
         }
         .buttonStyle(.plain)
-        .help("\(title) — \(subtitle)")
+        .help(language.text(.addClusterTileHelp, ["title": title, "subtitle": subtitle]))
     }
 
     private func actionContent(
@@ -418,7 +424,7 @@ struct AddClusterPopoverView: View {
             }
         }
         .buttonStyle(.plain)
-        .help("\(provider.title) — \(presentation.compactSubtitle)")
+        .help(language.text(.addClusterTileHelp, ["title": provider.title, "subtitle": presentation.compactSubtitle]))
     }
 
 }

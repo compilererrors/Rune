@@ -68,9 +68,10 @@ struct ResourceRelationshipSection<Content: View>: View {
 struct RelatedPodsRelationshipSection: View {
     let pods: [PodSummary]
     let open: (PodSummary) -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
-        ResourceRelationshipSection(title: "Related Pods", rowCount: pods.count) {
+        ResourceRelationshipSection(title: language.text(.relatedPods), rowCount: pods.count) {
             ForEach(pods) { pod in
                 ResourceRelationshipLinkButton(
                     title: pod.name,
@@ -87,9 +88,10 @@ struct RelatedPodsRelationshipSection: View {
 struct RelatedEventsRelationshipSection: View {
     let events: [EventSummary]
     let open: (EventSummary) -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
-        ResourceRelationshipSection(title: "Related Events", rowCount: events.count) {
+        ResourceRelationshipSection(title: language.text(.relatedEvents), rowCount: events.count) {
             ForEach(events) { event in
                 ResourceRelationshipLinkButton(
                     title: event.reason,
@@ -118,6 +120,7 @@ struct ResourceRelationshipLinkButton: View {
     let subtitle: String
     let symbol: String
     let action: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         Button(action: action) {
@@ -148,8 +151,8 @@ struct ResourceRelationshipLinkButton: View {
         }
         .accessibilityLabel(title)
         .accessibilityValue(subtitle)
-        .accessibilityHint("Opens the related resource in the inspector")
-        .help("Open \(title) — \(subtitle)")
+        .accessibilityHint(language.text(.openRelatedResourceHint))
+        .help(language.text(.openRelatedHelp, ["title": title, "subtitle": subtitle]))
     }
 }
 

@@ -32,9 +32,9 @@ final class RuneTerminalConnectPolicyTests: XCTestCase {
         XCTAssertTrue(shell.contains("TerminalConnectPrompt("), "Connect is part of the terminal")
         XCTAssertFalse(shell.contains(".overlay(alignment: hasTranscript ? .bottom : .center)"), "never on the transcript, never moving")
         XCTAssertTrue(shell.contains("failureReason: session?.lastDiagnostic?.summary"))
-        XCTAssertTrue(shell.contains("Button(\"Disconnect\")"), "Disconnect in the … menu")
+        XCTAssertTrue(shell.contains("Button(language.text(.terminalDisconnect))"), "Disconnect in the … menu")
         let tabs = try source("Sources/RuneUI/Views/TerminalSessionTabBar.swift")
-        XCTAssertTrue(tabs.contains("Button(\"Disconnect\") { onDisconnectSession(session.id) }"), "and in the tab's context menu")
+        XCTAssertTrue(tabs.contains("Button(language.text(.terminalDisconnect)) { onDisconnectSession(session.id) }"), "and in the tab's context menu")
         XCTAssertTrue(tabs.contains("statusDotColor: TerminalStatusStyling.color(session.status"), "each tab shows its state")
     }
 

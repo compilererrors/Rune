@@ -7,25 +7,29 @@ struct TerminalSessionTabPresentation: Hashable, Sendable {
     let accessibilityLabel: String
     let helpText: String
 
-    static func make(session: PodTerminalSession, number: Int) -> TerminalSessionTabPresentation {
+    static func make(
+        session: PodTerminalSession,
+        number: Int,
+        language: RuneLanguage = .current
+    ) -> TerminalSessionTabPresentation {
         let trimmedContainer = session.containerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let containerTitle = trimmedContainer.isEmpty ? nil : trimmedContainer
-        let statusTitle = TerminalStatusStyling.title(session.status)
+        let statusTitle = TerminalStatusStyling.title(session.status, language: language)
         var helpParts = [
             "\(session.namespace)/\(session.podName)",
-            "Shell: \(session.shell)",
-            "Status: \(statusTitle)"
+            language.text(.terminalDetailShell, ["shell": session.shell]),
+            language.text(.terminalDetailStatus, ["status": statusTitle])
         ]
         if let containerTitle {
-            helpParts.insert("Container: \(containerTitle)", at: 1)
+            helpParts.insert(language.text(.terminalDetailContainer, ["container": containerTitle]), at: 1)
         }
         if let exitCode = session.lastExitCode {
-            helpParts.append("Last exit code: \(exitCode)")
+            helpParts.append(language.text(.terminalDetailLastExitCode, ["code": String(exitCode)]))
         }
 
         let accessibility = [
-            "\(number) \(session.podName)",
-            containerTitle.map { "container \($0)" },
+            language.text(.terminalTabNumbered, ["number": String(number), "title": session.podName]),
+            containerTitle.map { language.text(.terminalTabLabelContainer, ["container": $0]) },
             statusTitle
         ].compactMap { $0 }.joined(separator: ", ")
 
@@ -52,12 +56,13 @@ struct TerminalSessionTabBar: View {
     let onComposeNewSession: () -> Void
     var onDisconnectSession: ((String) -> Void)? = nil
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         TerminalTabStrip(
             canAddTab: canApplyMutations && !isComposingNewSession,
-            addHelp: "Prepare a new shell tab. Pick a pod, then connect. (⌘T)",
-            addAccessibilityLabel: "New Shell",
+            addHelp: language.text(.terminalNewShellTabHelp),
+            addAccessibilityLabel: language.text(.terminalNewShell),
             addShortcut: KeyboardShortcut("t", modifiers: [.command]),
             onAddTab: onComposeNewSession
         ) {
@@ -72,9 +77,9 @@ struct TerminalSessionTabBar: View {
         .background {
             // Previous and next shell tab, as in Terminal and iTerm2.
             HStack(spacing: 0) {
-                Button("Previous Shell Tab") { selectAdjacentSession(offset: -1) }
+                Button(language.text(.terminalPreviousShellTab)) { selectAdjacentSession(offset: -1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
-                Button("Next Shell Tab") { selectAdjacentSession(offset: 1) }
+                Button(language.text(.terminalNextShellTab)) { selectAdjacentSession(offset: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
             }
             .frame(width: 0, height: 0)
@@ -92,19 +97,24 @@ struct TerminalSessionTabBar: View {
     private func draftTab(number: Int) -> some View {
         Button(action: onComposeNewSession) {
             TerminalPlaceholderTabLabel(
-                primaryTitle: "New Shell",
-                secondaryTitle: selectedPod?.name ?? "Ready"
+                primaryTitle: language.text(.terminalNewShell),
+                secondaryTitle: selectedPod?.name ?? language.text(.terminalReady)
             )
         }
         .buttonStyle(.plain)
         .disabled(!canApplyMutations)
         .terminalTabChrome(isActive: true, emphasis: .draft)
-        .help(selectedPod.map { "New shell tab for \($0.namespace)/\($0.name)" } ?? "Select a pod to connect this new shell tab")
-        .accessibilityLabel("\(number) New Shell")
+        .help(selectedPod.map {
+            language.text(.terminalNewShellTabForPodHelp, ["pod": "\($0.namespace)/\($0.name)"])
+        } ?? language.text(.terminalSelectPodForNewTabHelp))
+        .accessibilityLabel(language.text(.terminalTabNumbered, [
+            "number": String(number),
+            "title": language.text(.terminalNewShell)
+        ]))
     }
 
     private func tab(_ session: PodTerminalSession, number: Int) -> some View {
-        let presentation = TerminalSessionTabPresentation.make(session: session, number: number)
+        let presentation = TerminalSessionTabPresentation.make(session: session, number: number, language: language)
         return Button {
             activateSession(session)
         } label: {
@@ -112,7 +122,7 @@ struct TerminalSessionTabBar: View {
                 primaryTitle: presentation.primaryTitle,
                 secondaryTitle: presentation.secondaryTitle,
                 statusDotColor: TerminalStatusStyling.color(session.status, palette: runeThemePalette),
-                trailingNote: session.status == .connected ? nil : TerminalStatusStyling.title(session.status),
+                trailingNote: session.status == .connected ? nil : TerminalStatusStyling.title(session.status, language: language),
                 trailingNoteColor: TerminalStatusStyling.color(session.status, palette: runeThemePalette)
             )
         }
@@ -121,7 +131,7 @@ struct TerminalSessionTabBar: View {
         .accessibilityAddTraits(session.id == activeSessionID ? [.isSelected, .isButton] : .isButton)
         .overlay(alignment: .leading) {
             // Close sits at the leading edge on hover, as in macOS tabs.
-            TerminalTabAccessoryButton(accessibilityLabel: "Close terminal tab", systemImage: "xmark") {
+            TerminalTabAccessoryButton(accessibilityLabel: language.text(.terminalCloseTerminalTab), systemImage: "xmark") {
                 onCloseSession(session.id)
             }
             .terminalTabRevealOnHover()
@@ -131,9 +141,9 @@ struct TerminalSessionTabBar: View {
         .terminalTabReorderable(scope: "shell", id: session.id, onMove: onMoveSession)
         .contextMenu {
             if let onDisconnectSession, session.status == .connected || session.status == .connecting {
-                Button("Disconnect") { onDisconnectSession(session.id) }
+                Button(language.text(.terminalDisconnect)) { onDisconnectSession(session.id) }
             }
-            Button("Close Tab") { onCloseSession(session.id) }
+            Button(language.text(.terminalCloseTab)) { onCloseSession(session.id) }
         }
         .help(presentation.helpText)
         .accessibilityElement(children: .contain)

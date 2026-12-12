@@ -54,7 +54,7 @@ struct ReviewedKubeConfigSourceIdentity: Equatable, Sendable {
             let resolvedURL = url.resolvingSymlinksInPath()
             let values = try resolvedURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values.isRegularFile == true, (values.fileSize ?? 0) <= maximumBytes else {
-                throw RuneError.invalidInput(message: "Kubeconfig review requires regular files no larger than 16 MiB each.")
+                throw RuneError.invalidInput(message: RuneLanguage.current.text(.kubeconfigReviewFileTooLarge))
             }
             let handle = try FileHandle(forReadingFrom: resolvedURL)
             defer { try? handle.close() }
@@ -63,7 +63,7 @@ struct ReviewedKubeConfigSourceIdentity: Equatable, Sendable {
             while let chunk = try handle.read(upToCount: 64 * 1_024), !chunk.isEmpty {
                 bytesRead += chunk.count
                 guard bytesRead <= maximumBytes else {
-                    throw RuneError.invalidInput(message: "The kubeconfig grew beyond the 16 MiB review limit. Review a smaller file.")
+                    throw RuneError.invalidInput(message: RuneLanguage.current.text(.kubeconfigReviewFileGrewTooLarge))
                 }
                 hasher.update(data: chunk)
             }

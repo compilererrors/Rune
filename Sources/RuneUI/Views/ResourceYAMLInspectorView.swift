@@ -114,7 +114,7 @@ struct ResourceYAMLInspectorPane: View {
             : yamlDisplayText
         let resolvedDocumentState = documentState ?? (
             documentText.isEmpty
-                ? .empty(title: "No YAML available", message: yamlFooterText)
+                ? .empty(title: t(.yamlNoneAvailable), message: yamlFooterText)
                 : .ready
         )
         let filteredYAML = KubernetesManagedFieldsDisplayFilter.removingManagedFields(from: documentText)
@@ -146,8 +146,8 @@ struct ResourceYAMLInspectorPane: View {
                 applyTitle: t(.applyYAML),
                 canApply: canApplyYAML,
                 applyHelp: hasUnsavedEdits
-                    ? "Sends the manifest to the cluster. Closing the editor or this tab does not."
-                    : "No local YAML changes to apply.",
+                    ? t(.manifestApplyHelp)
+                    : t(.manifestNoChangesToApply),
                 statusText: nil,
                 onApply: onApply
             ) {
@@ -170,12 +170,12 @@ struct ResourceYAMLInspectorPane: View {
                 // Opens the same draft in a large, resizable editor with the
                 // same bar and validation; closing it keeps the edits.
                 Button(action: onOpenEditor) {
-                    Label("Expand", systemImage: "arrow.up.left.and.arrow.down.right")
+                    Label(t(.yamlExpandEditor), systemImage: "arrow.up.left.and.arrow.down.right")
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .keyboardShortcut(.return, modifiers: [.command, .shift])
                 .disabled(yamlText.isEmpty)
-                .help("Open the YAML in a large editor (⇧⌘↩)")
+                .help(t(.yamlExpandEditorHelp))
                 .accessibilityIdentifier("resource-yaml-expand-editor")
             } secondaryActions: {
                 ManifestYAMLMoreMenu(
@@ -282,8 +282,8 @@ struct ManifestUnsavedEditsChip: View {
             indicatorColor: warning,
             foregroundColor: warning,
             fill: warning.opacity(0.14),
-            helpText: "The YAML draft has local changes that have not been applied to the cluster.",
-            accessibilityLabel: "Unsaved YAML edits"
+            helpText: t(.yamlUnsavedEditsHelp),
+            accessibilityLabel: t(.yamlUnsavedEditsAccessibility)
         )
     }
 
@@ -346,7 +346,7 @@ struct ManifestManagedFieldsToggle: View {
         }
         .toggleStyle(RuneToolbarToggleStyle())
         .disabled(isDisabled)
-        .help(isDisabled ? "Managed fields are shown while editing so line numbers and validation ranges stay exact." : "Hide Kubernetes metadata.managedFields in this read-only view.")
+        .help(t(isDisabled ? .yamlManagedFieldsShownWhileEditingHelp : .yamlHideManagedFieldsHelp))
         .fixedSize(horizontal: true, vertical: false)
     }
 
@@ -409,7 +409,7 @@ struct ResourceYAMLEditorSheetView: View {
             && !presentedIssues.contains(where: { $0.severity == .error })
         let resolvedDocumentState = documentState ?? (
             yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? .empty(title: "No YAML available", message: yamlFooterText)
+                ? .empty(title: t(.yamlNoneAvailable), message: yamlFooterText)
                 : .ready
         )
 
@@ -425,7 +425,7 @@ struct ResourceYAMLEditorSheetView: View {
                 }
                 Spacer()
                 Button(action: onClose) {
-                    RuneDialogButtonLabel("Close")
+                    RuneDialogButtonLabel(t(.close))
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .controlSize(.regular)
@@ -449,20 +449,20 @@ struct ResourceYAMLEditorSheetView: View {
                     applyTitle: t(.applyYAML),
                     canApply: canApplyYAML,
                     applyHelp: hasUnsavedEdits
-                        ? "Sends the manifest to the cluster. Closing this sheet does not."
-                        : "No local YAML changes to apply.",
+                        ? t(.yamlSheetApplyHelp)
+                        : t(.manifestNoChangesToApply),
                     statusText: dryRunStatus,
                     onApply: onApply
                 ) {
                     Button(action: onDryRun) {
-                        Label("Dry Run", systemImage: "checkmark.shield")
+                        Label(t(.yamlDryRun), systemImage: "checkmark.shield")
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                     .disabled(!canDryRun || isRunningDryRun)
                     .help(
                         isRunningDryRun
-                            ? "Kubernetes is checking this draft."
-                            : "Checks this draft with Kubernetes. Nothing is applied."
+                            ? t(.yamlDryRunRunningHelp)
+                            : t(.yamlDryRunHelp)
                     )
                     .accessibilityIdentifier("resource-yaml-server-dry-run")
 
@@ -524,7 +524,7 @@ struct ResourceYAMLEditorSheetView: View {
             }
             .layoutPriority(1)
 
-            Text("Dry Run sends this draft to Kubernetes for validation but never applies it. Apply YAML can write only after confirmation.")
+            Text(t(.yamlDryRunNote))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -576,6 +576,7 @@ private struct YAMLValidationSummaryChrome: ViewModifier {
 
 struct YAMLValidationSummaryView: View {
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
     let issues: [YAMLValidationIssue]
     let isValidating: Bool
@@ -645,7 +646,7 @@ struct YAMLValidationSummaryView: View {
                 RuneDisclosureRow(
                     summaryTitle,
                     isExpanded: isExpanded,
-                    help: isExpanded ? "Collapse validation issues" : "Expand validation issues",
+                    help: language.text(isExpanded ? .yamlCollapseIssuesHelp : .yamlExpandIssuesHelp),
                     action: {
                         isExpanded.toggle()
                     }
@@ -699,7 +700,7 @@ struct YAMLValidationSummaryView: View {
 
             if !issues.isEmpty {
                 // Jumps through the problems in order, wrapping at the end.
-                RuneIconButton("Go to next problem", systemImage: "arrow.down.circle") {
+                RuneIconButton(language.text(.yamlNextProblem), systemImage: "arrow.down.circle") {
                     let issue = issues[nextIssueIndex % issues.count]
                     nextIssueIndex += 1
                     onSelectIssue(issue)
@@ -757,11 +758,11 @@ struct YAMLValidationSummaryView: View {
                 }
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
-                .help("Jump to this YAML problem")
+                .help(language.text(.yamlJumpToProblemHelp))
             }
 
             if expandedListMaxHeight == nil, issues.count > maxVisibleIssues {
-                Text("\(issues.count - maxVisibleIssues) more issues not shown")
+                Text(language.text(.yamlMoreIssuesNotShown, count: issues.count - maxVisibleIssues))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
             }
@@ -773,31 +774,34 @@ struct YAMLValidationSummaryView: View {
         Self.summaryTitle(
             errorCount: errorCount,
             warningCount: warningCount,
-            isValidating: isValidating
+            isValidating: isValidating,
+            language: language
         )
     }
 
     static func summaryTitle(
         errorCount: Int,
         warningCount: Int,
-        isValidating: Bool
+        isValidating: Bool,
+        language: RuneLanguage = .current
     ) -> String {
         if isValidating, errorCount == 0, warningCount == 0 {
-            return "Checking local YAML…"
+            return language.text(.yamlCheckingLocal)
         }
 
         if errorCount > 0, warningCount > 0 {
-            let errors = errorCount == 1 ? "error" : "errors"
-            let warnings = warningCount == 1 ? "warning" : "warnings"
-            return "\(errorCount) \(errors), \(warningCount) \(warnings)"
+            return language.text(.yamlErrorsAndWarnings, [
+                "errors": language.text(.yamlErrorCountShort, count: errorCount),
+                "warnings": language.text(.yamlWarningCountShort, count: warningCount)
+            ])
         }
         if errorCount > 0 {
-            return errorCount == 1 ? "1 YAML error" : "\(errorCount) YAML errors"
+            return language.text(.yamlErrorCount, count: errorCount)
         }
         if warningCount > 0 {
-            return warningCount == 1 ? "1 validation warning" : "\(warningCount) validation warnings"
+            return language.text(.yamlValidationWarningCount, count: warningCount)
         }
-        return "No local YAML problems"
+        return language.text(.yamlNoLocalProblems)
     }
 
     private func symbolName(for issue: YAMLValidationIssue) -> String {
@@ -809,13 +813,13 @@ struct YAMLValidationSummaryView: View {
     }
 
     private func locationText(for issue: YAMLValidationIssue) -> String {
-        let source = issue.source.rawValue.capitalized
+        let source = issue.source.localizedTitle(language)
 
         switch (issue.line, issue.column) {
         case let (line?, column?):
-            return "\(source) • line \(line), column \(column)"
+            return language.text(.yamlIssueLocationLineColumn, ["source": source, "line": "\(line)", "column": "\(column)"])
         case let (line?, nil):
-            return "\(source) • line \(line)"
+            return language.text(.yamlIssueLocationLine, ["source": source, "line": "\(line)"])
         default:
             return source
         }

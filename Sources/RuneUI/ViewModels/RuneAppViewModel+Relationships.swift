@@ -95,7 +95,7 @@ extension RuneAppViewModel {
                 kind: .deployment,
                 namespace: deployment.namespace,
                 name: deployment.name,
-                subtitle: "\(deployment.namespace) · \(deployment.replicaText) replicas",
+                subtitle: RuneLanguage.current.text(.hpaTargetDeploymentSubtitle, ["namespace": deployment.namespace, "replicas": deployment.replicaText]),
                 symbol: "square.stack.3d.up"
             )
         case .statefulSet:

@@ -255,12 +255,13 @@ struct RuneBorderedIconButton: View {
 
 private struct RuneIconButtonSelectionAccessibilityModifier: ViewModifier {
     let isSelected: Bool?
+    @Environment(\.runeLanguage) private var language
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if let isSelected {
             content
-                .accessibilityValue(isSelected ? "Selected" : "Not selected")
+                .accessibilityValue(language.text(isSelected ? .selected : .notSelected))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
         } else {
             content
@@ -279,6 +280,7 @@ struct RuneBulkSelectionBar<Actions: View>: View {
     @Environment(\.runeThemePalette) private var runeThemePalette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
+    @Environment(\.runeLanguage) private var language
 
     init(
         selectedCount: Int,
@@ -309,7 +311,7 @@ struct RuneBulkSelectionBar<Actions: View>: View {
             RuneToolbarButtonGroup(isSelected: selectedCount > 0) {
                 RuneToolbarGroupLabel {
                     Label {
-                        RuneStableLabel(selectedCountText, reserving: ["888 selected"])
+                        RuneStableLabel(selectedCountText, reserving: [language.text(.bulkSelectedCount, count: 888)])
                             .monospacedDigit()
                     } icon: {
                         Image(systemName: selectedCount > 0 ? "checkmark.circle.fill" : "circle")
@@ -326,7 +328,7 @@ struct RuneBulkSelectionBar<Actions: View>: View {
                 }
                 .buttonStyle(RuneToolbarSegmentButtonStyle())
                 .disabled(visibleCount == 0)
-                .help(allVisibleSelected ? "Deselect all visible rows" : "Select all visible rows")
+                .help(language.text(allVisibleSelected ? .bulkDeselectAllVisibleHelp : .bulkSelectAllVisibleHelp))
                 .accessibilityLabel(toggleTitle)
                 RuneToolbarGroupDivider()
                 Button(action: onClearSelection) {
@@ -334,8 +336,8 @@ struct RuneBulkSelectionBar<Actions: View>: View {
                 }
                 .buttonStyle(RuneToolbarSegmentButtonStyle())
                 .disabled(selectedCount == 0)
-                .help("Clear all selected rows")
-                .accessibilityLabel("Clear selection")
+                .help(language.text(.bulkClearSelectionHelp))
+                .accessibilityLabel(language.text(.bulkClearSelection))
             }
             if showsActions {
                 actions
@@ -345,11 +347,11 @@ struct RuneBulkSelectionBar<Actions: View>: View {
     }
 
     private var toggleTitle: String {
-        allVisibleSelected ? "Deselect Visible" : "Select Visible"
+        language.text(allVisibleSelected ? .bulkDeselectVisible : .bulkSelectVisible)
     }
 
     private var selectedCountText: String {
-        "\(selectedCount) selected"
+        language.text(.bulkSelectedCount, count: selectedCount)
     }
 }
 
@@ -500,7 +502,7 @@ struct RuneResourceListToolbar<Primary: View, Actions: View>: View {
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
 
     init(
-        _ accessibilityLabel: String = "Resource list controls",
+        _ accessibilityLabel: String = RuneLanguage.current.text(.resourceListControls),
         @ViewBuilder primary: () -> Primary,
         @ViewBuilder actions: () -> Actions
     ) {
@@ -555,6 +557,7 @@ struct RuneNoticeBanner: View {
     var onOpenFile: ((URL) -> Void)? = nil
     let onDismiss: () -> Void
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         HStack(alignment: .top, spacing: RuneSpacing.xs) {
@@ -565,18 +568,18 @@ struct RuneNoticeBanner: View {
                 .padding(.top, RuneSpacing.hairline)
 
             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                Text(notice.title)
+                Text(notice.localizedTitle(language))
                     .runeText(.microEmphasis)
                     .foregroundStyle(.runePrimary)
                 if notice.severity == .info {
-                    Text(notice.message)
+                    Text(notice.localizedMessage(language))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 } else {
                     // Warnings and errors carry what the cluster or client said: shown word for word, copyable.
-                    RuneErrorDetail(Self.readableErrorMessage(notice.message))
+                    RuneErrorDetail(Self.readableErrorMessage(notice.localizedMessage(language)))
                 }
 
                 if let savedFileURL = notice.savedFileURL,
@@ -599,9 +602,9 @@ struct RuneNoticeBanner: View {
             Spacer(minLength: 8)
 
             RuneIconButton(
-                "Dismiss notice",
+                language.text(.noticeDismissLabel),
                 systemImage: "xmark",
-                help: "Dismiss",
+                help: language.text(.noticeDismiss),
                 action: onDismiss
             )
         }
@@ -625,20 +628,20 @@ struct RuneNoticeBanner: View {
             Button {
                 onOpenFolder(savedFileURL)
             } label: {
-                Label("Open Folder", systemImage: "folder")
+                Label(language.text(.savedFileOpenFolder), systemImage: "folder")
                     .fixedSize()
             }
-            .help("Open the folder containing the saved log file.")
+            .help(language.text(.savedFileOpenFolderHelp))
             .accessibilityIdentifier("saved-log-open-folder")
         }
         if let onOpenFile {
             Button {
                 onOpenFile(savedFileURL)
             } label: {
-                Label("Open File", systemImage: "doc.text")
+                Label(language.text(.savedFileOpenFile), systemImage: "doc.text")
                     .fixedSize()
             }
-            .help("Open the saved log file in its default application.")
+            .help(language.text(.savedFileOpenFileHelp))
             .accessibilityIdentifier("saved-log-open-file")
         }
     }
@@ -682,6 +685,8 @@ struct RuneInspectorInfoRow<Value: View>: View {
     let onCopy: ((String) -> Void)?
     @ViewBuilder var value: Value
     @State private var isHovered = false
+    @Environment(\.runeLanguage) private var language
+    @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
 
     init(
         _ title: String,
@@ -699,10 +704,12 @@ struct RuneInspectorInfoRow<Value: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: RuneSpacing.sm) {
-                label
-                    .frame(width: fixedLabelWidth, alignment: .leading)
-                valueColumn
+            if labelWordsFitColumn {
+                HStack(alignment: .firstTextBaseline, spacing: RuneSpacing.sm) {
+                    label
+                        .frame(width: fixedLabelWidth, alignment: .leading)
+                    valueColumn
+                }
             }
 
             VStack(alignment: .leading, spacing: RuneSpacing.hairline) {
@@ -719,7 +726,10 @@ struct RuneInspectorInfoRow<Value: View>: View {
         .overlay(alignment: .trailing) {
             if canCopy, let copyValue, let onCopy {
                 // Always laid out, shown on hover: the row never shifts.
-                RuneIconButton("Copy \(title.lowercased())", systemImage: "doc.on.doc") {
+                RuneIconButton(
+                    language.text(.factRowCopy, ["field": language == .english ? title.lowercased() : title]),
+                    systemImage: "doc.on.doc"
+                ) {
                     onCopy(copyValue)
                 }
                 .opacity(isHovered ? 1 : 0)
@@ -730,7 +740,7 @@ struct RuneInspectorInfoRow<Value: View>: View {
         .onHover { isHovered = $0 }
         .contextMenu {
             if canCopy, let copyValue, let onCopy {
-                Button("Copy \(title)") { onCopy(copyValue) }
+                Button(language.text(.factRowCopy, ["field": title])) { onCopy(copyValue) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -743,6 +753,17 @@ struct RuneInspectorInfoRow<Value: View>: View {
     private var valueColumn: some View {
         value
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A label may wrap between words in its column, but a word wider than
+    /// the column (long compound words in some languages) would break in
+    /// the middle, so the label then sits above its value.
+    private var labelWordsFitColumn: Bool {
+        guard let fixedLabelWidth else { return true }
+        let font = NSFont.systemFont(ofSize: interfaceFontSize + RuneTextRole.caption.relativeSize)
+        return title.split(whereSeparator: \.isWhitespace).allSatisfy {
+            (String($0) as NSString).size(withAttributes: [.font: font]).width <= fixedLabelWidth
+        }
     }
 
     private var label: some View {
@@ -1001,7 +1022,7 @@ struct RuneDialogCloseButton: View {
     let accessibilityLabel: String
     let action: () -> Void
 
-    init(_ accessibilityLabel: String = "Close", action: @escaping () -> Void) {
+    init(_ accessibilityLabel: String = RuneLanguage.current.text(.close), action: @escaping () -> Void) {
         self.accessibilityLabel = accessibilityLabel
         self.action = action
     }

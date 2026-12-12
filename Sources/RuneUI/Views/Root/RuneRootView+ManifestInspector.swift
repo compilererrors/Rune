@@ -10,22 +10,22 @@ extension RuneRootView {
             content: viewModel.state.resourceYAML,
             isLoading: viewModel.state.isLoadingResourceDetails,
             error: viewModel.state.lastResourceYAMLError,
-            loadingTitle: "Loading YAML",
-            loadingMessage: "Fetching \(manifestResourceReference) from the cluster.",
-            failureTitle: "YAML could not be refreshed",
-            emptyTitle: "No YAML available",
-            emptyMessage: "The cluster returned no manifest for \(manifestResourceReference)."
+            loadingTitle: appString(.yamlLoadingTitle),
+            loadingMessage: interfaceLanguage.text(.manifestFetchingFromCluster, ["resource": manifestResourceReference]),
+            failureTitle: appString(.yamlRefreshFailedTitle),
+            emptyTitle: appString(.yamlNoneAvailable),
+            emptyMessage: interfaceLanguage.text(.yamlEmptyMessage, ["resource": manifestResourceReference])
         )
     }
 
     var yamlFooterText: String {
         if viewModel.state.isLoadingResourceDetails {
-            return "Loading resource YAML from the cluster."
+            return appString(.yamlFooterLoading)
         }
         if viewModel.state.lastResourceYAMLError != nil {
-            return "YAML could not be loaded for the current selection. Check context, namespace, and cluster access in Settings."
+            return appString(.yamlFooterLoadFailed)
         }
-        return "No YAML was returned for the current selection yet. You can also use Import… to paste YAML from a file."
+        return appString(.yamlFooterEmpty)
     }
 
     var describeManifestDocumentState: ManifestDocumentState {
@@ -33,53 +33,54 @@ extension RuneRootView {
             content: viewModel.state.resourceDescribe,
             isLoading: viewModel.state.isLoadingResourceDetails,
             error: viewModel.state.lastResourceDescribeError,
-            loadingTitle: "Loading describe output",
-            loadingMessage: "Fetching \(manifestResourceReference) from the cluster.",
-            failureTitle: "Describe could not be refreshed",
-            emptyTitle: "No describe output",
-            emptyMessage: "The cluster returned no describe content for \(manifestResourceReference)."
+            loadingTitle: appString(.describeLoadingTitle),
+            loadingMessage: interfaceLanguage.text(.manifestFetchingFromCluster, ["resource": manifestResourceReference]),
+            failureTitle: appString(.describeRefreshFailedTitle),
+            emptyTitle: appString(.describeEmptyTitle),
+            emptyMessage: interfaceLanguage.text(.describeEmptyMessage, ["resource": manifestResourceReference])
         )
     }
 
     var logStatusText: String {
         if viewModel.state.isLoadingLogs {
-            return "Refreshing logs"
+            return appString(.logStatusRefreshing)
         }
         if let error = viewModel.state.lastLogFetchError?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
-            return "Reconnect failed"
+            return appString(.logStatusReconnectFailed)
         }
         if let date = viewModel.state.lastLogUpdatedAt {
+            let time = ["time": date.formatted(date: .omitted, time: .standard)]
             if viewModel.isLogTailModeEnabled {
                 if viewModel.isLogStreamPaused {
-                    return "Paused - last updated \(date.formatted(date: .omitted, time: .standard))"
+                    return interfaceLanguage.text(.logStatusPausedUpdated, time)
                 }
-                return "Live tailing - updated \(date.formatted(date: .omitted, time: .standard))"
+                return interfaceLanguage.text(.logStatusLiveUpdated, time)
             }
-            return "Tail off - last updated \(date.formatted(date: .omitted, time: .standard))"
+            return interfaceLanguage.text(.logStatusTailOffUpdated, time)
         }
         if viewModel.isLogTailModeEnabled {
             if viewModel.isLogStreamPaused {
-                return "Paused"
+                return appString(.logStatusPaused)
             }
-            return "Live tailing"
+            return appString(.logStatusLiveTailing)
         }
         if viewModel.includePreviousLogs {
-            return "Previous logs requested"
+            return appString(.logStatusPreviousRequested)
         }
-        return "No log read yet"
+        return appString(.logStatusNoReadYet)
     }
 
     var manifestStatusText: String {
         if viewModel.state.isLoadingResourceDetails {
-            return "Refreshing details"
+            return appString(.manifestStatusRefreshing)
         }
         if viewModel.state.lastResourceYAMLError != nil || viewModel.state.lastResourceDescribeError != nil {
-            return "Stale details"
+            return appString(.manifestStatusStale)
         }
         if let date = viewModel.state.lastResourceDetailsUpdatedAt {
-            return "Last updated \(date.formatted(date: .omitted, time: .standard))"
+            return interfaceLanguage.text(.manifestLastUpdated, ["time": date.formatted(date: .omitted, time: .standard)])
         }
-        return "No detail read yet"
+        return appString(.manifestStatusNoReadYet)
     }
 
     var yamlDraftBinding: Binding<String> {
@@ -95,47 +96,52 @@ extension RuneRootView {
             return "\(resource.kind) \(resource.name)"
         }
 
+        // "the selected pod" when nothing is selected; the kind stays English.
+        let selected = { (kind: String) in
+            interfaceLanguage.text(.manifestSelectedResource, ["kind": kind])
+        }
+
         switch viewModel.state.selectedWorkloadKind {
         case .pod:
-            return viewModel.state.selectedPod.map { "pod \($0.name)" } ?? "the selected pod"
+            return viewModel.state.selectedPod.map { "pod \($0.name)" } ?? selected("pod")
         case .deployment:
-            return viewModel.state.selectedDeployment.map { "deployment \($0.name)" } ?? "the selected deployment"
+            return viewModel.state.selectedDeployment.map { "deployment \($0.name)" } ?? selected("deployment")
         case .service:
-            return viewModel.state.selectedService.map { "service \($0.name)" } ?? "the selected service"
+            return viewModel.state.selectedService.map { "service \($0.name)" } ?? selected("service")
         case .statefulSet:
-            return viewModel.state.selectedStatefulSet.map { "statefulset \($0.name)" } ?? "the selected statefulset"
+            return viewModel.state.selectedStatefulSet.map { "statefulset \($0.name)" } ?? selected("statefulset")
         case .daemonSet:
-            return viewModel.state.selectedDaemonSet.map { "daemonset \($0.name)" } ?? "the selected daemonset"
+            return viewModel.state.selectedDaemonSet.map { "daemonset \($0.name)" } ?? selected("daemonset")
         case .job:
-            return viewModel.state.selectedJob.map { "job \($0.name)" } ?? "the selected job"
+            return viewModel.state.selectedJob.map { "job \($0.name)" } ?? selected("job")
         case .cronJob:
-            return viewModel.state.selectedCronJob.map { "cronjob \($0.name)" } ?? "the selected cronjob"
+            return viewModel.state.selectedCronJob.map { "cronjob \($0.name)" } ?? selected("cronjob")
         case .replicaSet:
-            return viewModel.state.selectedReplicaSet.map { "replicaset \($0.name)" } ?? "the selected replicaset"
+            return viewModel.state.selectedReplicaSet.map { "replicaset \($0.name)" } ?? selected("replicaset")
         case .ingress:
-            return viewModel.state.selectedIngress.map { "ingress \($0.name)" } ?? "the selected ingress"
+            return viewModel.state.selectedIngress.map { "ingress \($0.name)" } ?? selected("ingress")
         case .endpoint:
-            return viewModel.state.selectedEndpoint.map { "endpoints \($0.name)" } ?? "the selected endpoints"
+            return viewModel.state.selectedEndpoint.map { "endpoints \($0.name)" } ?? selected("endpoints")
         case .configMap:
-            return viewModel.state.selectedConfigMap.map { "configmap \($0.name)" } ?? "the selected configmap"
+            return viewModel.state.selectedConfigMap.map { "configmap \($0.name)" } ?? selected("configmap")
         case .secret:
-            return viewModel.state.selectedSecret.map { "secret \($0.name)" } ?? "the selected secret"
+            return viewModel.state.selectedSecret.map { "secret \($0.name)" } ?? selected("secret")
         case .node:
-            return viewModel.state.selectedNode.map { "node \($0.name)" } ?? "the selected node"
+            return viewModel.state.selectedNode.map { "node \($0.name)" } ?? selected("node")
         case .persistentVolumeClaim:
-            return viewModel.state.selectedPersistentVolumeClaim.map { "pvc \($0.name)" } ?? "the selected PVC"
+            return viewModel.state.selectedPersistentVolumeClaim.map { "pvc \($0.name)" } ?? selected("PVC")
         case .persistentVolume:
-            return viewModel.state.selectedPersistentVolume.map { "pv \($0.name)" } ?? "the selected PV"
+            return viewModel.state.selectedPersistentVolume.map { "pv \($0.name)" } ?? selected("PV")
         case .storageClass:
-            return viewModel.state.selectedStorageClass.map { "storageclass \($0.name)" } ?? "the selected StorageClass"
+            return viewModel.state.selectedStorageClass.map { "storageclass \($0.name)" } ?? selected("StorageClass")
         case .horizontalPodAutoscaler:
-            return viewModel.state.selectedHorizontalPodAutoscaler.map { "hpa \($0.name)" } ?? "the selected HPA"
+            return viewModel.state.selectedHorizontalPodAutoscaler.map { "hpa \($0.name)" } ?? selected("HPA")
         case .networkPolicy:
-            return viewModel.state.selectedNetworkPolicy.map { "networkpolicy \($0.name)" } ?? "the selected NetworkPolicy"
+            return viewModel.state.selectedNetworkPolicy.map { "networkpolicy \($0.name)" } ?? selected("NetworkPolicy")
         case .serviceAccount, .role, .roleBinding, .clusterRole, .clusterRoleBinding:
-            return viewModel.state.selectedRBACResource.map { "\($0.kind.kubernetesResourceName) \($0.name)" } ?? "the selected RBAC resource"
+            return viewModel.state.selectedRBACResource.map { "\($0.kind.kubernetesResourceName) \($0.name)" } ?? appString(.manifestSelectedRBACResource)
         case .event:
-            return "the selected event"
+            return selected("event")
         }
     }
 
@@ -144,8 +150,8 @@ extension RuneRootView {
             return AnyView(
                 inspectorEmptyState(
                     .loading(
-                        title: "Loading \(viewModel.state.selectedWorkloadKind.title)",
-                        message: "Loading resources and manifest details for the active namespace."
+                        title: interfaceLanguage.text(.genericResourceLoadingTitle, ["kind": viewModel.state.selectedWorkloadKind.localizedTitle(appString)]),
+                        message: appString(.genericResourceLoadingMessage)
                     ),
                     symbol: "hourglass"
                 )
@@ -178,8 +184,8 @@ extension RuneRootView {
             return AnyView(
                 inspectorEmptyState(
                     .empty(
-                        title: "No \(viewModel.state.selectedWorkloadKind.title.lowercased()) found",
-                        message: "Nothing is available in the current namespace yet. YAML and describe will appear here when a resource is selected."
+                        title: interfaceLanguage.text(.genericResourceNoneFound, ["kind": viewModel.state.selectedWorkloadKind.localizedTitle(appString).lowercased()]),
+                        message: appString(.genericResourceNothingAvailable)
                     ),
                     symbol: "tray"
                 )
@@ -189,8 +195,8 @@ extension RuneRootView {
         return AnyView(
             inspectorEmptyState(
                 .unselected(
-                    title: "Select a resource",
-                    message: "Select an item in the center list to inspect details and actions here."
+                    title: appString(.selectResourceTitle),
+                    message: appString(.inspectorSelectItemMessage)
                 ),
                 symbol: "list.bullet.rectangle"
             )
@@ -329,17 +335,17 @@ extension RuneRootView {
             // progress spinner keeps its slot, so running never moves a button.
             RuneControlCard(fillsWidth: true) {
                 VStack(alignment: .leading, spacing: RuneSpacing.xs) {
-                    TextField("Command", text: $viewModel.execCommandInput)
+                    TextField(appString(.execCommandPlaceholder), text: $viewModel.execCommandInput)
                         .textFieldStyle(RuneControlTextFieldStyle())
 
                     HStack(spacing: RuneSpacing.xs) {
-                        Button("Run in Pod") {
+                        Button(appString(.execRunInPod)) {
                             viewModel.requestExecInSelectedPod()
                         }
                         .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
                         .disabled(viewModel.state.isExecutingCommand || !viewModel.canApplyClusterMutations)
 
-                        Button("Open Terminal") {
+                        Button(appString(.openTerminal)) {
                             viewModel.startTerminalSession(for: pod)
                         }
                         .disabled(!viewModel.canApplyClusterMutations)
@@ -352,7 +358,7 @@ extension RuneRootView {
                         Spacer()
 
                         if let result = viewModel.state.lastExecResult, result.podName == pod.name {
-                            Text("Exit code: \(result.exitCode)")
+                            Text(interfaceLanguage.text(.execExitCode, ["code": "\(result.exitCode)"]))
                                 .runeText(.microEmphasis)
                                 .foregroundStyle(result.exitCode == 0 ? RuneTextStyle.secondary : .danger)
                         }
@@ -373,7 +379,7 @@ extension RuneRootView {
                     )
                 }
             } else {
-                Text("Run a command to see stdout/stderr here.")
+                Text(appString(.execEmptyHint))
                     .foregroundStyle(.runeSecondary)
             }
         }
@@ -403,14 +409,14 @@ extension RuneRootView {
                     PortForwardPrimaryActionLayout {
                         PortForwardPrimaryActionButton(
                             activeSession: activeSession,
-                            startTitle: "Start Port Forward",
+                            startTitle: appString(.portForwardStart),
                             isStartDisabled: viewModel.state.isStartingPortForward,
                             onStart: viewModel.startPortForwardForSelection,
                             onStop: viewModel.stopPortForward
                         )
                     } utilities: {
                         HStack(spacing: RuneSpacing.xs) {
-                            Button("Open Terminal") {
+                            Button(appString(.openTerminal)) {
                                 viewModel.setSection(.terminal)
                             }
 
@@ -424,15 +430,18 @@ extension RuneRootView {
             }
 
             if matchingSessions.isEmpty {
-                Text("No port-forward sessions for this \(targetKind.title.lowercased()).")
+                Text(interfaceLanguage.text(.portForwardNoSessionsFor, ["kind": targetKind.title.lowercased()]))
                     .foregroundStyle(.runeSecondary)
             } else {
                 HStack {
-                    Text(matchingSessions.contains(where: \.isActiveOrStarting) ? "Port forwards for this \(targetKind.title.lowercased())" : "Recent port forwards for this \(targetKind.title.lowercased())")
+                    Text(interfaceLanguage.text(
+                        matchingSessions.contains(where: \.isActiveOrStarting) ? .portForwardActiveFor : .portForwardRecentFor,
+                        ["kind": targetKind.title.lowercased()]
+                    ))
                         .runeText(.microEmphasis)
                     Spacer(minLength: 0)
                     if matchingSessions.contains(where: \.isInactive) {
-                        Button("Clear Inactive") {
+                        Button(appString(.portForwardClearInactive)) {
                             viewModel.clearInactivePortForwardSessions(
                                 targetKind: targetKind,
                                 targetName: targetName,
@@ -440,7 +449,7 @@ extension RuneRootView {
                             )
                         }
                         .controlSize(.small)
-                        .help("Remove stopped and failed port-forward rows")
+                        .help(appString(.portForwardClearInactiveHelp))
                     }
                 }
                 ForEach(matchingSessions) { session in

@@ -10,14 +10,14 @@ final class RuneInspectorTitleTests: XCTestCase {
         XCTAssertTrue(terminal.contains("title: pod.name"), "the header names the target pod")
         XCTAssertTrue(terminal.contains("subtitle: inspectorSubtitle(\"Pod\", namespace: pod.namespace)"), "with a kind and namespace subtitle")
         XCTAssertTrue(terminal.contains("status: RuneInspectorStatus(pod.displayStatus)"), "and the pod's status as the same pill as the pod inspector")
-        XCTAssertTrue(terminal.contains("title: \"No pod targeted\""), "an empty state when no pod is targeted")
+        XCTAssertTrue(terminal.contains("title: appString(.terminalNoPodTargetedTitle)"), "an empty state when no pod is targeted")
         XCTAssertFalse(terminal.contains("Text(appString(.terminal))"), "never the section name")
     }
 
     func testOverviewInspectorIsTitledByItsClusterContext() throws {
         let source = try RuneRootViewSource.text()
         let overview = try XCTUnwrap(source.sliceBetween("var overviewDetails: some View {", "inspectorActionButtonRow {"))
-        XCTAssertTrue(overview.contains("Text(viewModel.state.selectedContext?.name ?? \"No cluster selected\")"))
+        XCTAssertTrue(overview.contains("Text(viewModel.state.selectedContext?.name ?? appString(.noClusterSelected))"))
         XCTAssertFalse(overview.contains("Text(\"Overview\")"))
     }
 

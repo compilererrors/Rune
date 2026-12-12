@@ -59,6 +59,7 @@ struct InspectorReadOnlyTextView: View {
     var searchMatchRanges: [NSRange]?
     var searchNavigationRevision = 0
     @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
+    @Environment(\.runeLanguage) private var language
 
     private var shouldUseLargeTextSurface: Bool {
         usesLargeTextSurface || (allowsAutomaticLargeTextSurface && text.utf8.count > 250_000)
@@ -74,7 +75,7 @@ struct InspectorReadOnlyTextView: View {
                 if let resolvedLargeTextIndex {
                     RuneLargeTextSurface(
                         index: resolvedLargeTextIndex,
-                        placeholder: "No output",
+                        placeholder: language.text(.textNoOutput),
                         scrollTargetLine: largeTextScrollTargetLine ?? searchTargetLine ?? navigationRequest?.line,
                         scrollTargetRevision: largeTextScrollTargetRevision
                             ?? (searchTargetLine == nil ? navigationRequest?.sequence : searchNavigationRevision),
@@ -87,12 +88,12 @@ struct InspectorReadOnlyTextView: View {
                         fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize))
                     )
                 } else if searchMatchRanges != nil {
-                    ProgressView("Preparing text…")
+                    ProgressView(language.text(.textPreparing))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 } else {
                     RuneLargeTextSurface(
                         text: text,
-                        placeholder: "No output",
+                        placeholder: language.text(.textNoOutput),
                         scrollTargetLine: largeTextScrollTargetLine ?? navigationRequest?.line,
                         scrollTargetRevision: largeTextScrollTargetRevision ?? navigationRequest?.sequence,
                         scrollsOnTargetLineChange: largeTextScrollsOnTargetLineChange,

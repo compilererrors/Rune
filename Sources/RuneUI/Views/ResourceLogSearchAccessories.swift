@@ -26,7 +26,7 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Adaptive, context: Context) {
-        view.update(from: self)
+        view.update(from: self, language: context.environment.runeLanguage)
     }
 
     static func dismantleNSView(_ view: Adaptive, coordinator: ()) {
@@ -68,9 +68,9 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
             if compact.frame != compactFrame { compact.frame = compactFrame }
         }
 
-        func update(from value: ResourceLogSearchAccessories) {
-            regular.update(from: value)
-            compact.update(from: value)
+        func update(from value: ResourceLogSearchAccessories, language: RuneLanguage = .current) {
+            regular.update(from: value, language: language)
+            compact.update(from: value, language: language)
         }
 
         func invalidate() {
@@ -86,6 +86,7 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
         private(set) var menuButton: NSPopUpButton?
         private var performAction: ((Action) -> Void)?
         private var statusInk: NSColor?
+        private var labelLanguage: RuneLanguage?
 
         init(compact: Bool) {
             self.compact = compact
@@ -95,48 +96,73 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
             let statusWidth = ResourceLogsLayoutMetrics.searchMatchStatusWidth
             let compactStatusWidth = ResourceLogsLayoutMetrics.compactSearchMatchStatusWidth
             if compact {
-                configure(statusButton, action: .jump, label: "Search match position", symbol: nil)
+                configure(statusButton, action: .jump, label: "", symbol: nil)
                 statusButton.frame = NSRect(x: 0, y: 0, width: compactStatusWidth, height: unit)
                 let menu = NSPopUpButton(frame: NSRect(x: compactStatusWidth, y: 0, width: unit, height: unit), pullsDown: true)
                 menu.isBordered = false
                 menu.imagePosition = .imageOnly
                 (menu.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
                 menu.menu?.autoenablesItems = false
-                menu.addItem(withTitle: "Search options")
+                menu.addItem(withTitle: "")
                 menu.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
-                for (action, title) in [(Action.clear, "Clear search"), (.matchCase, "Match case"), (.previous, "Previous match"), (.next, "Next match")] {
-                    let item = NSMenuItem(title: title, action: #selector(menuAction(_:)), keyEquivalent: "")
+                for action in [Action.clear, .matchCase, .previous, .next] {
+                    let item = NSMenuItem(title: "", action: #selector(menuAction(_:)), keyEquivalent: "")
                     item.tag = action.rawValue
                     item.target = self
                     menu.menu?.addItem(item)
                 }
-                menu.setAccessibilityLabel("Log search options")
                 menu.setAccessibilityIdentifier("resource-log-search-compact-controls")
-                menu.toolTip = "Search options"
                 menuButton = menu
                 addSubview(menu)
             } else {
-                for (action, label, symbol, x) in [
-                    (Action.clear, "Clear log search", "xmark.circle.fill", CGFloat(0)),
-                    (.matchCase, "Match case", "textformat", unit + 2),
-                    (.previous, "Previous match", "chevron.up", 2 * unit + statusWidth + 12),
-                    (.next, "Next match", "chevron.down", 3 * unit + statusWidth + 12)
+                for (action, symbol, x) in [
+                    (Action.clear, "xmark.circle.fill", CGFloat(0)),
+                    (.matchCase, "textformat", unit + 2),
+                    (.previous, "chevron.up", 2 * unit + statusWidth + 12),
+                    (.next, "chevron.down", 3 * unit + statusWidth + 12)
                 ] {
                     let button = NSButton(title: "", target: nil, action: nil)
-                    configure(button, action: action, label: label, symbol: symbol)
+                    configure(button, action: action, label: "", symbol: symbol)
                     button.frame = NSRect(x: x, y: 0, width: unit, height: unit)
                 }
                 let separator = NSBox(frame: NSRect(x: 2 * unit + 6, y: (unit - 16) / 2, width: 1, height: 16))
                 separator.boxType = .separator
                 addSubview(separator)
-                configure(statusButton, action: .jump, label: "Search match position", symbol: nil)
+                configure(statusButton, action: .jump, label: "", symbol: nil)
                 statusButton.frame = NSRect(x: 2 * unit + 12, y: 0, width: statusWidth, height: unit)
             }
             statusButton.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
             statusButton.alignment = .right
             (statusButton.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingMiddle
             statusButton.setAccessibilityIdentifier("resource-log-search-match-status")
-            statusButton.toolTip = "Go to match number"
+            applyLabels(RuneLanguage.current)
+        }
+
+        /// Names the controls in `language`; again whenever it changes.
+        private func applyLabels(_ language: RuneLanguage) {
+            guard labelLanguage != language else { return }
+            labelLanguage = language
+            let labels: [Action: String] = [
+                .clear: language.text(compact ? .logsClearSearch : .logsClearLogSearch),
+                .matchCase: language.text(.matchCase),
+                .previous: language.text(.findPreviousMatch),
+                .next: language.text(.findNextMatch),
+                .jump: language.text(.logsSearchMatchPosition)
+            ]
+            for (action, button) in buttons {
+                button.setAccessibilityLabel(labels[action])
+                button.toolTip = labels[action]
+            }
+            statusButton.toolTip = language.text(.logsGoToMatchNumber)
+            if let menuButton {
+                menuButton.item(at: 0)?.title = language.text(.logsSearchOptions)
+                for item in menuButton.itemArray.dropFirst() {
+                    guard let action = Action(rawValue: item.tag) else { continue }
+                    item.title = labels[action] ?? ""
+                }
+                menuButton.setAccessibilityLabel(language.text(.logsSearchOptionsAccessibility))
+                menuButton.toolTip = language.text(.logsSearchOptions)
+            }
         }
 
         required init?(coder: NSCoder) { nil }
@@ -165,7 +191,8 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
             addSubview(button)
         }
 
-        func update(from value: ResourceLogSearchAccessories) {
+        func update(from value: ResourceLogSearchAccessories, language: RuneLanguage = .current) {
+            applyLabels(language)
             performAction = value.action
             let secondary = NSColor(value.palette?.secondaryText ?? Color(nsColor: RuneThemeContrast.nativeInk(.secondaryLabelColor)))
             let muted = NSColor(value.palette?.mutedText ?? Color(nsColor: RuneThemeContrast.nativeInk(.secondaryLabelColor)))
@@ -180,7 +207,7 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
             if let clear = buttons[.clear], clear.isHidden == value.hasQuery { clear.isHidden = !value.hasQuery }
             if let match = buttons[.matchCase] {
                 match.toolTip = value.matchCaseHelp
-                match.setAccessibilityValue(value.matchCase ? "On" : "Off")
+                match.setAccessibilityValue(language.text(value.matchCase ? .logsToggleOn : .logsToggleOff))
                 match.wantsLayer = true
                 match.layer?.cornerRadius = RuneUILayoutMetrics.compactGlyphCornerRadius
                 match.layer?.backgroundColor = value.matchCase ? accent.withAlphaComponent(0.16).cgColor : nil

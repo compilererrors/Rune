@@ -15,10 +15,11 @@ enum RuneHeaderCapsuleRole: Sendable, Equatable {
     }
 
     var accessibilityTitle: String {
+        let language = RuneLanguage.current
         switch self {
-        case .context: return "Context"
-        case .status: return "Status"
-        case .value: return "Value"
+        case .context: return language.text(.headerCapsuleContext)
+        case .status: return language.text(.headerCapsuleStatus)
+        case .value: return language.text(.headerCapsuleValue)
         }
     }
 
@@ -47,6 +48,7 @@ struct RuneHeaderCapsule: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
     @ScaledMetric(relativeTo: .caption) private var indicatorDiameter: CGFloat = 6
     @ScaledMetric(relativeTo: .caption) private var symbolWidth: CGFloat = 11
 
@@ -99,7 +101,10 @@ struct RuneHeaderCapsule: View {
         ))
         .help(resolvedHelpText)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel ?? "\(role.accessibilityTitle): \(text)")
+        .accessibilityLabel(
+            accessibilityLabel
+                ?? language.text(.headerCapsuleAccessibility, ["role": role.accessibilityTitle, "text": text])
+        )
     }
 
     var resolvedHelpText: String {

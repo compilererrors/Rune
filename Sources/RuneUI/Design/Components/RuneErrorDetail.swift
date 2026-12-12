@@ -35,6 +35,7 @@ struct RuneErrorDetail: View {
     @RuneSetting(RuneSettingsKeys.errorDetailsAlwaysExpandAsked) private var alwaysExpandAsked = false
     @State private var isExpanded = false
     @State private var isAskingToAlwaysExpand = false
+    @Environment(\.runeLanguage) private var language
 
     init(_ message: String) {
         self.message = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -47,7 +48,7 @@ struct RuneErrorDetail: View {
         HStack(alignment: .top, spacing: RuneSpacing.xxs) {
             if isFoldable && !alwaysExpanded {
                 RuneIconButton(
-                    isExpanded ? "Show less of the error" : "Show the whole error",
+                    language.text(isExpanded ? .errorDetailShowLess : .errorDetailShowWhole),
                     systemImage: isExpanded ? "chevron.down" : "chevron.right",
                     action: toggle
                 )
@@ -61,18 +62,22 @@ struct RuneErrorDetail: View {
                 .fixedSize(horizontal: false, vertical: showsWholeMessage)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Error message: \(message)")
+                .accessibilityLabel(language.text(.errorDetailMessageAccessibility, ["message": message]))
 
-            RuneIconButton("Copy error", systemImage: "doc.on.doc", help: "Copy the whole error message") {
+            RuneIconButton(
+                language.text(.errorDetailCopy),
+                systemImage: "doc.on.doc",
+                help: language.text(.errorDetailCopyHelp)
+            ) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(message, forType: .string)
             }
         }
-        .alert("Always expand error messages?", isPresented: $isAskingToAlwaysExpand) {
-            Button("Always Expand") { alwaysExpanded = true }
-            Button("Not Now", role: .cancel) {}
+        .alert(language.text(.errorDetailAlwaysExpandQuestion), isPresented: $isAskingToAlwaysExpand) {
+            Button(language.text(.errorDetailAlwaysExpand)) { alwaysExpanded = true }
+            Button(language.text(.errorDetailNotNow), role: .cancel) {}
         } message: {
-            Text("Rune will show the whole error every time. You can change this in Settings > Diagnostics.")
+            Text(language.text(.errorDetailAlwaysExpandMessage))
         }
     }
 

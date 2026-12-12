@@ -151,6 +151,7 @@ struct RBACCanISimulatorPanel: View {
     @ObservedObject var viewModel: RuneAppViewModel
     let onLayoutSnapshotChange: ((RBACCanILayoutSnapshot) -> Void)?
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     init(
         viewModel: RuneAppViewModel,
@@ -174,18 +175,18 @@ struct RBACCanISimulatorPanel: View {
     }
 
     private var header: some View {
-        RuneAdaptiveToolbar("RBAC access review actions") {
-            Label("Can I?", systemImage: "checkmark.shield")
+        RuneAdaptiveToolbar(language.text(.rbacCanIActionsAccessibility)) {
+            Label(language.text(.rbacCanITitle), systemImage: "checkmark.shield")
                 .runeText(.microEmphasis)
         } secondary: {
             HStack(spacing: RuneSpacing.xs) {
-                Button("Use Selected") {
+                Button(language.text(.rbacCanIUseSelected)) {
                     viewModel.useSelectedRBACResourceForCanI()
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .controlSize(.small)
                 .disabled(viewModel.state.selectedRBACResource == nil)
-                Button(viewModel.isRunningRBACCanI ? "Checking..." : "Check") {
+                Button(language.text(viewModel.isRunningRBACCanI ? .rbacCanIChecking : .rbacCanICheck)) {
                     viewModel.runRBACCanISimulator()
                 }
                 .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
@@ -197,17 +198,17 @@ struct RBACCanISimulatorPanel: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
-            RuneAdaptiveToolbar("RBAC access review request") {
+            RuneAdaptiveToolbar(language.text(.rbacCanIRequestAccessibility)) {
                 HStack(alignment: .center, spacing: RuneSpacing.xs) {
-                    TextField("Verb", text: $viewModel.rbacCanIVerb)
+                    TextField(language.text(.rbacCanIVerbPlaceholder), text: $viewModel.rbacCanIVerb)
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .frame(width: 86)
-                    TextField("Resource", text: $viewModel.rbacCanIResource)
+                    TextField(language.text(.rbacCanIResourcePlaceholder), text: $viewModel.rbacCanIResource)
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .frame(minWidth: 130)
                 }
             } secondary: {
-                RuneTabBar("Scope", selection: $viewModel.rbacCanIScope, tabs: RBACCanIScope.allCases) { $0.title }
+                RuneTabBar(language.text(.rbacCanIScope), selection: $viewModel.rbacCanIScope, tabs: RBACCanIScope.allCases) { $0.title }
                     .frame(width: 170)
             }
             .rbacCanILayoutProbe(.request, enabled: onLayoutSnapshotChange != nil)
@@ -223,13 +224,13 @@ struct RBACCanISimulatorPanel: View {
     }
 
     private var apiGroupField: some View {
-        TextField("API group", text: $viewModel.rbacCanIApiGroup)
+        TextField(language.text(.rbacCanIAPIGroupPlaceholder), text: $viewModel.rbacCanIApiGroup)
             .textFieldStyle(RuneControlTextFieldStyle())
             .frame(maxWidth: .infinity)
     }
 
     private var subresourceField: some View {
-        TextField("Subresource", text: $viewModel.rbacCanISubresource)
+        TextField(language.text(.rbacCanISubresourcePlaceholder), text: $viewModel.rbacCanISubresource)
             .textFieldStyle(RuneControlTextFieldStyle())
             .frame(maxWidth: .infinity)
     }
@@ -251,7 +252,7 @@ struct RBACCanISimulatorPanel: View {
                 }
             }
         } else {
-            Text("Runs a read-only SelfSubjectAccessReview for the selected verb, resource, and scope.")
+            Text(language.text(.rbacCanIIntro))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
         }

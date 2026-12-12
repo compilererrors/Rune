@@ -189,8 +189,9 @@ struct RuneMatchCaseButton: View {
     @Binding var isSelected: Bool
     let helpText: String
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
-    init(isSelected: Binding<Bool>, help: String = "Match case") {
+    init(isSelected: Binding<Bool>, help: String = RuneLanguage.current.text(.matchCase)) {
         _isSelected = isSelected
         helpText = help
     }
@@ -209,7 +210,7 @@ struct RuneMatchCaseButton: View {
         .buttonStyle(RuneCompactButtonStyle(isSelected: isSelected))
         .help(helpText)
         .accessibilityLabel(helpText)
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityValue(language.text(isSelected ? .selected : .notSelected))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

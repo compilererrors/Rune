@@ -12,7 +12,7 @@ enum KubeConfigImportReviewAggregator {
                 let source = review.sourceName ?? "Kubeconfig"
                 return "# \(source)\n\(review.redactedPreview)"
             }.joined(separator: "\n---\n"),
-            sourceName: "\(reviews.count) kubeconfig files",
+            sourceName: RuneLanguage.current.text(.kubeConfigFileCount, count: reviews.count),
             hasDuplicateConflicts: reviews.contains { $0.hasDuplicateConflicts }
                 || reviews.contains { !$0.duplicateHandlingChoices.isEmpty }
         )

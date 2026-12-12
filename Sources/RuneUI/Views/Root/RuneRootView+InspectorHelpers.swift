@@ -7,10 +7,10 @@ import SwiftUI
 extension RuneRootView {
     func contextUsageBadge(label: String, value: String) -> some View {
         RuneHeaderCapsule(
-            "\(label): \(value)",
+            interfaceLanguage.text(.inspectorLabelValue, ["label": label, "value": value]),
             role: .value,
             systemImage: label == "CPU" ? "cpu" : "memorychip",
-            accessibilityLabel: "\(label) usage: \(value)"
+            accessibilityLabel: interfaceLanguage.text(.usageAccessibility, ["label": label, "value": value])
         )
     }
 
@@ -18,13 +18,13 @@ extension RuneRootView {
         if let value {
             return "\(value)%"
         }
-        return viewModel.state.isLoading ? "..." : "n/a"
+        return viewModel.state.isLoading ? "..." : appString(.notAvailableShort)
     }
 
     func healthBadge(label: String, value: Int, tone: RuneBadgeTone) -> some View {
         HStack(spacing: RuneSpacing.tight) {
             RuneStatusDot(tone.tint(in: activeAppearanceTheme.palette) ?? activeAppearanceTheme.palette?.secondaryText ?? Color.secondary)
-            Text(label + ": \(value)")
+            Text(interfaceLanguage.text(.inspectorLabelValue, ["label": label, "value": "\(value)"]))
         }
         .runeBadgeSurface(tone)
     }
@@ -61,7 +61,7 @@ extension RuneRootView {
     @ViewBuilder
     func copyMenuItem(value: String, label: String) -> some View {
         if normalizedCopyValue(value) != nil {
-            Button("Copy \(label)") {
+            Button(interfaceLanguage.text(.copyLabel, ["label": label])) {
                 copyToClipboard(value)
             }
         }
@@ -69,7 +69,7 @@ extension RuneRootView {
 
     var detailRefreshButton: some View {
         RuneIconButton(
-            "Refresh inspector",
+            appString(.refreshInspector),
             systemImage: "arrow.clockwise"
         ) {
             refreshDetailPane()
@@ -102,9 +102,9 @@ extension RuneRootView {
 
     func deploymentReplicaStatusText(_ deployment: DeploymentSummary) -> String {
         if deployment.desiredReplicas == 0 {
-            return "Scaled to zero"
+            return appString(.scaledToZero)
         }
-        return "\(deployment.readyReplicas) of \(deployment.desiredReplicas) ready"
+        return interfaceLanguage.text(.replicasReady, ["ready": "\(deployment.readyReplicas)", "desired": "\(deployment.desiredReplicas)"])
     }
 
     func deploymentScaleIsDirty(_ deployment: DeploymentSummary) -> Bool {
@@ -116,21 +116,21 @@ extension RuneRootView {
         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.inspectorGroupSpacing) {
             podInspectorCoreInfo(pod)
 
-            RuneFactGrid("Placement") {
+            RuneFactGrid(appString(.placement)) {
                 if let node = viewModel.selectedPodRelatedNode {
                     RuneInspectorInfoRow("Node", copyValue: node.name, onCopy: copyToClipboard) {
-                        RuneFactLink(node.name, help: "Show this node in Nodes.") {
+                        RuneFactLink(node.name, help: appString(.showNodeInNodesHelp)) {
                             viewModel.openPodRelatedNode(node)
                         }
                     }
                 } else {
                     podOverviewRow(title: "Node", value: pod.nodeName ?? "—")
                 }
-                podOverviewRow(title: "Pod IP", value: pod.podIP ?? "—")
-                podOverviewRow(title: "Host IP", value: pod.hostIP ?? "—")
-                podOverviewRow(title: "QoS class", value: pod.qosClass ?? "—")
+                podOverviewRow(title: appString(.podIP), value: pod.podIP ?? "—")
+                podOverviewRow(title: appString(.hostIP), value: pod.hostIP ?? "—")
+                podOverviewRow(title: appString(.qosClass), value: pod.qosClass ?? "—")
                 if let containers = pod.containerNamesLine, !containers.isEmpty {
-                    RuneInspectorInfoRow("Containers", copyValue: containers, onCopy: copyToClipboard) {
+                    RuneInspectorInfoRow(appString(.containers), copyValue: containers, onCopy: copyToClipboard) {
                         Text(containers)
                             .runeText(.code)
                             .textSelection(.enabled)
@@ -148,15 +148,15 @@ extension RuneRootView {
 
     /// The pod's state as one fact grid. Status itself is the header pill.
     func podInspectorCoreInfo(_ pod: PodSummary) -> some View {
-        RuneFactGrid("Status") {
+        RuneFactGrid(appString(.status)) {
             if pod.statusReason != nil {
-                inspectorInfoRow("Phase", value: pod.status)
+                inspectorInfoRow(appString(.phase), value: pod.status)
             }
-            podOverviewRow(title: "Ready", value: pod.containersReady ?? "—")
-            podOverviewRow(title: "Restarts", value: "\(pod.totalRestarts)")
-            podOverviewRow(title: "Age", value: pod.ageDescription)
-            podOverviewRow(title: "CPU", value: pod.cpuDisplay)
-            podOverviewRow(title: "Memory", value: pod.memoryDisplay)
+            podOverviewRow(title: appString(.ready), value: pod.containersReady ?? "—")
+            podOverviewRow(title: appString(.restarts), value: "\(pod.totalRestarts)")
+            podOverviewRow(title: appString(.age), value: pod.ageDescription)
+            podOverviewRow(title: appString(.cpu), value: pod.cpuDisplay)
+            podOverviewRow(title: appString(.memory), value: pod.memoryDisplay)
         }
     }
 
@@ -187,7 +187,7 @@ extension RuneRootView {
     func deploymentOverviewSection(deployment: DeploymentSummary) -> some View {
         VStack(alignment: .leading, spacing: RuneSpacing.sm) {
             WorkloadReplicaScaleControlsView(
-                label: "Replicas",
+                label: appString(.replicas),
                 isDirty: deploymentScaleIsDirty(deployment),
                 canMutate: viewModel.canApplyClusterMutations,
                 replicas: $viewModel.scaleReplicaInput,
@@ -206,14 +206,14 @@ extension RuneRootView {
                     : relatedReplicaSets.filter { !isHistoricalDeploymentReplicaSet($0) }
 
                 ResourceRelationshipSection(
-                    title: "Related ReplicaSets",
+                    title: appString(.relatedReplicaSets),
                     rowCount: (shouldOfferReplicaSetHistoryLoad ? 1 : visibleReplicaSets.count)
                         + ((historicalReplicaSetCount > 0 || shouldOfferReplicaSetHistoryLoad) ? 1 : 0)
                 ) {
                     if shouldOfferReplicaSetHistoryLoad {
                         ResourceRelationshipEmptyRow(
-                            title: "History not loaded",
-                            subtitle: "Simple mode loads ReplicaSets only when you ask for rollout history."
+                            title: appString(.historyNotLoaded),
+                            subtitle: appString(.simpleModeReplicaSetsNote)
                         )
                     } else {
                         ForEach(visibleReplicaSets) { replicaSet in
@@ -230,14 +230,14 @@ extension RuneRootView {
                     if historicalReplicaSetCount > 0 || shouldOfferReplicaSetHistoryLoad {
                         RuneDisclosureRow(
                             shouldOfferReplicaSetHistoryLoad
-                                ? "Deployment history, not loaded"
-                                : "Deployment history, \(historicalReplicaSetCount) inactive ReplicaSets",
+                                ? appString(.deploymentHistoryNotLoaded)
+                                : interfaceLanguage.text(.deploymentHistoryInactiveReplicaSets, count: historicalReplicaSetCount),
                             isExpanded: showsHistoricalDeploymentReplicaSets,
                             help: shouldOfferReplicaSetHistoryLoad
-                                ? "Load ReplicaSets for rollout history and debugging."
+                                ? appString(.loadReplicaSetsHistoryHelp)
                                 : showsHistoricalDeploymentReplicaSets
-                                ? "Hide inactive ReplicaSets with 0/0 ready replicas."
-                                : "Show inactive ReplicaSets kept for rollout history and debugging.",
+                                ? appString(.hideInactiveReplicaSetsHelp)
+                                : appString(.showInactiveReplicaSetsHelp),
                             action: {
                                 if shouldOfferReplicaSetHistoryLoad {
                                     showsHistoricalDeploymentReplicaSets = true
@@ -251,7 +251,7 @@ extension RuneRootView {
                                 Image(systemName: "clock.arrow.circlepath")
                                     .frame(width: 16)
                                     .foregroundStyle(.runeSecondary)
-                                Text(showsHistoricalDeploymentReplicaSets ? "Hide history" : "Show history")
+                                Text(showsHistoricalDeploymentReplicaSets ? appString(.hideHistory) : appString(.showHistory))
                                     .runeText(.microEmphasis)
                                 if historicalReplicaSetCount > 0 {
                                     Text("(\(historicalReplicaSetCount))")
@@ -266,11 +266,11 @@ extension RuneRootView {
             }
 
             let relatedPods = viewModel.selectedDeploymentRelatedPods
-            ResourceRelationshipSection(title: "Related Pods", rowCount: max(relatedPods.count, 1)) {
+            ResourceRelationshipSection(title: appString(.relatedPods), rowCount: max(relatedPods.count, 1)) {
                 if relatedPods.isEmpty {
                     ResourceRelationshipEmptyRow(
-                        title: "No related pods in snapshot",
-                        subtitle: "Rune has no loaded pod that matches this deployment or its ReplicaSets."
+                        title: appString(.noRelatedPodsInSnapshot),
+                        subtitle: appString(.noRelatedPodsMessage)
                     )
                 } else {
                     ForEach(relatedPods) { pod in
@@ -307,7 +307,7 @@ extension RuneRootView {
 
     @ViewBuilder
     var deploymentInspectorActions: some View {
-        Button("Restart Rollout") {
+        Button(appString(.restartRollout)) {
             viewModel.requestRolloutRestartSelectedDeployment()
         }
         .buttonStyle(RuneToolbarButtonStyle())
@@ -320,28 +320,28 @@ extension RuneRootView {
         .disabled(!viewModel.canApplyClusterMutations)
 
         RuneToolbarMenu {
-            Button("Export Pod Logs ZIP") {
+            Button(appString(.exportPodLogsZip)) {
                 viewModel.saveDeploymentPodLogsZip()
             }
-            Button("Save Pod Logs ZIP to Export Folder") {
+            Button(appString(.savePodLogsZipToExportFolder)) {
                 viewModel.saveDeploymentPodLogsZipToExportFolder(openAfterSave: false)
             }
-            Button("Save Pod Logs ZIP and Open") {
+            Button(appString(.savePodLogsZipAndOpen)) {
                 viewModel.saveDeploymentPodLogsZipToExportFolder(openAfterSave: true)
             }
         } label: {
-            Label("Export Pod Logs ZIP", systemImage: "archivebox")
+            Label(appString(.exportPodLogsZip), systemImage: "archivebox")
         }
         .buttonStyle(RuneToolbarButtonStyle())
         .disabled(viewModel.state.isLoadingLogs)
 
-        Button("Export Pod YAML ZIP") {
+        Button(appString(.exportPodYAMLZip)) {
             viewModel.saveDeploymentPodYAMLZip()
         }
         .buttonStyle(RuneToolbarButtonStyle())
         .disabled(viewModel.state.isLoadingResourceDetails)
 
-        Button("Delete", role: .destructive) {
+        Button(appString(.delete), role: .destructive) {
             viewModel.requestDeleteSelectedResource()
         }
         .disabled(!viewModel.canApplyClusterMutations)
@@ -402,15 +402,15 @@ extension RuneRootView {
     }
 
     var overviewEventsCardHelp: String {
-        "Open the Events view. This is the raw Kubernetes Event list for the namespace, while Cluster Signals only promotes selected warning events into triage."
+        appString(.overviewEventsCardHelp)
     }
 
     func eventHint(for event: EventSummary) -> String {
         let kind = event.involvedKind?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if kind.isEmpty {
-            return "Shows details in the inspector. Use the action button to open the involved resource when listed."
+            return appString(.eventHintNoKind)
         }
-        return "Shows details in the inspector. \"Go to …\" switches section and selects \(kind) \(event.objectName) when present."
+        return interfaceLanguage.text(.eventHintWithKind, ["kind": kind, "name": event.objectName])
     }
 
     func podStatusCount(_ status: String) -> Int {
@@ -440,6 +440,6 @@ extension RuneRootView {
         let stdout = result.stdout.isEmpty ? "" : result.stdout
         let stderr = result.stderr.isEmpty ? "" : "\n[stderr]\n\(result.stderr)"
         let merged = stdout + stderr
-        return merged.isEmpty ? "No output" : merged
+        return merged.isEmpty ? appString(.execNoOutput) : merged
     }
 }

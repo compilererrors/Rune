@@ -8,21 +8,21 @@ public enum AuthDoctorExecAuthCacheProjector {
         case .hit:
             return RuneHealthCheck(
                 id: "exec-auth-cache",
-                title: "Exec auth cache",
+                title: RuneLanguage.current.text(.authDoctorExecAuthCacheTitle),
                 status: .passed,
                 message: hitMessage(expiresAt: diagnostic.expiresAt)
             )
         case .miss:
             return RuneHealthCheck(
                 id: "exec-auth-cache",
-                title: "Exec auth cache",
+                title: RuneLanguage.current.text(.authDoctorExecAuthCacheTitle),
                 status: .passed,
-                message: "Exec auth is configured, but no reusable bearer token is cached. The plugin may return client certificate credentials or a non-cacheable response."
+                message: RuneLanguage.current.text(.authDoctorExecAuthCacheMiss)
             )
         case .expired:
             return RuneHealthCheck(
                 id: "exec-auth-cache",
-                title: "Exec auth cache",
+                title: RuneLanguage.current.text(.authDoctorExecAuthCacheTitle),
                 status: .warning,
                 message: expiredMessage(expiresAt: diagnostic.expiresAt)
             )
@@ -31,16 +31,16 @@ public enum AuthDoctorExecAuthCacheProjector {
 
     private static func hitMessage(expiresAt: Date?) -> String {
         guard let expiresAt else {
-            return "Exec credential token cache hit. Cached bearer token has no expiration timestamp."
+            return RuneLanguage.current.text(.authDoctorExecAuthCacheHitNoExpiry)
         }
-        return "Exec credential token cache hit. Cached bearer token is valid until \(timestamp(expiresAt))."
+        return RuneLanguage.current.text(.authDoctorExecAuthCacheHitUntil, ["time": timestamp(expiresAt)])
     }
 
     private static func expiredMessage(expiresAt: Date?) -> String {
         guard let expiresAt else {
-            return "Cached exec credential token is expired or within the refresh window; the next API request will rerun the exec auth plugin."
+            return RuneLanguage.current.text(.authDoctorExecAuthCacheExpired)
         }
-        return "Cached exec credential token expired or is within the refresh window at \(timestamp(expiresAt)); the next API request will rerun the exec auth plugin."
+        return RuneLanguage.current.text(.authDoctorExecAuthCacheExpiredAt, ["time": timestamp(expiresAt)])
     }
 
     private static func timestamp(_ date: Date) -> String {

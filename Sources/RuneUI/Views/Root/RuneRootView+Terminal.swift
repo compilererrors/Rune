@@ -104,7 +104,7 @@ extension RuneRootView {
                     title: pod.name,
                     subtitle: inspectorSubtitle("Pod", namespace: pod.namespace),
                     status: RuneInspectorStatus(pod.displayStatus),
-                    copyAccessibilityLabel: "Copy pod name",
+                    copyAccessibilityLabel: interfaceLanguage.text(.copyKindName, ["kind": "Pod"]),
                     bodyScrollBehavior: .selfManaged,
                     // The logs hand-off lives in the log viewer's More menu.
                     showsActions: false,
@@ -115,7 +115,7 @@ extension RuneRootView {
                     },
                     tabs: {
                         RuneTabBar("", selection: $terminalInspectorTab, tabs: TerminalInspectorTab.allCases) { $0.localizedTitle(appString) }
-                            .accessibilityLabel("Terminal Inspector")
+                            .accessibilityLabel(appString(.terminalInspectorAccessibility))
                     },
                     actions: {
                         EmptyView()
@@ -149,8 +149,8 @@ extension RuneRootView {
                 )
             } else {
                 RuneContentStateView(.empty(
-                    title: "No pod targeted",
-                    message: "Choose a pod for the shell or its logs to inspect it here."
+                    title: appString(.terminalNoPodTargetedTitle),
+                    message: appString(.terminalNoPodTargetedMessage)
                 ))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -227,9 +227,9 @@ extension RuneRootView {
                 .environment(\.runeLogExtraActions, [
                     RuneLogExtraAction(
                         id: "terminal-logs-use-pod-in-shell",
-                        title: "Use in Pod Shell",
+                        title: appString(.terminalUseInPodShell),
                         systemImage: "terminal",
-                        help: "Use \(pod.namespace)/\(pod.name) in Pod Shell",
+                        help: interfaceLanguage.text(.terminalUseInPodShellHelp, ["pod": "\(pod.namespace)/\(pod.name)"]),
                         action: { openTerminalShell(for: pod) }
                     )
                 ])
@@ -252,8 +252,8 @@ extension RuneRootView {
                 )
                 inspectorEmptyState(
                     .unselected(
-                        title: "Select a pod for logs",
-                        message: "Choose a pod from the center list before opening its logs."
+                        title: appString(.terminalSelectPodForLogsTitle),
+                        message: appString(.terminalSelectPodForLogsMessage)
                     ),
                     symbol: "doc.text.magnifyingglass"
                 )
@@ -524,8 +524,8 @@ extension RuneRootView {
         } else {
             inspectorEmptyState(
                 .unselected(
-                    title: "Select a pod for YAML",
-                    message: "Choose a pod from the center list before opening its manifest."
+                    title: appString(.terminalSelectPodForYAMLTitle),
+                    message: appString(.terminalSelectPodForYAMLMessage)
                 ),
                 symbol: "curlybraces"
             )
@@ -565,7 +565,7 @@ extension RuneRootView {
                 Text("\(session.resourceLabel)  \(session.localPort):\(session.remotePort)")
                     .runeText(.microEmphasis)
                 Spacer()
-                Text(session.status.rawValue.capitalized)
+                Text(TerminalStatusStyling.title(session.status, language: interfaceLanguage))
                     .runeText(.microEmphasis)
                     .padding(.horizontal, RuneSpacing.xs)
                     .padding(.vertical, RuneSpacing.xxs)
@@ -590,27 +590,27 @@ extension RuneRootView {
                         Button {
                             viewModel.openPortForwardInBrowser(session)
                         } label: {
-                            Label("Open in Browser", systemImage: "safari")
+                            Label(appString(.portForwardOpenInBrowser), systemImage: "safari")
                         }
-                        .help(session.browserURL.map { "Open \($0.absoluteString)" } ?? "Open local port-forward URL")
+                        .help(session.browserURL.map { interfaceLanguage.text(.portForwardOpenURLHelp, ["url": $0.absoluteString]) } ?? appString(.portForwardOpenLocalURLHelp))
                     }
 
                     if session.status == .failed {
                         Button {
                             viewModel.retryPortForward(session)
                         } label: {
-                            Label("Retry", systemImage: "arrow.clockwise")
+                            Label(appString(.retry), systemImage: "arrow.clockwise")
                         }
-                        .help("Try this port-forward again")
+                        .help(appString(.portForwardRetryHelp))
                     }
 
                     if session.isInactive {
                         Button {
                             viewModel.clearPortForwardSession(session)
                         } label: {
-                            Label("Clear", systemImage: "xmark.circle")
+                            Label(appString(.portForwardClearRow), systemImage: "xmark.circle")
                         }
-                        .help("Remove this inactive port-forward row")
+                        .help(appString(.portForwardClearRowHelp))
                     }
                 }
             }

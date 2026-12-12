@@ -83,7 +83,7 @@ extension RuneAppViewModel {
             case let .success(value):
                 contextDefaultNamespace = value
             case let .failure(error):
-                diagnostics.log("context namespace fallback failed context=\(context.name): \(error.localizedDescription)")
+                diagnostics.log("context namespace fallback failed context=\(context.name): \(error.runeSupportDescription)")
                 contextDefaultNamespace = nil
             }
 
@@ -117,10 +117,10 @@ extension RuneAppViewModel {
                     diagnostics.log("snapshot namespaces cancelled")
                     throw CancellationError()
                 }
-                diagnostics.log("snapshot namespaces failed: \(error.localizedDescription)")
+                diagnostics.log("snapshot namespaces failed: \(error.runeSupportDescription)")
                 state.setManualNamespaceMode(
                     true,
-                    warning: "You cannot list namespaces, but you can work in a namespace manually."
+                    warning: RuneLanguage.current.text(.namespaceListForbiddenManualMode)
                 )
                 // Live namespace list is source of truth. If refresh fails, clear cached namespaces for
                 // this context to avoid exposing stale/deleted namespaces in toolbar and command palette.
@@ -232,7 +232,7 @@ extension RuneAppViewModel {
         guard !effectiveNamespace.isEmpty else {
             state.setManualNamespaceMode(
                 true,
-                warning: "Choose a namespace manually. Rune could not list namespaces and kubeconfig did not provide a default namespace."
+                warning: RuneLanguage.current.text(.namespaceChooseManually)
             )
             state.clearResourceDetails()
             state.setPods([])
@@ -289,7 +289,7 @@ extension RuneAppViewModel {
         let plannedFreshnessFamilies = plan.resourceListFamilies
         state.markResourceListsRefreshing(
             plannedFreshnessFamilies,
-            message: "Refreshing \(context.name) / \(effectiveNamespace)"
+            message: RuneLanguage.current.text(.freshnessRefreshingContext, ["context": context.name, "namespace": effectiveNamespace])
         )
         let isOverviewLoad = state.selectedSection == .overview
         try Task.checkCancellation()
@@ -778,7 +778,7 @@ extension RuneAppViewModel {
 
         let failedFamilies = Self.resourceListFamilies(forSnapshotWarnings: warnings)
         if warnings.isEmpty {
-            let message = "Live for \(context.name) / \(effectiveNamespace)"
+            let message = RuneLanguage.current.text(.freshnessLiveFor, ["context": context.name, "namespace": effectiveNamespace])
             state.markResourceListsLive(
                 plannedFreshnessFamilies,
                 message: message
@@ -793,15 +793,16 @@ extension RuneAppViewModel {
             let warningText = warnings.joined(separator: " | ")
             state.markResourceListsLive(
                 plannedFreshnessFamilies.subtracting(failedFamilies),
-                message: "Live for \(context.name) / \(effectiveNamespace)"
+                message: RuneLanguage.current.text(.freshnessLiveFor, ["context": context.name, "namespace": effectiveNamespace])
             )
-            state.markResourceListsFailed(failedFamilies, message: "Partial load: \(warningText)")
-            state.setErrorMessage("Partial load: \(warningText)")
+            let partialLoadMessage = RuneLanguage.current.text(.freshnessPartialLoad, ["warnings": warningText])
+            state.markResourceListsFailed(failedFamilies, message: partialLoadMessage)
+            state.setErrorMessage(partialLoadMessage)
             state.setSnapshotFreshness(
                 RuneSnapshotFreshness(
                     status: .stale,
                     updatedAt: state.snapshotFreshness.updatedAt,
-                    message: "Partial load: \(warningText)"
+                    message: partialLoadMessage
                 )
             )
             diagnostics.log("loadResourceSnapshot partial warnings: \(warningText)")
@@ -1103,7 +1104,7 @@ extension RuneAppViewModel {
                     diagnostics.log("kubeconfig bookmarks unavailable (file removed or volume not mounted): \(loaded.unavailableCount)")
                 }
             } catch {
-                diagnostics.log("bookmark load failed, falling back to direct kubeconfig paths: \(error.localizedDescription)")
+                diagnostics.log("bookmark load failed, falling back to direct kubeconfig paths: \(error.runeSupportDescription)")
                 bookmarked = []
             }
         }
@@ -1152,7 +1153,13 @@ extension RuneAppViewModel {
             RuneSnapshotFreshness(
                 status: .refreshing,
                 updatedAt: state.snapshotFreshness.updatedAt,
-                message: "Refreshing \(context.name) / \(namespace.isEmpty ? "namespace" : namespace)"
+                message: RuneLanguage.current.text(
+                    .freshnessRefreshingContext,
+                    [
+                        "context": context.name,
+                        "namespace": namespace.isEmpty ? RuneLanguage.current.text(.freshnessNamespacePlaceholder) : namespace
+                    ]
+                )
             )
         )
         diagnostics.log("snapshot request=\(requestID.uuidString) source=\(source) context=\(context.name) namespace=\(namespace)")
@@ -1596,8 +1603,8 @@ extension RuneAppViewModel {
                 diagnostics.log("snapshot \(label) cancelled")
                 return fallback
             }
-            diagnostics.log("snapshot \(label) failed: \(error.localizedDescription)")
-            warnings.append("\(label): \(error.localizedDescription)")
+            diagnostics.log("snapshot \(label) failed: \(error.runeSupportDescription)")
+            warnings.append("\(label): \(error.runeDisplayDescription)")
             return fallback
         }
     }

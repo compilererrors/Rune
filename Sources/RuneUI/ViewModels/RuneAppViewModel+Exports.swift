@@ -35,8 +35,8 @@ extension RuneAppViewModel {
             )
             clearRecoveredExportError()
             state.setInfoNotice(
-                title: "Logs saved",
-                message: "Saved \(savedURL.lastPathComponent) to the default export folder.",
+                title: RuneLanguage.current.text(.exportLogsSavedTitle),
+                message: RuneLanguage.current.text(.exportSavedToDefaultFolder, ["file": savedURL.lastPathComponent]),
                 savedFileURL: savedURL
             )
         } catch {
@@ -121,8 +121,8 @@ extension RuneAppViewModel {
             )
             clearRecoveredExportError()
             state.setInfoNotice(
-                title: "Transcript saved",
-                message: "Saved \(savedURL.lastPathComponent) to the default export folder.",
+                title: RuneLanguage.current.text(.exportTranscriptSavedTitle),
+                message: RuneLanguage.current.text(.exportSavedToDefaultFolder, ["file": savedURL.lastPathComponent]),
                 savedFileURL: savedURL
             )
         } catch {
@@ -1187,7 +1187,7 @@ extension RuneAppViewModel {
                 requestMetrics: requestMetrics,
                 requestMetricsSummary: KubernetesRequestMetricsSupportBundleProjector.summary(from: metricsReport.summary),
                 requestMetricGroups: requestMetricGroups,
-                cloudImportDiagnostic: cloudKubeConfigImportDiagnostic.map {
+                cloudImportDiagnostic: cloudKubeConfigImportDiagnostic.map(\.supportFields).map {
                     SupportBundleCloudImportDiagnostic(
                         title: $0.title,
                         classification: $0.classification,
@@ -1195,7 +1195,8 @@ extension RuneAppViewModel {
                         operationShape: $0.operationShape,
                         nextAction: $0.nextAction
                     )
-                }
+                },
+                englishText: { RuneLocalizedStrings.shared.englishText(for: $0) }
             )
         )
         return LogExportPayload(

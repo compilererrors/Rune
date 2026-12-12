@@ -309,7 +309,7 @@ extension RuneRootView {
                 launchLogo
 
                 VStack(spacing: RuneSpacing.tight) {
-                    Text("Loading workspace")
+                    Text(interfaceLanguage.text(.launchLoadingWorkspace))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                 }
@@ -322,7 +322,7 @@ extension RuneRootView {
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Rune loading workspace")
+        .accessibilityLabel(interfaceLanguage.text(.launchLoadingWorkspaceAccessibility))
     }
 
     @ViewBuilder

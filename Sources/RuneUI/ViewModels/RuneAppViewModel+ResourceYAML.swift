@@ -35,7 +35,7 @@ extension RuneAppViewModel {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowedContentTypes = ["yaml", "yml"].compactMap { UTType(filenameExtension: $0) }
-        panel.prompt = "Import"
+        panel.prompt = RuneLanguage.current.text(.yamlImportPanelPrompt)
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
@@ -159,7 +159,10 @@ extension RuneAppViewModel {
                 namespace: identity.namespace
             )
             throw RuneError.invalidInput(
-                message: "This editor is scoped to \(expectedTarget), but the YAML targets \(actualTarget). Keep kind, metadata.name, and metadata.namespace unchanged."
+                message: RuneLanguage.current.text(.yamlEditorScopeMismatch, [
+                    "expected": expectedTarget,
+                    "actual": actualTarget
+                ])
             )
         }
     }
@@ -170,7 +173,9 @@ extension RuneAppViewModel {
         namespace: String
     ) -> String {
         let resource = "\(kind.singularTypeName) \(name)"
-        return kind.isNamespaced ? "\(resource) in namespace \(namespace)" : resource
+        return kind.isNamespaced
+            ? RuneLanguage.current.text(.yamlTargetInNamespace, ["resource": resource, "namespace": namespace])
+            : resource
     }
 
     func currentResourceDetailScope() -> ResourceDetailScope? {

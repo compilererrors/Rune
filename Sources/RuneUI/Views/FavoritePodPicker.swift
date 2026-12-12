@@ -43,19 +43,25 @@ struct FavoritePodFavoriteActionButton: View {
     let isFavorite: Bool
     let placement: FavoritePodFavoriteActionPlacement
     let action: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var accessibilityLabel: String {
+        accessibilityLabel(in: language)
+    }
+
+    func accessibilityLabel(in language: RuneLanguage) -> String {
         guard let podName, !podName.isEmpty else {
-            return "Favorite selected pod"
+            return language.text(.favoritePodSelectedPod)
         }
 
-        let operation = isFavorite ? "Remove" : "Add"
+        let key: RuneLocalizedStringKey
         switch placement {
         case .selectedPod:
-            return "\(operation) selected pod \(podName) \(isFavorite ? "from" : "to") favorites"
+            key = isFavorite ? .favoritePodRemoveSelected : .favoritePodAddSelected
         case .podRow:
-            return "\(operation) pod \(podName) \(isFavorite ? "from" : "to") favorites"
+            key = isFavorite ? .favoritePodRemove : .favoritePodAdd
         }
+        return language.text(key, ["name": podName])
     }
 
     var body: some View {
@@ -85,6 +91,7 @@ struct FavoritePodPicker: View {
     /// Off where pinning lives only in the picker's list (the log header).
     var showsFavoriteButton = true
     @State private var isPopoverPresented = false
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         HStack(spacing: 0) {
@@ -101,7 +108,7 @@ struct FavoritePodPicker: View {
             RoundedRectangle(cornerRadius: RuneUILayoutMetrics.interactiveRowCornerRadius, style: .continuous)
                 .strokeBorder(Color(nsColor: .separatorColor).opacity(0.16), lineWidth: 1)
         }
-        .help(selectedPod.map(podHelpText) ?? "Choose a pod in the current namespace.")
+        .help(selectedPod.map(podHelpText) ?? language.text(.favoritePodChooseHelp))
     }
 
     private var selectedFavoriteButton: some View {
@@ -164,7 +171,7 @@ struct FavoritePodPicker: View {
                 .padding(.top, RuneSpacing.xs)
 
             if sortedPods.isEmpty {
-                Text("No pods in namespace")
+                Text(language.text(.favoritePodNoPods))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                     .padding(RuneSpacing.inset)
@@ -238,7 +245,7 @@ struct FavoritePodPicker: View {
                 style: .continuous
             ))
             .help(podHelpText(pod))
-            .accessibilityLabel("Select pod \(pod.name)")
+            .accessibilityLabel(language.text(.favoritePodSelect, ["name": pod.name]))
         }
     }
 
@@ -247,11 +254,11 @@ struct FavoritePodPicker: View {
     }
 
     private var selectedPodTitle: String {
-        selectedPod.map(rowTitle) ?? "No pods in namespace"
+        selectedPod.map(rowTitle) ?? language.text(.favoritePodNoPods)
     }
 
     private var selectedPodHelpText: String {
-        selectedPod.map(podHelpText) ?? "Choose a pod in the current namespace."
+        selectedPod.map(podHelpText) ?? language.text(.favoritePodChooseHelp)
     }
 
     private var selectedPodIsFavorite: Bool {

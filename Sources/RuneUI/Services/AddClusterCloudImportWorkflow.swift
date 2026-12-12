@@ -5,6 +5,8 @@ import RuneSecurity
 public struct AddClusterImportReviewFailure {
     public let message: String
     public let checks: [RuneHealthCheck]
+    /// The first blocking issues, so the message can be written again in English for support.
+    public var issues: [KubeConfigImportIssue] = []
 }
 
 public struct AddClusterCloudImportDiagnostic: Equatable {
@@ -20,44 +22,110 @@ public struct AddClusterCloudImportDiagnostic: Equatable {
     public let documentationTitle: String
     public let documentationURL: URL
     public let recoveryAction: RecoveryAction?
+    /// The same diagnostic in English when it was made in another language.
+    public var supportText: SupportText? = nil
 
     public var commandShape: String { operationShape }
+
+    /// What support bundles and logs record: always English.
+    public struct SupportText: Equatable {
+        public let title: String
+        public let classification: String
+        public let message: String
+        public let operationShape: String
+        public let nextAction: String
+    }
+
+    public var supportFields: SupportText {
+        supportText ?? SupportText(
+            title: title,
+            classification: classification,
+            message: message,
+            operationShape: operationShape,
+            nextAction: nextAction
+        )
+    }
 }
 
 public enum AddClusterCloudImportWorkflow {
-    public static func runningStatus(for provider: CloudKubeConfigProvider) -> String {
-        switch provider {
-        case .aks: return "Running AKS import..."
-        case .eks: return "Running EKS import..."
-        case .gke: return "Running GKE import..."
+    /// Status texts the Add Cluster panel asks for on every refresh, made
+    /// once per language. Indexed by `providerIndex`.
+    private final class ProviderTexts {
+        let running: [String]
+        let imported: [String]
+        let loginCheckTitle: [String]
+        let loginCheckMessage: String
+        let failed: String
+
+        init(running: [String], imported: [String], loginCheckTitle: [String], loginCheckMessage: String, failed: String) {
+            self.running = running
+            self.imported = imported
+            self.loginCheckTitle = loginCheckTitle
+            self.loginCheckMessage = loginCheckMessage
+            self.failed = failed
         }
+    }
+
+    private static let providerTexts = RuneLanguageMemo { language in
+        func each(_ key: RuneLocalizedStringKey) -> [String] {
+            [CloudKubeConfigProvider.aks, .eks, .gke].map { language.text(key, ["provider": providerCode($0)]) }
+        }
+        return ProviderTexts(
+            running: each(.cloudImportRunningStatus),
+            imported: each(.cloudImportImportedStatus),
+            loginCheckTitle: each(.cloudImportCloudLoginCheckTitle),
+            loginCheckMessage: language.text(.cloudImportLoginFailureCheckMessage),
+            failed: language.text(.cloudImportFailedStatus)
+        )
+    }
+
+    private static func providerIndex(_ provider: CloudKubeConfigProvider) -> Int {
+        switch provider {
+        case .aks: return 0
+        case .eks: return 1
+        case .gke: return 2
+        }
+    }
+
+    public static func runningStatus(for provider: CloudKubeConfigProvider) -> String {
+        providerTexts.value().running[providerIndex(provider)]
     }
 
     public static func importedStatus(for provider: CloudKubeConfigProvider) -> String {
-        switch provider {
-        case .aks: return "Imported AKS kubeconfig context."
-        case .eks: return "Imported EKS kubeconfig context."
-        case .gke: return "Imported GKE kubeconfig context."
-        }
+        providerTexts.value().imported[providerIndex(provider)]
     }
 
     public static func readyForReviewStatus(for provider: CloudKubeConfigProvider) -> String {
-        "\(providerTitle(provider)) kubeconfig is ready for review."
+        text(.cloudImportReadyForReviewStatus, ["cli": providerTitle(provider)])
     }
 
     public static func nativeReadyForReviewStatus(for provider: CloudKubeConfigProvider) -> String {
-        "\(nativeProviderTitle(provider)) cluster access is ready for review."
+        text(.cloudImportNativeReadyForReviewStatus, ["provider": nativeProviderTitle(provider)])
     }
 
     public static func nativeCancelledStatus(for provider: CloudKubeConfigProvider) -> String {
-        "\(nativeProviderTitle(provider)) import cancelled."
+        text(.cloudImportNativeCancelledStatus, ["provider": nativeProviderTitle(provider)])
     }
 
     public static func failedStatus() -> String {
-        "Cloud import failed."
+        providerTexts.value().failed
     }
 
     public static func diagnostic(for error: Error, provider: CloudKubeConfigProvider) -> AddClusterCloudImportDiagnostic {
+        withSupportText { makeDiagnostic(for: error, provider: provider) }
+    }
+
+    /// Adds the English twin that support bundles and logs record.
+    private static func withSupportText(
+        _ make: () -> AddClusterCloudImportDiagnostic
+    ) -> AddClusterCloudImportDiagnostic {
+        var diagnostic = make()
+        guard RuneLanguage.current != .english else { return diagnostic }
+        diagnostic.supportText = RuneLanguage.inEnglish(make).supportFields
+        return diagnostic
+    }
+
+    private static func makeDiagnostic(for error: Error, provider: CloudKubeConfigProvider) -> AddClusterCloudImportDiagnostic {
         let title: String
         let classification: String
         let message: String
@@ -67,15 +135,15 @@ public enum AddClusterCloudImportWorkflow {
         if let error = error as? CloudKubeConfigImportError {
             switch error {
             case .missingRequiredField(let field):
-                title = "Missing required field"
-                classification = "Missing field"
-                message = "\(field) is required before Rune can run the provider import."
-                nextAction = "Fill the highlighted provider fields, then run import again."
+                title = text(.cloudImportMissingFieldTitle)
+                classification = text(.cloudImportMissingFieldClassification)
+                message = text(.cloudImportMissingFieldMessage, ["field": localizedFieldName(field)])
+                nextAction = text(.cloudImportMissingFieldNextAction)
             case .externalCommandsUnavailable:
-                title = "Provider CLI unavailable"
-                classification = "CLI unavailable"
-                message = "Rune could not start the provider CLI on this Mac."
-                nextAction = "Install and sign in to the provider CLI, then retry; file import and optional credentials remain available."
+                title = text(.cloudImportCLIUnavailableTitle)
+                classification = text(.cloudImportCLIUnavailableClassification)
+                message = text(.cloudImportCLIUnavailableMessage)
+                nextAction = text(.cloudImportCLIUnavailableNextAction)
             case .commandFailed(_, let exitCode, let output):
                 if let providerFailure = providerCommandFailureDiagnostic(
                     provider: provider,
@@ -88,27 +156,27 @@ public enum AddClusterCloudImportWorkflow {
                     nextAction = providerFailure.nextAction
                     recoveryAction = providerFailure.recoveryAction
                 } else {
-                    title = "Provider CLI failed"
-                    classification = "Exit code \(exitCode)"
-                    message = "\(providerTitle(provider)) returned a non-zero exit code."
-                    nextAction = "Check provider login, required fields, and CLI access, then run Auth Doctor."
+                    title = text(.cloudImportCLIFailedTitle)
+                    classification = text(.cloudImportExitCodeClassification, ["code": "\(exitCode)"])
+                    message = text(.cloudImportCLIFailedMessage, ["cli": providerTitle(provider)])
+                    nextAction = text(.cloudImportCLIFailedNextAction)
                 }
             case .commandTimedOut(_, let timeoutSeconds, _):
-                title = "Provider CLI timed out"
-                classification = "Timeout after \(timeoutSeconds)s"
-                message = "\(providerTitle(provider)) did not finish before Rune's import timeout."
-                nextAction = "Check network/VPN access and provider login, then retry or run the command manually."
+                title = text(.cloudImportCLITimedOutTitle)
+                classification = text(.cloudImportTimeoutClassification, ["seconds": "\(timeoutSeconds)"])
+                message = text(.cloudImportCLITimedOutMessage, ["cli": providerTitle(provider)])
+                nextAction = text(.cloudImportCLITimedOutNextAction)
             case .noKubeconfigDiscovered:
-                title = "No kubeconfig found"
-                classification = "No kubeconfig discovered"
-                message = "\(providerTitle(provider)) completed, but Rune could not find a kubeconfig to review."
-                nextAction = "Refresh contexts after confirming the provider CLI wrote kubeconfig."
+                title = text(.cloudImportNoKubeconfigTitle)
+                classification = text(.cloudImportNoKubeconfigClassification)
+                message = text(.cloudImportNoKubeconfigMessage, ["cli": providerTitle(provider)])
+                nextAction = text(.cloudImportNoKubeconfigNextAction)
             }
         } else {
-            title = "Cloud import failed"
-            classification = "Provider import failed"
-            message = "Rune could not complete the provider import."
-            nextAction = "Check provider login and required fields, then run Auth Doctor."
+            title = text(.cloudImportFailedTitle)
+            classification = text(.cloudImportProviderImportFailedClassification)
+            message = text(.cloudImportProviderImportFailedMessage)
+            nextAction = text(.cloudImportProviderImportFailedNextAction)
         }
 
         return AddClusterCloudImportDiagnostic(
@@ -124,6 +192,13 @@ public enum AddClusterCloudImportWorkflow {
     }
 
     public static func nativeDiagnostic(
+        for error: Error,
+        provider: CloudKubeConfigProvider
+    ) -> AddClusterCloudImportDiagnostic {
+        withSupportText { makeNativeDiagnostic(for: error, provider: provider) }
+    }
+
+    private static func makeNativeDiagnostic(
         for error: Error,
         provider: CloudKubeConfigProvider
     ) -> AddClusterCloudImportDiagnostic {
@@ -144,12 +219,23 @@ public enum AddClusterCloudImportWorkflow {
         for provider: CloudKubeConfigProvider,
         failure: AddClusterImportReviewFailure
     ) -> AddClusterCloudImportDiagnostic {
+        withSupportText {
+            makeBlockedReviewDiagnostic(for: provider, failure: failure)
+        }
+    }
+
+    private static func makeBlockedReviewDiagnostic(
+        for provider: CloudKubeConfigProvider,
+        failure: AddClusterImportReviewFailure
+    ) -> AddClusterCloudImportDiagnostic {
         AddClusterCloudImportDiagnostic(
-            title: "Kubeconfig was rejected",
-            classification: "Import review failed",
-            message: failure.message,
+            title: text(.cloudImportKubeconfigRejectedTitle),
+            classification: text(.cloudImportReviewFailedClassification),
+            message: failure.issues.isEmpty
+                ? failure.message
+                : blockingImportErrorMessage(for: Array(failure.issues.prefix(3))),
             operationShape: commandShape(for: provider),
-            nextAction: "Fix the reported kubeconfig issue or import a reviewed kubeconfig file, then retry.",
+            nextAction: text(.cloudImportKubeconfigRejectedNextAction),
             documentationTitle: documentationTitle(for: provider),
             documentationURL: documentationURL(for: provider),
             recoveryAction: nil
@@ -157,6 +243,10 @@ public enum AddClusterCloudImportWorkflow {
     }
 
     public static func azureSignInDiagnostic(for error: Error) -> AddClusterCloudImportDiagnostic {
+        withSupportText { makeAzureSignInDiagnostic(for: error) }
+    }
+
+    private static func makeAzureSignInDiagnostic(for error: Error) -> AddClusterCloudImportDiagnostic {
         let timedOut: Bool
         if let signInError = error as? AzureCLISignInError,
            case .timedOut = signInError {
@@ -165,13 +255,15 @@ public enum AddClusterCloudImportWorkflow {
             timedOut = false
         }
         return AddClusterCloudImportDiagnostic(
-            title: timedOut ? "Azure sign-in timed out" : "Azure sign-in did not finish",
-            classification: timedOut ? "Sign-in timeout" : "Sign-in failed",
+            title: timedOut ? text(.cloudImportAzureSignInTimedOutTitle) : text(.cloudImportAzureSignInUnfinishedTitle),
+            classification: timedOut
+                ? text(.cloudImportSignInTimeoutClassification)
+                : text(.cloudImportSignInFailedClassification),
             message: timedOut
-                ? "Rune did not receive a completed Azure sign-in before the secure login window expired."
-                : "Azure CLI did not complete the secure browser sign-in.",
+                ? text(.cloudImportAzureSignInTimedOutMessage)
+                : text(.cloudImportAzureSignInFailedMessage),
             operationShape: commandShape(for: .aks),
-            nextAction: "Choose Sign in to Azure & Retry and finish the browser prompt.",
+            nextAction: text(.cloudImportAzureSignInNextAction),
             documentationTitle: documentationTitle(for: .aks),
             documentationURL: documentationURL(for: .aks),
             recoveryAction: .signInToAzure
@@ -211,9 +303,9 @@ public enum AddClusterCloudImportWorkflow {
         }
 
         return NativeFailurePresentation(
-            title: "Native import failed",
-            classification: "Native import failed",
-            message: "\(nativeProviderTitle(provider)) could not complete the secure provider connection.",
+            title: text(.cloudImportNativeImportFailed),
+            classification: text(.cloudImportNativeImportFailed),
+            message: text(.cloudImportNativeConnectionFailedMessage, ["provider": nativeProviderTitle(provider)]),
             nextAction: nativeDefaultNextAction(for: provider)
         )
     }
@@ -224,70 +316,70 @@ public enum AddClusterCloudImportWorkflow {
         switch error {
         case .invalidRequest:
             return NativeFailurePresentation(
-                title: "Invalid AKS details",
-                classification: "Invalid input",
-                message: "One or more required Azure identifiers are missing or invalid.",
-                nextAction: "Check the subscription, resource group, cluster, tenant, and client IDs, then retry import."
+                title: text(.cloudImportInvalidDetailsTitle, ["provider": "AKS"]),
+                classification: text(.cloudImportInvalidInputClassification),
+                message: text(.cloudImportAKSInvalidRequestMessage),
+                nextAction: text(.cloudImportAKSInvalidRequestNextAction)
             )
         case .invalidCredentials:
             return NativeFailurePresentation(
-                title: "Azure authentication failed",
-                classification: "Authentication failed",
-                message: "The Azure service-principal credential is missing or invalid.",
-                nextAction: "Check the tenant ID, client ID, and client secret, then retry import."
+                title: text(.cloudImportAzureAuthFailedTitle),
+                classification: text(.cloudImportAuthenticationFailedClassification),
+                message: text(.cloudImportAzureInvalidCredentialsMessage),
+                nextAction: text(.cloudImportAzureCheckSecretNextAction)
             )
         case let .authenticationFailed(statusCode, _):
             return nativeAuthenticationFailurePresentation(
-                title: "Azure authentication failed",
+                title: text(.cloudImportAzureAuthFailedTitle),
                 providerTitle: "Microsoft Entra ID",
                 statusCode: statusCode,
-                message: "Microsoft Entra ID rejected the service-principal authentication request.",
-                nextAction: "Check the tenant ID, client ID, and client secret, then retry import."
+                message: text(.cloudImportEntraRejectedMessage),
+                nextAction: text(.cloudImportAzureCheckSecretNextAction)
             )
         case let .clusterRequestFailed(statusCode, _):
             if statusCode == 401 {
                 return nativeAuthenticationFailurePresentation(
-                    title: "Azure authentication failed",
+                    title: text(.cloudImportAzureAuthFailedTitle),
                     providerTitle: "Azure Resource Manager",
                     statusCode: statusCode,
-                    message: "Azure Resource Manager rejected the service-principal access token.",
-                    nextAction: "Check the tenant ID, client ID, and client secret, then retry import."
+                    message: text(.cloudImportARMRejectedMessage),
+                    nextAction: text(.cloudImportAzureCheckSecretNextAction)
                 )
             }
             if statusCode == 403 {
                 return NativeFailurePresentation(
-                    title: "AKS permission denied",
-                    classification: "Authorization failed",
-                    message: "Azure accepted the identity but denied access to fetch AKS user credentials.",
-                    nextAction: "Grant AKS Cluster User access for this cluster, then retry import."
+                    title: text(.cloudImportPermissionDeniedTitle, ["provider": "AKS"]),
+                    classification: text(.cloudImportAuthorizationFailedClassification),
+                    message: text(.cloudImportAKSPermissionDeniedMessage),
+                    nextAction: text(.cloudImportAKSGrantAccessNextAction)
                 )
             }
             if statusCode == 404 {
                 return NativeFailurePresentation(
-                    title: "AKS cluster not found",
-                    classification: "Cluster not found",
-                    message: "Azure could not find the requested AKS cluster in the selected scope.",
-                    nextAction: "Check the subscription, resource group, and cluster name, then retry import."
+                    title: text(.cloudImportClusterNotFoundTitle, ["provider": "AKS"]),
+                    classification: text(.cloudImportClusterNotFoundClassification),
+                    message: text(.cloudImportAKSNotFoundMessage),
+                    nextAction: text(.cloudImportAKSNotFoundNextAction)
                 )
             }
             return rejectedNativeRequestPresentation(
                 providerTitle: "Microsoft AKS",
                 statusCode: statusCode,
-                nextAction: "Check Azure service health and the cluster details, then retry import."
+                nextAction: text(.cloudImportCheckServiceHealthNextAction, ["provider": "Azure"])
             )
         case .transport:
             return NativeFailurePresentation(
-                title: "Azure connection failed",
-                classification: "Network failure",
-                message: "Rune could not complete the secure request to Microsoft Azure.",
-                nextAction: "Check network or VPN access to Microsoft login and management endpoints, then retry import."
+                title: text(.cloudImportAzureConnectionFailedTitle),
+                classification: text(.cloudImportNetworkFailureClassification),
+                message: text(.cloudImportAzureTransportMessage),
+                nextAction: text(.cloudImportAzureTransportNextAction)
             )
         case .tenantMismatch:
             return NativeFailurePresentation(
-                title: "AKS tenant mismatch",
-                classification: "Tenant mismatch",
-                message: "Azure returned cluster access configured for a different tenant.",
-                nextAction: "Use the tenant ID configured for this AKS cluster, then retry import."
+                title: text(.cloudImportAKSTenantMismatchTitle),
+                classification: text(.cloudImportTenantMismatchClassification),
+                message: text(.cloudImportAKSTenantMismatchMessage),
+                nextAction: text(.cloudImportAKSTenantMismatchNextAction)
             )
         case .invalidEndpoint,
              .responseTooLarge,
@@ -295,10 +387,10 @@ public enum AddClusterCloudImportWorkflow {
              .invalidKubeConfig,
              .incompatibleKubeConfig:
             return NativeFailurePresentation(
-                title: "Invalid AKS response",
-                classification: "Provider response rejected",
-                message: "Rune rejected incomplete or incompatible cluster access data returned by Azure.",
-                nextAction: "Retry after checking the cluster state; if it persists, import a reviewed kubeconfig instead."
+                title: text(.cloudImportInvalidResponseTitle, ["provider": "AKS"]),
+                classification: text(.cloudImportProviderResponseRejectedClassification),
+                message: text(.cloudImportAKSInvalidResponseMessage),
+                nextAction: text(.cloudImportInvalidResponseNextAction)
             )
         }
     }
@@ -309,58 +401,58 @@ public enum AddClusterCloudImportWorkflow {
         switch error {
         case .invalidClusterName, .invalidRegion:
             return NativeFailurePresentation(
-                title: "Invalid EKS details",
-                classification: "Invalid input",
-                message: "The EKS cluster name or AWS region is invalid.",
-                nextAction: "Check the cluster name and region, then retry import."
+                title: text(.cloudImportInvalidDetailsTitle, ["provider": "EKS"]),
+                classification: text(.cloudImportInvalidInputClassification),
+                message: text(.cloudImportEKSInvalidDetailsMessage),
+                nextAction: text(.cloudImportEKSCheckNameRegionNextAction)
             )
         case .unsupportedPartition:
             return NativeFailurePresentation(
-                title: "AWS partition unsupported",
-                classification: "Unsupported environment",
-                message: "Rune cannot import this AWS partition through native authentication yet.",
-                nextAction: "Import a reviewed kubeconfig or use Rune's direct build for this AWS environment."
+                title: text(.cloudImportAWSPartitionUnsupportedTitle),
+                classification: text(.cloudImportUnsupportedEnvironmentClassification),
+                message: text(.cloudImportAWSPartitionUnsupportedMessage),
+                nextAction: text(.cloudImportAWSPartitionUnsupportedNextAction)
             )
         case .networkFailure:
             return NativeFailurePresentation(
-                title: "AWS connection failed",
-                classification: "Network failure",
-                message: "Rune could not complete the secure request to the Amazon EKS API.",
-                nextAction: "Check network or VPN access to the regional EKS endpoint, then retry import."
+                title: text(.cloudImportAWSConnectionFailedTitle),
+                classification: text(.cloudImportNetworkFailureClassification),
+                message: text(.cloudImportEKSNetworkMessage),
+                nextAction: text(.cloudImportEKSNetworkNextAction)
             )
         case .authenticationFailed:
             return NativeFailurePresentation(
-                title: "AWS authentication failed",
-                classification: "Authentication failed",
-                message: "Amazon EKS rejected the supplied AWS credentials.",
-                nextAction: "Check the access key, secret key, and optional session token, then retry import."
+                title: text(.cloudImportAWSAuthFailedTitle),
+                classification: text(.cloudImportAuthenticationFailedClassification),
+                message: text(.cloudImportEKSAuthFailedMessage),
+                nextAction: text(.cloudImportAWSCheckKeysNextAction)
             )
         case .accessDenied:
             return NativeFailurePresentation(
-                title: "EKS permission denied",
-                classification: "Authorization failed",
-                message: "AWS accepted the credentials but denied access to describe the EKS cluster.",
-                nextAction: "Grant eks:DescribeCluster for this cluster, then retry import."
+                title: text(.cloudImportPermissionDeniedTitle, ["provider": "EKS"]),
+                classification: text(.cloudImportAuthorizationFailedClassification),
+                message: text(.cloudImportEKSAccessDeniedMessage),
+                nextAction: text(.cloudImportGrantPermissionNextAction, ["permission": "eks:DescribeCluster"])
             )
         case .clusterNotFound:
             return NativeFailurePresentation(
-                title: "EKS cluster not found",
-                classification: "Cluster not found",
-                message: "Amazon EKS could not find the requested cluster in the selected region.",
-                nextAction: "Check the cluster name, region, and AWS account, then retry import."
+                title: text(.cloudImportClusterNotFoundTitle, ["provider": "EKS"]),
+                classification: text(.cloudImportClusterNotFoundClassification),
+                message: text(.cloudImportEKSNotFoundMessage),
+                nextAction: text(.cloudImportEKSNotFoundNextAction)
             )
         case let .requestRejected(statusCode):
             return rejectedNativeRequestPresentation(
                 providerTitle: "Amazon EKS",
                 statusCode: statusCode,
-                nextAction: "Check AWS service health and the cluster details, then retry import."
+                nextAction: text(.cloudImportCheckServiceHealthNextAction, ["provider": "AWS"])
             )
         case .clusterNotReady:
             return NativeFailurePresentation(
-                title: "EKS cluster not ready",
-                classification: "Cluster unavailable",
-                message: "The EKS control plane is not ready to accept connections yet.",
-                nextAction: "Wait for the cluster to become active, then retry import."
+                title: text(.cloudImportEKSNotReadyTitle),
+                classification: text(.cloudImportClusterUnavailableClassification),
+                message: text(.cloudImportEKSNotReadyMessage),
+                nextAction: text(.cloudImportEKSNotReadyNextAction)
             )
         case .invalidHTTPResponse,
              .responseTooLarge,
@@ -368,10 +460,10 @@ public enum AddClusterCloudImportWorkflow {
              .invalidClusterEndpoint,
              .invalidCertificateAuthority:
             return NativeFailurePresentation(
-                title: "Invalid EKS response",
-                classification: "Provider response rejected",
-                message: "Rune rejected incomplete or unsafe cluster connection data returned by Amazon EKS.",
-                nextAction: "Retry after checking the cluster state; if it persists, import a reviewed kubeconfig instead."
+                title: text(.cloudImportInvalidResponseTitle, ["provider": "EKS"]),
+                classification: text(.cloudImportProviderResponseRejectedClassification),
+                message: text(.cloudImportUnsafeResponseMessage, ["provider": "Amazon EKS"]),
+                nextAction: text(.cloudImportInvalidResponseNextAction)
             )
         }
     }
@@ -382,17 +474,17 @@ public enum AddClusterCloudImportWorkflow {
         switch error {
         case .invalidCredentials:
             return NativeFailurePresentation(
-                title: "Invalid AWS credentials",
-                classification: "Authentication failed",
-                message: "The supplied AWS credentials are missing or malformed.",
-                nextAction: "Check the access key, secret key, and optional session token, then retry import."
+                title: text(.cloudImportInvalidAWSCredentialsTitle),
+                classification: text(.cloudImportAuthenticationFailedClassification),
+                message: text(.cloudImportInvalidAWSCredentialsMessage),
+                nextAction: text(.cloudImportAWSCheckKeysNextAction)
             )
         case .expiredCredentials:
             return NativeFailurePresentation(
-                title: "AWS credentials expired",
-                classification: "Session expired",
-                message: "The supplied temporary AWS credentials have expired.",
-                nextAction: "Create fresh session credentials, including the session token, then retry import."
+                title: text(.cloudImportAWSCredentialsExpiredTitle),
+                classification: text(.cloudImportSessionExpiredClassification),
+                message: text(.cloudImportAWSCredentialsExpiredMessage),
+                nextAction: text(.cloudImportAWSCredentialsExpiredNextAction)
             )
         case .missingRegion,
              .invalidRegion,
@@ -400,10 +492,10 @@ public enum AddClusterCloudImportWorkflow {
              .conflictingClusterIdentifiers,
              .invalidClusterIdentifier:
             return NativeFailurePresentation(
-                title: "Invalid EKS details",
-                classification: "Invalid input",
-                message: "The EKS cluster identifier or AWS region is missing or invalid.",
-                nextAction: "Check the cluster name and region, then retry import."
+                title: text(.cloudImportInvalidDetailsTitle, ["provider": "EKS"]),
+                classification: text(.cloudImportInvalidInputClassification),
+                message: text(.cloudImportEKSInvalidIdentifierMessage),
+                nextAction: text(.cloudImportEKSCheckNameRegionNextAction)
             )
         case .missingOptionValue,
              .duplicateOption,
@@ -414,10 +506,10 @@ public enum AddClusterCloudImportWorkflow {
              .unsupportedPartition,
              .tokenTooLarge:
             return NativeFailurePresentation(
-                title: "AWS native authentication unsupported",
-                classification: "Unsupported configuration",
-                message: "The requested AWS authentication configuration is not supported by Rune's native flow.",
-                nextAction: "Import a reviewed kubeconfig or use Rune's direct build for this AWS configuration."
+                title: text(.cloudImportAWSNativeUnsupportedTitle),
+                classification: text(.cloudImportUnsupportedConfigurationClassification),
+                message: text(.cloudImportAWSNativeUnsupportedMessage),
+                nextAction: text(.cloudImportAWSNativeUnsupportedNextAction)
             )
         }
     }
@@ -428,46 +520,46 @@ public enum AddClusterCloudImportWorkflow {
         switch error {
         case .missingRequiredField, .invalidResourceIdentifier:
             return NativeFailurePresentation(
-                title: "Invalid GKE details",
-                classification: "Invalid input",
-                message: "The Google Cloud project, location, or cluster name is missing or invalid.",
-                nextAction: "Check the project ID, location, and cluster name, then retry import."
+                title: text(.cloudImportInvalidDetailsTitle, ["provider": "GKE"]),
+                classification: text(.cloudImportInvalidInputClassification),
+                message: text(.cloudImportGKEInvalidDetailsMessage),
+                nextAction: text(.cloudImportGKECheckDetailsNextAction)
             )
         case .authenticationFailed:
             return NativeFailurePresentation(
-                title: "Google authentication failed",
-                classification: "Authentication failed",
-                message: "Google Cloud rejected the selected service-account credential.",
-                nextAction: "Check the service-account JSON and select a current credential, then retry import."
+                title: text(.cloudImportGoogleAuthFailedTitle),
+                classification: text(.cloudImportAuthenticationFailedClassification),
+                message: text(.cloudImportGKEAuthFailedMessage),
+                nextAction: text(.cloudImportGKEAuthFailedNextAction)
             )
         case .networkFailure:
             return NativeFailurePresentation(
-                title: "Google Cloud connection failed",
-                classification: "Network failure",
-                message: "Rune could not complete the secure request to Google Kubernetes Engine.",
-                nextAction: "Check network or VPN access to Google OAuth and GKE endpoints, then retry import."
+                title: text(.cloudImportGoogleCloudConnectionFailedTitle),
+                classification: text(.cloudImportNetworkFailureClassification),
+                message: text(.cloudImportGKENetworkMessage),
+                nextAction: text(.cloudImportGKENetworkNextAction)
             )
         case let .requestRejected(statusCode):
             if statusCode == 403 {
                 return NativeFailurePresentation(
-                    title: "GKE permission denied",
-                    classification: "Authorization failed",
-                    message: "Google Cloud accepted the credential but denied access to read the GKE cluster.",
-                    nextAction: "Grant container.clusters.get for this cluster, then retry import."
+                    title: text(.cloudImportPermissionDeniedTitle, ["provider": "GKE"]),
+                    classification: text(.cloudImportAuthorizationFailedClassification),
+                    message: text(.cloudImportGKEAccessDeniedMessage),
+                    nextAction: text(.cloudImportGrantPermissionNextAction, ["permission": "container.clusters.get"])
                 )
             }
             if statusCode == 404 {
                 return NativeFailurePresentation(
-                    title: "GKE cluster not found",
-                    classification: "Cluster not found",
-                    message: "Google Kubernetes Engine could not find the requested cluster in the selected location.",
-                    nextAction: "Check the project ID, location, and cluster name, then retry import."
+                    title: text(.cloudImportClusterNotFoundTitle, ["provider": "GKE"]),
+                    classification: text(.cloudImportClusterNotFoundClassification),
+                    message: text(.cloudImportGKENotFoundMessage),
+                    nextAction: text(.cloudImportGKECheckDetailsNextAction)
                 )
             }
             return rejectedNativeRequestPresentation(
                 providerTitle: "Google GKE",
                 statusCode: statusCode,
-                nextAction: "Check Google Cloud service health and the cluster details, then retry import."
+                nextAction: text(.cloudImportCheckServiceHealthNextAction, ["provider": "Google Cloud"])
             )
         case .invalidHTTPResponse,
              .responseTooLarge,
@@ -475,10 +567,10 @@ public enum AddClusterCloudImportWorkflow {
              .invalidClusterEndpoint,
              .invalidCertificateAuthority:
             return NativeFailurePresentation(
-                title: "Invalid GKE response",
-                classification: "Provider response rejected",
-                message: "Rune rejected incomplete or unsafe cluster connection data returned by Google Cloud.",
-                nextAction: "Retry after checking the cluster state; if it persists, import a reviewed kubeconfig instead."
+                title: text(.cloudImportInvalidResponseTitle, ["provider": "GKE"]),
+                classification: text(.cloudImportProviderResponseRejectedClassification),
+                message: text(.cloudImportUnsafeResponseMessage, ["provider": "Google Cloud"]),
+                nextAction: text(.cloudImportInvalidResponseNextAction)
             )
         }
     }
@@ -495,32 +587,32 @@ public enum AddClusterCloudImportWorkflow {
              .invalidTokenURI,
              .signingFailed:
             return NativeFailurePresentation(
-                title: "Invalid Google credential",
-                classification: "Credential rejected",
-                message: "Rune could not use the selected Google service-account document.",
-                nextAction: "Select a valid service-account JSON credential, then retry import."
+                title: text(.cloudImportInvalidGoogleCredentialTitle),
+                classification: text(.cloudImportCredentialRejectedClassification),
+                message: text(.cloudImportInvalidGoogleCredentialMessage),
+                nextAction: text(.cloudImportInvalidGoogleCredentialNextAction)
             )
         case .networkFailure:
             return NativeFailurePresentation(
-                title: "Google OAuth connection failed",
-                classification: "Network failure",
-                message: "Rune could not complete the secure request to Google OAuth.",
-                nextAction: "Check network or VPN access to Google OAuth, then retry import."
+                title: text(.cloudImportGoogleOAuthConnectionFailedTitle),
+                classification: text(.cloudImportNetworkFailureClassification),
+                message: text(.cloudImportGoogleOAuthNetworkMessage),
+                nextAction: text(.cloudImportGoogleOAuthNetworkNextAction)
             )
         case let .tokenEndpointRejected(statusCode):
             return nativeAuthenticationFailurePresentation(
-                title: "Google authentication failed",
+                title: text(.cloudImportGoogleAuthFailedTitle),
                 providerTitle: "Google OAuth",
                 statusCode: statusCode,
-                message: "Google OAuth rejected the service-account assertion.",
-                nextAction: "Check that the service account and private key are active, then retry import."
+                message: text(.cloudImportGoogleOAuthRejectedMessage),
+                nextAction: text(.cloudImportGoogleOAuthRejectedNextAction)
             )
         case .invalidHTTPResponse, .responseTooLarge, .invalidTokenResponse:
             return NativeFailurePresentation(
-                title: "Invalid Google OAuth response",
-                classification: "Provider response rejected",
-                message: "Rune rejected an incomplete or unsafe response from Google OAuth.",
-                nextAction: "Retry with a current service-account credential."
+                title: text(.cloudImportInvalidGoogleOAuthResponseTitle),
+                classification: text(.cloudImportProviderResponseRejectedClassification),
+                message: text(.cloudImportInvalidGoogleOAuthResponseMessage),
+                nextAction: text(.cloudImportInvalidGoogleOAuthResponseNextAction)
             )
         }
     }
@@ -535,7 +627,7 @@ public enum AddClusterCloudImportWorkflow {
         if (400...403).contains(statusCode) {
             return NativeFailurePresentation(
                 title: title,
-                classification: "Authentication failed",
+                classification: text(.cloudImportAuthenticationFailedClassification),
                 message: message,
                 nextAction: nextAction
             )
@@ -543,7 +635,7 @@ public enum AddClusterCloudImportWorkflow {
         return rejectedNativeRequestPresentation(
             providerTitle: providerTitle,
             statusCode: statusCode,
-            nextAction: "Check provider service health and network access, then retry import."
+            nextAction: text(.cloudImportCheckProviderHealthNextAction)
         )
     }
 
@@ -555,24 +647,24 @@ public enum AddClusterCloudImportWorkflow {
         let safeStatusCode = (100...599).contains(statusCode) ? statusCode : 0
         if safeStatusCode == 429 {
             return NativeFailurePresentation(
-                title: "Provider request throttled",
+                title: text(.cloudImportThrottledTitle),
                 classification: "HTTP 429",
-                message: "\(providerTitle) temporarily throttled the native cluster access request.",
-                nextAction: "Wait briefly, then retry import."
+                message: text(.cloudImportThrottledMessage, ["provider": providerTitle]),
+                nextAction: text(.cloudImportThrottledNextAction)
             )
         }
         if (500...599).contains(safeStatusCode) {
             return NativeFailurePresentation(
-                title: "Provider temporarily unavailable",
+                title: text(.cloudImportProviderUnavailableTitle),
                 classification: "HTTP \(safeStatusCode)",
-                message: "\(providerTitle) could not complete the native cluster access request.",
-                nextAction: "Check provider service status, then retry import."
+                message: text(.cloudImportProviderUnavailableMessage, ["provider": providerTitle]),
+                nextAction: text(.cloudImportProviderUnavailableNextAction)
             )
         }
         return NativeFailurePresentation(
-            title: "Provider request rejected",
+            title: text(.cloudImportProviderRejectedTitle),
             classification: "HTTP \(safeStatusCode)",
-            message: "\(providerTitle) rejected the native cluster access request.",
+            message: text(.cloudImportProviderRejectedMessage, ["provider": providerTitle]),
             nextAction: nextAction
         )
     }
@@ -580,11 +672,11 @@ public enum AddClusterCloudImportWorkflow {
     private static func nativeDefaultNextAction(for provider: CloudKubeConfigProvider) -> String {
         switch provider {
         case .aks:
-            return "Check the Azure identifiers, service-principal credential, and AKS access, then retry import."
+            return text(.cloudImportAKSNativeDefaultNextAction)
         case .eks:
-            return "Check the cluster, region, AWS credentials, and EKS access, then retry import."
+            return text(.cloudImportEKSNativeDefaultNextAction)
         case .gke:
-            return "Check the project, location, service-account credential, and GKE access, then retry import."
+            return text(.cloudImportGKENativeDefaultNextAction)
         }
     }
 
@@ -615,10 +707,10 @@ public enum AddClusterCloudImportWorkflow {
         if lower.contains("required provider cli not found")
             || lower.contains("command not found") {
             return (
-                title: "Provider CLI not installed",
-                classification: "CLI not found",
-                message: "Rune could not find \(providerTitle(provider)) on this Mac.",
-                nextAction: "Install \(providerTitle(provider)), sign in, then retry; or import a kubeconfig file from Help & tools.",
+                title: text(.cloudImportCLINotInstalledTitle),
+                classification: text(.cloudImportCLINotFoundClassification),
+                message: text(.cloudImportCLINotInstalledMessage, ["cli": providerTitle(provider)]),
+                nextAction: text(.cloudImportCLINotInstalledNextAction, ["cli": providerTitle(provider)]),
                 recoveryAction: nil
             )
         }
@@ -629,10 +721,10 @@ public enum AddClusterCloudImportWorkflow {
                 || lower.contains("provided grant has expired")
                 || lower.contains("fresh auth token is needed") {
                 return (
-                    title: "Azure sign-in expired",
-                    classification: "Sign-in required",
-                    message: "Azure CLI's saved sign-in is no longer valid.",
-                    nextAction: "Sign in again; Rune will retry this AKS import automatically.",
+                    title: text(.cloudImportAzureSignInExpiredTitle),
+                    classification: text(.cloudImportSignInRequiredClassification),
+                    message: text(.cloudImportAzureSignInExpiredMessage),
+                    nextAction: text(.cloudImportAzureSignInExpiredNextAction),
                     recoveryAction: .signInToAzure
                 )
             }
@@ -640,10 +732,10 @@ public enum AddClusterCloudImportWorkflow {
                 || lower.contains("listclusterusercredential")
                 || lower.contains("does not have authorization to perform action") {
                 return (
-                    title: "Azure authorization failed",
-                    classification: "AKS permission denied",
-                    message: "Azure CLI is logged in, but the selected identity cannot fetch AKS user credentials for this cluster.",
-                    nextAction: "Ask for AKS Cluster User access on this cluster, then retry import.",
+                    title: text(.cloudImportAzureAuthorizationFailedTitle),
+                    classification: text(.cloudImportPermissionDeniedTitle, ["provider": "AKS"]),
+                    message: text(.cloudImportAzureCLIForbiddenMessage),
+                    nextAction: text(.cloudImportAzureCLIForbiddenNextAction),
                     recoveryAction: nil
                 )
             }
@@ -651,20 +743,20 @@ public enum AddClusterCloudImportWorkflow {
             if lower.contains("accessdenied")
                 || lower.contains("not authorized to perform") {
                 return (
-                    title: "EKS permission denied",
-                    classification: "Authorization failed",
-                    message: "AWS accepted the active identity but denied access to the EKS cluster.",
-                    nextAction: "Grant eks:DescribeCluster for this cluster, then retry import.",
+                    title: text(.cloudImportPermissionDeniedTitle, ["provider": "EKS"]),
+                    classification: text(.cloudImportAuthorizationFailedClassification),
+                    message: text(.cloudImportEKSCLIAccessDeniedMessage),
+                    nextAction: text(.cloudImportGrantPermissionNextAction, ["permission": "eks:DescribeCluster"]),
                     recoveryAction: nil
                 )
             }
             if lower.contains("resourcenotfoundexception")
                 || lower.contains("cluster not found") {
                 return (
-                    title: "EKS cluster not found",
-                    classification: "Cluster not found",
-                    message: "Amazon EKS could not find the requested cluster in the selected region or account.",
-                    nextAction: "Check the cluster name, region, and AWS account, then retry import.",
+                    title: text(.cloudImportClusterNotFoundTitle, ["provider": "EKS"]),
+                    classification: text(.cloudImportClusterNotFoundClassification),
+                    message: text(.cloudImportEKSCLINotFoundMessage),
+                    nextAction: text(.cloudImportEKSNotFoundNextAction),
                     recoveryAction: nil
                 )
             }
@@ -673,10 +765,10 @@ public enum AddClusterCloudImportWorkflow {
                 || lower.contains("unrecognizedclientexception")
                 || lower.contains("security token included in the request is invalid") {
                 return (
-                    title: "AWS authentication failed",
-                    classification: "Authentication failed",
-                    message: "AWS rejected the active CLI credentials or session token.",
-                    nextAction: "Refresh the AWS credentials or SSO session, then retry import.",
+                    title: text(.cloudImportAWSAuthFailedTitle),
+                    classification: text(.cloudImportAuthenticationFailedClassification),
+                    message: text(.cloudImportAWSCLIAuthFailedMessage),
+                    nextAction: text(.cloudImportAWSCLIAuthFailedNextAction),
                     recoveryAction: nil
                 )
             }
@@ -685,20 +777,20 @@ public enum AddClusterCloudImportWorkflow {
                 || lower.contains("permission 'container.clusters.get'")
                 || lower.contains("required 'container.clusters.get' permission") {
                 return (
-                    title: "GKE permission denied",
-                    classification: "Authorization failed",
-                    message: "Google Cloud accepted the active identity but denied access to read the GKE cluster.",
-                    nextAction: "Grant container.clusters.get for this cluster, then retry import.",
+                    title: text(.cloudImportPermissionDeniedTitle, ["provider": "GKE"]),
+                    classification: text(.cloudImportAuthorizationFailedClassification),
+                    message: text(.cloudImportGKECLIAccessDeniedMessage),
+                    nextAction: text(.cloudImportGrantPermissionNextAction, ["permission": "container.clusters.get"]),
                     recoveryAction: nil
                 )
             }
             if lower.contains("not_found")
                 || lower.contains("cluster not found") {
                 return (
-                    title: "GKE cluster not found",
-                    classification: "Cluster not found",
-                    message: "Google Kubernetes Engine could not find the requested cluster in the selected project and location.",
-                    nextAction: "Check the project ID, location, and cluster name, then retry import.",
+                    title: text(.cloudImportClusterNotFoundTitle, ["provider": "GKE"]),
+                    classification: text(.cloudImportClusterNotFoundClassification),
+                    message: text(.cloudImportGKECLINotFoundMessage),
+                    nextAction: text(.cloudImportGKECheckDetailsNextAction),
                     recoveryAction: nil
                 )
             }
@@ -706,10 +798,10 @@ public enum AddClusterCloudImportWorkflow {
                 || lower.contains("reauthentication is needed")
                 || lower.contains("no active account selected") {
                 return (
-                    title: "Google authentication failed",
-                    classification: "Authentication failed",
-                    message: "Google Cloud could not use the active CLI credentials.",
-                    nextAction: "Sign in to Google Cloud again, then retry import.",
+                    title: text(.cloudImportGoogleAuthFailedTitle),
+                    classification: text(.cloudImportAuthenticationFailedClassification),
+                    message: text(.cloudImportGoogleCLIAuthFailedMessage),
+                    nextAction: text(.cloudImportGoogleCLIAuthFailedNextAction),
                     recoveryAction: nil
                 )
             }
@@ -722,10 +814,10 @@ public enum AddClusterCloudImportWorkflow {
             || lower.contains("gcloud auth login")
             || lower.contains("aws sso login") {
             return (
-                title: "Provider login required",
-                classification: "Login required",
-                message: "\(providerTitle(provider)) could not use an active provider login session.",
-                nextAction: "Sign in with the provider CLI, then retry import.",
+                title: text(.cloudImportLoginRequiredTitle),
+                classification: text(.cloudImportLoginRequiredClassification),
+                message: text(.cloudImportLoginRequiredMessage, ["cli": providerTitle(provider)]),
+                nextAction: text(.cloudImportLoginRequiredNextAction),
                 recoveryAction: provider == .aks ? .signInToAzure : nil
             )
         }
@@ -776,7 +868,8 @@ public enum AddClusterCloudImportWorkflow {
                 if issues.count == 5 && messageCount == 3 {
                     return AddClusterImportReviewFailure(
                         message: message,
-                        checks: importReviewFailureChecks(for: issues)
+                        checks: importReviewFailureChecks(for: issues),
+                        issues: issues
                     )
                 }
             }
@@ -785,7 +878,8 @@ public enum AddClusterCloudImportWorkflow {
         guard !issues.isEmpty else { return nil }
         return AddClusterImportReviewFailure(
             message: message,
-            checks: importReviewFailureChecks(for: issues)
+            checks: importReviewFailureChecks(for: issues),
+            issues: issues
         )
     }
 
@@ -794,14 +888,14 @@ public enum AddClusterCloudImportWorkflow {
         checks.reserveCapacity(1 + min(5, issues.count))
         checks.append(RuneHealthCheck(
             id: "kubeconfig-import",
-            title: "Kubeconfig import",
+            title: text(.cloudImportKubeconfigImportCheckTitle),
             status: .failed,
-            message: "Import was stopped before saving access because the kubeconfig review found blocking issues."
+            message: text(.cloudImportReviewBlockedCheckMessage)
         ))
         for issue in issues.prefix(5) {
             checks.append(RuneHealthCheck(
                 id: "kubeconfig-import-\(safeHealthCheckIDSuffix(for: issue.id))",
-                title: "Import review",
+                title: text(.cloudImportReviewCheckTitle),
                 status: .failed,
                 message: safeImportReviewIssueMessage(for: issue)
             ))
@@ -812,51 +906,51 @@ public enum AddClusterCloudImportWorkflow {
     public static func safeImportReviewIssueMessage(for issue: KubeConfigImportIssue) -> String {
         let id = issue.id
         if id == "missing-current-context" {
-            return "Kubeconfig is missing current-context."
+            return text(.kubeconfigReviewMissingCurrentContext)
         }
         if id == "missing-contexts" {
-            return "Kubeconfig does not contain any contexts."
+            return text(.kubeconfigReviewMissingContexts)
         }
         if id == "missing-current-context-reference" {
-            return "Kubeconfig current-context does not match any context."
+            return text(.kubeconfigReviewUnknownCurrentContext)
         }
         if id.hasPrefix("duplicate-context-") {
-            return "Kubeconfig contains a duplicate context name. Choose update, copy, or skip before importing."
+            return text(.kubeconfigReviewDuplicateContext)
         }
         if id.hasPrefix("duplicate-cluster-") {
-            return "Kubeconfig contains a duplicate cluster name. Choose update, copy, or skip before importing."
+            return text(.kubeconfigReviewDuplicateCluster)
         }
         if id.hasPrefix("duplicate-user-") {
-            return "Kubeconfig contains a duplicate user name. Choose update, copy, or skip before importing."
+            return text(.kubeconfigReviewDuplicateUser)
         }
         if id.hasPrefix("missing-cluster-") {
-            return "A kubeconfig context references a missing cluster."
+            return text(.kubeconfigReviewMissingCluster)
         }
         if id.hasPrefix("missing-server-") {
-            return "A kubeconfig context is missing a valid cluster server URL."
+            return text(.kubeconfigReviewMissingServer)
         }
         if id.hasPrefix("missing-exec-plugin-") {
-            return "A kubeconfig context uses an exec auth command Rune cannot find on PATH."
+            return text(.kubeconfigReviewMissingExecPlugin)
         }
         switch id {
         case "empty":
-            return "Kubeconfig is empty."
+            return text(.kubeconfigReviewEmpty)
         case "cluster-missing-name":
-            return "Kubeconfig contains a cluster entry without a name."
+            return text(.kubeconfigReviewClusterMissingName)
         case "context-missing-name":
-            return "Kubeconfig contains a context entry without a name."
+            return text(.kubeconfigReviewContextMissingName)
         case "user-missing-name":
-            return "Kubeconfig contains a user entry without a name."
+            return text(.kubeconfigReviewUserMissingName)
         case "unsupported-yaml-feature":
-            return "Kubeconfig uses YAML features Rune does not import safely yet."
+            return text(.kubeconfigReviewUnsupportedYAML)
         case "unsupported-multi-document":
-            return "Kubeconfig must contain exactly one YAML document."
+            return text(.kubeconfigReviewMultipleDocuments)
         case "malformed-yaml":
-            return "Kubeconfig contains malformed YAML."
+            return text(.kubeconfigReviewMalformedYAML)
         case "list-without-section":
-            return "Kubeconfig contains a list item outside clusters, contexts, or users."
+            return text(.kubeconfigReviewListOutsideSection)
         default:
-            return "Kubeconfig import review found a blocking issue."
+            return text(.kubeconfigReviewBlockingIssue)
         }
     }
 
@@ -866,7 +960,7 @@ public enum AddClusterCloudImportWorkflow {
                 id: cloudLoginCheckID(for: provider),
                 title: cloudLoginCheckTitle(for: provider),
                 status: .failed,
-                message: "Cloud kubeconfig import did not complete. Check the provider CLI login and required fields, then run Auth Doctor again."
+                message: providerTexts.value().loginCheckMessage
             )
         ]
     }
@@ -877,15 +971,19 @@ public enum AddClusterCloudImportWorkflow {
     ) -> [RuneHealthCheck] {
         let message: String
         if let diagnostic {
-            message = "\(diagnostic.message) Classification: \(diagnostic.classification). Next action: \(diagnostic.nextAction)"
+            message = text(.cloudImportNativeFailureCheckDetails, [
+                "message": diagnostic.message,
+                "classification": diagnostic.classification,
+                "nextAction": diagnostic.nextAction
+            ])
         } else {
             switch provider {
             case .aks:
-                message = "Native AKS import did not complete. Check the IDs, service-principal credentials, and permission to list cluster user credentials."
+                message = text(.cloudImportAKSNativeFailureCheckMessage)
             case .eks:
-                message = "Native EKS import did not complete. Check the cluster, region, AWS credentials, and eks:DescribeCluster permission."
+                message = text(.cloudImportEKSNativeFailureCheckMessage)
             case .gke:
-                message = "Native GKE import did not complete. Check the cluster location, service-account credentials, and container.clusters.get permission."
+                message = text(.cloudImportGKENativeFailureCheckMessage)
             }
         }
         return [
@@ -917,6 +1015,34 @@ public enum AddClusterCloudImportWorkflow {
         }
     }
 
+    private static func providerCode(_ provider: CloudKubeConfigProvider) -> String {
+        switch provider {
+        case .aks: return "AKS"
+        case .eks: return "EKS"
+        case .gke: return "GKE"
+        }
+    }
+
+    /// The provider form field names come from RuneSecurity in English.
+    private static func localizedFieldName(_ field: String) -> String {
+        switch field {
+        case "Cluster name": return text(.addClusterFieldClusterName)
+        case "Resource group": return text(.addClusterFieldResourceGroup)
+        case "Region": return text(.addClusterFieldRegion)
+        case "Location": return text(.cloudImportFieldLocation)
+        case "Project ID": return text(.addClusterFieldProjectID)
+        default: return field
+        }
+    }
+
+    private static func text(_ key: RuneLocalizedStringKey) -> String {
+        RuneLanguage.current.text(key)
+    }
+
+    private static func text(_ key: RuneLocalizedStringKey, _ arguments: [String: String]) -> String {
+        RuneLanguage.current.text(key, arguments)
+    }
+
     private static func nativeProviderTitle(_ provider: CloudKubeConfigProvider) -> String {
         switch provider {
         case .aks: return "Microsoft AKS"
@@ -927,9 +1053,9 @@ public enum AddClusterCloudImportWorkflow {
 
     private static func documentationTitle(for provider: CloudKubeConfigProvider) -> String {
         switch provider {
-        case .aks: return "AKS Login Docs"
-        case .eks: return "EKS Login Docs"
-        case .gke: return "GKE Login Docs"
+        case .aks: return text(.authDoctorAKSLoginDocs)
+        case .eks: return text(.authDoctorEKSLoginDocs)
+        case .gke: return text(.authDoctorGKELoginDocs)
         }
     }
 
@@ -953,11 +1079,7 @@ public enum AddClusterCloudImportWorkflow {
     }
 
     private static func cloudLoginCheckTitle(for provider: CloudKubeConfigProvider) -> String {
-        switch provider {
-        case .aks: return "AKS cloud login"
-        case .eks: return "EKS cloud login"
-        case .gke: return "GKE cloud login"
-        }
+        providerTexts.value().loginCheckTitle[providerIndex(provider)]
     }
 
     private static func safeHealthCheckIDSuffix(for rawID: String) -> String {

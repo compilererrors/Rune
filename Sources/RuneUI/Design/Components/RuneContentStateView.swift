@@ -41,13 +41,14 @@ enum RuneContentState: Sendable, Equatable {
     }
 
     var accessibilitySummary: String {
+        let language = RuneLanguage.current
         let prefix: String
         switch self {
-        case .loading: prefix = "Loading"
-        case .retryableError: prefix = "Error"
-        case .filteredEmpty: prefix = "No filtered results"
-        case .empty: prefix = "Empty"
-        case .unselected: prefix = "Nothing selected"
+        case .loading: prefix = language.text(.contentStateLoading)
+        case .retryableError: prefix = language.text(.contentStateError)
+        case .filteredEmpty: prefix = language.text(.contentStateNoFilteredResults)
+        case .empty: prefix = language.text(.contentStateEmpty)
+        case .unselected: prefix = language.text(.contentStateNothingSelected)
         }
         return [prefix, title, message]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -171,35 +171,75 @@ enum RuneAppKitResourceListLayout {
         return ceil(textWidth + ((contentInset + trailingWidth) * 2))
     }
 
-    private static let podHeaderMinimums = (
-        cpu: minimumHeaderColumnWidth(title: "CPU", reservesSortIndicator: true),
-        memory: minimumHeaderColumnWidth(title: "MEM", reservesSortIndicator: true),
-        restarts: minimumHeaderColumnWidth(title: "Restarts", reservesSortIndicator: true),
-        age: minimumHeaderColumnWidth(title: "Age", reservesSortIndicator: true),
-        status: minimumHeaderColumnWidth(title: "Status", reservesSortIndicator: true)
-    )
-    private static let helmHeaderMinimums = (
-        status: minimumHeaderColumnWidth(title: "Status", reservesSortIndicator: true),
-        namespace: minimumHeaderColumnWidth(title: "Namespace", reservesSortIndicator: true),
-        revision: minimumHeaderColumnWidth(title: "Rev", reservesSortIndicator: true),
-        chart: minimumHeaderColumnWidth(title: "Chart", reservesSortIndicator: true),
-        appVersion: minimumHeaderColumnWidth(title: "App", reservesSortIndicator: true)
-    )
-    private static let eventHeaderMinimums = (
-        type: minimumHeaderColumnWidth(title: "Type", reservesSortIndicator: true),
-        object: minimumHeaderColumnWidth(title: "Object", reservesSortIndicator: true),
-        namespace: minimumHeaderColumnWidth(title: "Namespace", reservesSortIndicator: true),
-        lastSeen: minimumHeaderColumnWidth(title: "Last Seen", reservesSortIndicator: true),
-        message: minimumHeaderColumnWidth(title: "Message", reservesSortIndicator: false)
-    )
-    private static let operatorHeaderMinimums = (
-        family: minimumHeaderColumnWidth(title: "Family", reservesSortIndicator: true),
-        kind: minimumHeaderColumnWidth(title: "Kind", reservesSortIndicator: true),
-        namespace: minimumHeaderColumnWidth(title: "Namespace", reservesSortIndicator: true),
-        status: minimumHeaderColumnWidth(title: "Status", reservesSortIndicator: true),
-        printerColumns: minimumHeaderColumnWidth(title: "Columns", reservesSortIndicator: false),
-        apiPath: minimumHeaderColumnWidth(title: "API Path", reservesSortIndicator: true)
-    )
+    /// Header widths depend on the header titles, so they are measured per
+    /// interface language, once each.
+    private struct HeaderLayout {
+        let pod: (cpu: CGFloat, memory: CGFloat, restarts: CGFloat, age: CGFloat, status: CGFloat)
+        let helmRules: [ColumnRule]
+        let eventRules: [ColumnRule]
+        let operatorRules: [ColumnRule]
+
+        init(language: RuneLanguage) {
+            func header(_ key: RuneLocalizedStringKey, sortable: Bool = true) -> CGFloat {
+                minimumHeaderColumnWidth(title: language.text(key), reservesSortIndicator: sortable)
+            }
+            pod = (
+                cpu: header(.columnCPU),
+                memory: header(.columnMemoryShort),
+                restarts: header(.columnRestarts),
+                age: header(.columnAge),
+                status: header(.columnStatus)
+            )
+            helmRules = [
+                ColumnRule(minimum: helmMinimumNameColumnWidth, ideal: 380, maximum: 10_000, growthWeight: 2.4),
+                ColumnRule(minimum: max(helmStatusMinimumColumnWidth, header(.columnStatus)), ideal: helmStatusColumnWidth, maximum: 220, growthWeight: 0.9),
+                ColumnRule(minimum: max(helmNamespaceMinimumColumnWidth, header(.columnNamespace)), ideal: helmNamespaceColumnWidth, maximum: 280, growthWeight: 1.1),
+                ColumnRule(minimum: max(helmRevisionMinimumColumnWidth, header(.columnRevisionShort)), ideal: helmRevisionColumnWidth, maximum: 150, growthWeight: 0.6),
+                ColumnRule(minimum: max(helmChartMinimumColumnWidth, header(.columnChart)), ideal: helmChartColumnWidth, maximum: 420, growthWeight: 1.7),
+                ColumnRule(minimum: max(helmAppVersionMinimumColumnWidth, header(.columnAppVersionShort)), ideal: helmAppVersionColumnWidth, maximum: 240, growthWeight: 1)
+            ]
+            eventRules = [
+                ColumnRule(minimum: eventMinimumReasonColumnWidth, ideal: 240, maximum: 10_000, growthWeight: 1.5),
+                ColumnRule(minimum: max(eventTypeMinimumColumnWidth, header(.columnType)), ideal: eventTypeColumnWidth, maximum: 220, growthWeight: 0.8),
+                ColumnRule(minimum: max(eventObjectMinimumColumnWidth, header(.columnObject)), ideal: eventObjectColumnWidth, maximum: 420, growthWeight: 1.4),
+                ColumnRule(minimum: max(eventNamespaceMinimumColumnWidth, header(.columnNamespace)), ideal: eventNamespaceColumnWidth, maximum: 280, growthWeight: 1),
+                ColumnRule(minimum: max(eventLastSeenMinimumColumnWidth, header(.columnLastSeen)), ideal: eventLastSeenColumnWidth, maximum: 320, growthWeight: 1.1),
+                ColumnRule(minimum: max(eventMessageMinimumColumnWidth, header(.columnMessage, sortable: false)), ideal: eventMessageColumnWidth, maximum: 10_000, growthWeight: 2.2)
+            ]
+            operatorRules = [
+                ColumnRule(minimum: operatorMinimumNameColumnWidth, ideal: 340, maximum: 10_000, growthWeight: 2.2),
+                ColumnRule(minimum: max(operatorFamilyMinimumColumnWidth, header(.columnFamily)), ideal: operatorFamilyColumnWidth, maximum: 280, growthWeight: 1),
+                ColumnRule(minimum: max(operatorKindMinimumColumnWidth, header(.kind)), ideal: operatorKindColumnWidth, maximum: 300, growthWeight: 1.1),
+                ColumnRule(minimum: max(operatorNamespaceMinimumColumnWidth, header(.columnNamespace)), ideal: operatorNamespaceColumnWidth, maximum: 280, growthWeight: 1),
+                ColumnRule(minimum: max(operatorStatusMinimumColumnWidth, header(.columnStatus)), ideal: operatorStatusColumnWidth, maximum: 260, growthWeight: 0.9),
+                ColumnRule(minimum: max(120, header(.columnPrinterColumns, sortable: false)), ideal: operatorPrinterColumnsColumnWidth, maximum: 360, growthWeight: 1.3),
+                ColumnRule(minimum: max(operatorAPIPathMinimumColumnWidth, header(.columnAPIPath)), ideal: operatorAPIPathColumnWidth, maximum: 10_000, growthWeight: 2),
+                .fixed(operatorFavoriteColumnWidth)
+            ]
+        }
+    }
+
+    private final class HeaderLayoutCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var layouts: [RuneLanguage: HeaderLayout] = [:]
+
+        func layout(for language: RuneLanguage) -> HeaderLayout {
+            lock.lock()
+            defer { lock.unlock() }
+            if let layout = layouts[language] { return layout }
+            let layout = HeaderLayout(language: language)
+            layouts[language] = layout
+            return layout
+        }
+    }
+
+    private static let headerLayouts = HeaderLayoutCache()
+    private static var podHeaderMinimums: (cpu: CGFloat, memory: CGFloat, restarts: CGFloat, age: CGFloat, status: CGFloat) {
+        headerLayouts.layout(for: .current).pod
+    }
+    private static var helmColumnRules: [ColumnRule] { headerLayouts.layout(for: .current).helmRules }
+    private static var eventColumnRules: [ColumnRule] { headerLayouts.layout(for: .current).eventRules }
+    private static var operatorColumnRules: [ColumnRule] { headerLayouts.layout(for: .current).operatorRules }
     private static let deploymentColumnRules: [ColumnRule] = [
         ColumnRule(minimum: deploymentMinimumNameColumnWidth, ideal: 360, maximum: 10_000, growthWeight: 3),
         ColumnRule(minimum: deploymentReplicaColumnWidth, ideal: deploymentReplicaColumnWidth, maximum: 180, growthWeight: 1),
@@ -219,33 +259,6 @@ enum RuneAppKitResourceListLayout {
         ColumnRule(minimum: genericNamespaceMinimumColumnWidth, ideal: genericNamespaceColumnWidth, maximum: 280, growthWeight: 1.1),
         .fixed(genericFavoriteColumnWidth)
     ]
-    private static let helmColumnRules: [ColumnRule] = [
-        ColumnRule(minimum: helmMinimumNameColumnWidth, ideal: 380, maximum: 10_000, growthWeight: 2.4),
-        ColumnRule(minimum: max(helmStatusMinimumColumnWidth, helmHeaderMinimums.status), ideal: helmStatusColumnWidth, maximum: 220, growthWeight: 0.9),
-        ColumnRule(minimum: max(helmNamespaceMinimumColumnWidth, helmHeaderMinimums.namespace), ideal: helmNamespaceColumnWidth, maximum: 280, growthWeight: 1.1),
-        ColumnRule(minimum: max(helmRevisionMinimumColumnWidth, helmHeaderMinimums.revision), ideal: helmRevisionColumnWidth, maximum: 150, growthWeight: 0.6),
-        ColumnRule(minimum: max(helmChartMinimumColumnWidth, helmHeaderMinimums.chart), ideal: helmChartColumnWidth, maximum: 420, growthWeight: 1.7),
-        ColumnRule(minimum: max(helmAppVersionMinimumColumnWidth, helmHeaderMinimums.appVersion), ideal: helmAppVersionColumnWidth, maximum: 240, growthWeight: 1)
-    ]
-    private static let eventColumnRules: [ColumnRule] = [
-        ColumnRule(minimum: eventMinimumReasonColumnWidth, ideal: 240, maximum: 10_000, growthWeight: 1.5),
-        ColumnRule(minimum: max(eventTypeMinimumColumnWidth, eventHeaderMinimums.type), ideal: eventTypeColumnWidth, maximum: 220, growthWeight: 0.8),
-        ColumnRule(minimum: max(eventObjectMinimumColumnWidth, eventHeaderMinimums.object), ideal: eventObjectColumnWidth, maximum: 420, growthWeight: 1.4),
-        ColumnRule(minimum: max(eventNamespaceMinimumColumnWidth, eventHeaderMinimums.namespace), ideal: eventNamespaceColumnWidth, maximum: 280, growthWeight: 1),
-        ColumnRule(minimum: max(eventLastSeenMinimumColumnWidth, eventHeaderMinimums.lastSeen), ideal: eventLastSeenColumnWidth, maximum: 320, growthWeight: 1.1),
-        ColumnRule(minimum: max(eventMessageMinimumColumnWidth, eventHeaderMinimums.message), ideal: eventMessageColumnWidth, maximum: 10_000, growthWeight: 2.2)
-    ]
-    private static let operatorColumnRules: [ColumnRule] = [
-        ColumnRule(minimum: operatorMinimumNameColumnWidth, ideal: 340, maximum: 10_000, growthWeight: 2.2),
-        ColumnRule(minimum: max(operatorFamilyMinimumColumnWidth, operatorHeaderMinimums.family), ideal: operatorFamilyColumnWidth, maximum: 280, growthWeight: 1),
-        ColumnRule(minimum: max(operatorKindMinimumColumnWidth, operatorHeaderMinimums.kind), ideal: operatorKindColumnWidth, maximum: 300, growthWeight: 1.1),
-        ColumnRule(minimum: max(operatorNamespaceMinimumColumnWidth, operatorHeaderMinimums.namespace), ideal: operatorNamespaceColumnWidth, maximum: 280, growthWeight: 1),
-        ColumnRule(minimum: max(operatorStatusMinimumColumnWidth, operatorHeaderMinimums.status), ideal: operatorStatusColumnWidth, maximum: 260, growthWeight: 0.9),
-        ColumnRule(minimum: max(120, operatorHeaderMinimums.printerColumns), ideal: operatorPrinterColumnsColumnWidth, maximum: 360, growthWeight: 1.3),
-        ColumnRule(minimum: max(operatorAPIPathMinimumColumnWidth, operatorHeaderMinimums.apiPath), ideal: operatorAPIPathColumnWidth, maximum: 10_000, growthWeight: 2),
-        .fixed(operatorFavoriteColumnWidth)
-    ]
-
     static func podColumnWidths(
         visibleWidth: CGFloat,
         minimumNameWidth: CGFloat
@@ -411,69 +424,72 @@ struct RuneGenericResourceColumnPresentation {
     let primaryAlignment: NSTextAlignment
     let secondaryAlignment: NSTextAlignment
 
-    static func resolve(for kind: KubeResourceKind?) -> RuneGenericResourceColumnPresentation {
+    static func resolve(
+        for kind: KubeResourceKind?,
+        language: RuneLanguage = .current
+    ) -> RuneGenericResourceColumnPresentation {
+        func presentation(
+            _ primaryTitle: RuneLocalizedStringKey,
+            _ secondaryTitle: RuneLocalizedStringKey,
+            primary primaryAlignment: NSTextAlignment = .left,
+            secondary secondaryAlignment: NSTextAlignment = .left
+        ) -> RuneGenericResourceColumnPresentation {
+            RuneGenericResourceColumnPresentation(
+                primaryTitle: language.text(primaryTitle),
+                secondaryTitle: language.text(secondaryTitle),
+                primaryAlignment: primaryAlignment,
+                secondaryAlignment: secondaryAlignment
+            )
+        }
+
         switch kind {
         case .statefulSet, .daemonSet, .replicaSet:
-            return presentation("Ready", "Selector", primary: .right)
+            return presentation(.columnReady, .columnSelector, primary: .right)
         case .job:
-            return presentation("Status", "Progress")
+            return presentation(.columnStatus, .columnProgress)
         case .cronJob:
-            return presentation("Schedule", "Status")
+            return presentation(.columnSchedule, .columnStatus)
         case .endpoint:
-            return presentation("Ready", "Ports", primary: .right)
+            return presentation(.columnReady, .columnPorts, primary: .right)
         case .ingress:
-            return presentation("Host", "Backend")
+            return presentation(.columnHost, .columnBackend)
         case .configMap:
-            return presentation("Keys", "Data", primary: .right)
+            return presentation(.columnKeys, .columnData, primary: .right)
         case .secret:
-            return presentation("Type", "Values", secondary: .right)
+            return presentation(.columnType, .columnValues, secondary: .right)
         case .node:
-            return presentation("Status", "Version")
+            return presentation(.columnStatus, .columnVersion)
         case .serviceAccount:
-            return presentation("Secrets", "Token Policy", primary: .right)
+            return presentation(.columnSecrets, .columnTokenPolicy, primary: .right)
         case .role, .clusterRole:
-            return presentation("Rules", "Scope", primary: .right)
+            return presentation(.columnRules, .columnScope, primary: .right)
         case .roleBinding, .clusterRoleBinding:
-            return presentation("Role", "Subjects", secondary: .right)
+            return presentation(.columnRole, .columnSubjects, secondary: .right)
         case .persistentVolumeClaim:
-            return presentation("Status", "Volume")
+            return presentation(.columnStatus, .columnVolume)
         case .persistentVolume:
-            return presentation("Status", "Capacity", secondary: .right)
+            return presentation(.columnStatus, .columnCapacity, secondary: .right)
         case .storageClass:
-            return presentation("Provisioner", "Default")
+            return presentation(.columnProvisioner, .columnDefault)
         case .horizontalPodAutoscaler:
-            return presentation("Replicas", "Target", primary: .right)
+            return presentation(.columnReplicas, .columnTarget, primary: .right)
         case .networkPolicy:
-            return presentation("Policy Types", "Pod Selector")
+            return presentation(.columnPolicyTypes, .columnPodSelector)
         case .pod:
-            return presentation("Status", "Node")
+            return presentation(.columnStatus, .columnNode)
         case .deployment:
-            return presentation("Ready", "Status", primary: .right)
+            return presentation(.columnReady, .columnStatus, primary: .right)
         case .service:
-            return presentation("Type", "Cluster IP", secondary: .right)
+            return presentation(.columnType, .columnClusterIP, secondary: .right)
         case .event:
-            return presentation("Type", "Message")
+            return presentation(.columnType, .columnMessage)
         case nil:
-            return presentation("Detail", "Info")
+            return presentation(.columnDetail, .columnInfo)
         }
     }
 
     static func tableID(for kind: KubeResourceKind?) -> String {
         "genericResources.\(kind?.rawValue ?? "unknown")"
-    }
-
-    private static func presentation(
-        _ primaryTitle: String,
-        _ secondaryTitle: String,
-        primary primaryAlignment: NSTextAlignment = .left,
-        secondary secondaryAlignment: NSTextAlignment = .left
-    ) -> RuneGenericResourceColumnPresentation {
-        RuneGenericResourceColumnPresentation(
-            primaryTitle: primaryTitle,
-            secondaryTitle: secondaryTitle,
-            primaryAlignment: primaryAlignment,
-            secondaryAlignment: secondaryAlignment
-        )
     }
 }
 
@@ -1889,8 +1905,11 @@ struct AppKitPodTableView: NSViewRepresentable {
                     text: pod.displayStatus,
                     color: statusColor(for: pod.displayStatus),
                     tooltip: pod.statusReason == nil
-                        ? "\(pod.status) - pod phase from the cluster"
-                        : "\(pod.displayStatus) - phase \(pod.status)"
+                        ? RuneLanguage.current.text(.podStatusPhaseTooltip, ["phase": pod.status])
+                        : RuneLanguage.current.text(
+                            .podStatusReasonTooltip,
+                            ["status": pod.displayStatus, "phase": pod.status]
+                        )
                 )
 
             case .favorite:
@@ -2048,35 +2067,36 @@ struct AppKitPodTableView: NSViewRepresentable {
             guard let snapshot = displayedResourceTableRow(at: row, in: displayedRows) else { return nil }
             let pod = snapshot.value
             let menu = NSMenu()
-            menu.addItem(menuItem(snapshot.cellState & 2 != 0 ? "Remove Favorite" : "Favorite Resource", action: #selector(toggleFavoriteFromMenu(_:)), pod: pod))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(snapshot.cellState & 2 != 0 ? language.text(.menuRemoveFavorite) : language.text(.menuFavoriteResource), action: #selector(toggleFavoriteFromMenu(_:)), pod: pod))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Open Logs", action: #selector(openLogsFromMenu(_:)), pod: pod))
-            menu.addItem(menuItem("Exec Shell", action: #selector(openExecFromMenu(_:)), pod: pod))
-            menu.addItem(menuItem("Describe", action: #selector(openDescribeFromMenu(_:)), pod: pod))
-            menu.addItem(menuItem("Open YAML", action: #selector(openYAMLFromMenu(_:)), pod: pod))
+            menu.addItem(menuItem(language.text(.menuOpenLogs), action: #selector(openLogsFromMenu(_:)), pod: pod))
+            menu.addItem(menuItem(language.text(.menuExecShell), action: #selector(openExecFromMenu(_:)), pod: pod))
+            menu.addItem(menuItem(language.text(.menuDescribe), action: #selector(openDescribeFromMenu(_:)), pod: pod))
+            menu.addItem(menuItem(language.text(.menuOpenYAML), action: #selector(openYAMLFromMenu(_:)), pod: pod))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Copy pod name", action: #selector(copyPodNameFromMenu(_:)), pod: pod))
-            menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), pod: pod))
+            menu.addItem(menuItem(language.text(.menuCopyPodName), action: #selector(copyPodNameFromMenu(_:)), pod: pod))
+            menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), pod: pod))
             if pod.containerNamesLine != nil {
-                menu.addItem(menuItem("Copy container names", action: #selector(copyContainerNamesFromMenu(_:)), pod: pod))
+                menu.addItem(menuItem(language.text(.menuCopyContainerNames), action: #selector(copyContainerNamesFromMenu(_:)), pod: pod))
             }
             if pod.containerImagesLine != nil {
-                menu.addItem(menuItem("Copy images", action: #selector(copyImagesFromMenu(_:)), pod: pod))
+                menu.addItem(menuItem(language.text(.menuCopyImages), action: #selector(copyImagesFromMenu(_:)), pod: pod))
             }
             if !pod.labels.isEmpty {
-                menu.addItem(menuItem("Copy labels", action: #selector(copyLabelsFromMenu(_:)), pod: pod))
+                menu.addItem(menuItem(language.text(.menuCopyLabels), action: #selector(copyLabelsFromMenu(_:)), pod: pod))
             }
             if pod.ownerReferencesLine != nil {
-                menu.addItem(menuItem("Copy owner reference", action: #selector(copyOwnerReferenceFromMenu(_:)), pod: pod))
+                menu.addItem(menuItem(language.text(.menuCopyOwnerReference), action: #selector(copyOwnerReferenceFromMenu(_:)), pod: pod))
             }
             if pod.nodeName != nil {
-                menu.addItem(menuItem("Copy node name", action: #selector(copyNodeNameFromMenu(_:)), pod: pod))
+                menu.addItem(menuItem(language.text(.menuCopyNodeName), action: #selector(copyNodeNameFromMenu(_:)), pod: pod))
             }
             if pod.podIP != nil {
-                menu.addItem(menuItem("Copy pod IP", action: #selector(copyPodIPFromMenu(_:)), pod: pod))
+                menu.addItem(menuItem(language.text(.menuCopyPodIP), action: #selector(copyPodIPFromMenu(_:)), pod: pod))
             }
             menu.addItem(.separator())
-            menu.addItem(menuItem("Delete Pod", action: #selector(deleteFromMenu(_:)), pod: pod, isEnabled: parent.canApplyClusterMutations))
+            menu.addItem(menuItem(language.text(.menuDeleteKind, ["kind": KubeResourceKind.pod.singularTypeName]), action: #selector(deleteFromMenu(_:)), pod: pod, isEnabled: parent.canApplyClusterMutations))
             return menu
         }
 
@@ -2670,20 +2690,21 @@ struct AppKitDeploymentListView: NSViewRepresentable {
             guard let snapshot = displayedResourceTableRow(at: row, in: displayedRows) else { return nil }
             let deployment = snapshot.value
             let menu = NSMenu()
-            menu.addItem(menuItem(snapshot.cellState & 1 != 0 ? "Remove Favorite" : "Favorite Resource", action: #selector(toggleFavoriteFromMenu(_:)), deployment: deployment))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(snapshot.cellState & 1 != 0 ? language.text(.menuRemoveFavorite) : language.text(.menuFavoriteResource), action: #selector(toggleFavoriteFromMenu(_:)), deployment: deployment))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Open Unified Logs", action: #selector(openUnifiedLogsFromMenu(_:)), deployment: deployment))
-            menu.addItem(menuItem("Open Rollout", action: #selector(openRolloutFromMenu(_:)), deployment: deployment))
-            menu.addItem(menuItem("Describe", action: #selector(openDescribeFromMenu(_:)), deployment: deployment))
-            menu.addItem(menuItem("Open YAML", action: #selector(openYAMLFromMenu(_:)), deployment: deployment))
+            menu.addItem(menuItem(language.text(.menuOpenUnifiedLogs), action: #selector(openUnifiedLogsFromMenu(_:)), deployment: deployment))
+            menu.addItem(menuItem(language.text(.menuOpenRollout), action: #selector(openRolloutFromMenu(_:)), deployment: deployment))
+            menu.addItem(menuItem(language.text(.menuDescribe), action: #selector(openDescribeFromMenu(_:)), deployment: deployment))
+            menu.addItem(menuItem(language.text(.menuOpenYAML), action: #selector(openYAMLFromMenu(_:)), deployment: deployment))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Copy deployment name", action: #selector(copyDeploymentNameFromMenu(_:)), deployment: deployment))
-            menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), deployment: deployment))
+            menu.addItem(menuItem(language.text(.menuCopyDeploymentName), action: #selector(copyDeploymentNameFromMenu(_:)), deployment: deployment))
+            menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), deployment: deployment))
             if deployment.selector?.isEmpty == false {
-                menu.addItem(menuItem("Copy selector", action: #selector(copySelectorFromMenu(_:)), deployment: deployment))
+                menu.addItem(menuItem(language.text(.menuCopySelector), action: #selector(copySelectorFromMenu(_:)), deployment: deployment))
             }
             menu.addItem(.separator())
-            menu.addItem(menuItem("Delete Deployment", action: #selector(deleteFromMenu(_:)), deployment: deployment, isEnabled: parent.canApplyClusterMutations))
+            menu.addItem(menuItem(language.text(.menuDeleteKind, ["kind": KubeResourceKind.deployment.singularTypeName]), action: #selector(deleteFromMenu(_:)), deployment: deployment, isEnabled: parent.canApplyClusterMutations))
             return menu
         }
 
@@ -3170,21 +3191,22 @@ struct AppKitServiceListView: NSViewRepresentable {
             guard let snapshot = displayedResourceTableRow(at: row, in: displayedRows) else { return nil }
             let service = snapshot.value
             let menu = NSMenu()
-            menu.addItem(menuItem(snapshot.cellState & 1 != 0 ? "Remove Favorite" : "Favorite Resource", action: #selector(toggleFavoriteFromMenu(_:)), service: service))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(snapshot.cellState & 1 != 0 ? language.text(.menuRemoveFavorite) : language.text(.menuFavoriteResource), action: #selector(toggleFavoriteFromMenu(_:)), service: service))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Open Unified Logs", action: #selector(openUnifiedLogsFromMenu(_:)), service: service))
-            menu.addItem(menuItem("Port Forward", action: #selector(openPortForwardFromMenu(_:)), service: service))
-            menu.addItem(menuItem("Describe", action: #selector(openDescribeFromMenu(_:)), service: service))
-            menu.addItem(menuItem("Open YAML", action: #selector(openYAMLFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuOpenUnifiedLogs), action: #selector(openUnifiedLogsFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuPortForward), action: #selector(openPortForwardFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuDescribe), action: #selector(openDescribeFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuOpenYAML), action: #selector(openYAMLFromMenu(_:)), service: service))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Copy service name", action: #selector(copyServiceNameFromMenu(_:)), service: service))
-            menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), service: service))
-            menu.addItem(menuItem("Copy cluster IP", action: #selector(copyClusterIPFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuCopyServiceName), action: #selector(copyServiceNameFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), service: service))
+            menu.addItem(menuItem(language.text(.menuCopyClusterIP), action: #selector(copyClusterIPFromMenu(_:)), service: service))
             if service.selector?.isEmpty == false {
-                menu.addItem(menuItem("Copy selector", action: #selector(copySelectorFromMenu(_:)), service: service))
+                menu.addItem(menuItem(language.text(.menuCopySelector), action: #selector(copySelectorFromMenu(_:)), service: service))
             }
             menu.addItem(.separator())
-            menu.addItem(menuItem("Delete Service", action: #selector(deleteFromMenu(_:)), service: service, isEnabled: parent.canApplyClusterMutations))
+            menu.addItem(menuItem(language.text(.menuDeleteKind, ["kind": KubeResourceKind.service.singularTypeName]), action: #selector(deleteFromMenu(_:)), service: service, isEnabled: parent.canApplyClusterMutations))
             return menu
         }
 
@@ -3579,10 +3601,10 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
                 return resourceTableLabelCell(
                     in: tableView,
                     column: tableColumn,
-                    text: resource.namespace ?? "Cluster",
+                    text: resource.namespace ?? RuneLanguage.current.text(.tableClusterNamespace),
                     font: .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
                     alignment: .left,
-                    tooltip: resource.namespace ?? "Cluster scoped"
+                    tooltip: resource.namespace ?? RuneLanguage.current.text(.tableClusterScopedTooltip)
                 )
             case .favorite:
                 return resourceTableFavoriteCell(
@@ -3720,26 +3742,27 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
             guard let snapshot = displayedResourceTableRow(at: row, in: displayedRows) else { return nil }
             let resource = snapshot.value
             let menu = NSMenu()
-            menu.addItem(menuItem(snapshot.cellState & 2 != 0 ? "Remove Favorite" : "Favorite Resource", action: #selector(toggleFavoriteFromMenu(_:)), resource: resource))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(snapshot.cellState & 2 != 0 ? language.text(.menuRemoveFavorite) : language.text(.menuFavoriteResource), action: #selector(toggleFavoriteFromMenu(_:)), resource: resource))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Describe", action: #selector(openDescribeFromMenu(_:)), resource: resource))
-            menu.addItem(menuItem("Open YAML", action: #selector(openYAMLFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuDescribe), action: #selector(openDescribeFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuOpenYAML), action: #selector(openYAMLFromMenu(_:)), resource: resource))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Copy \(resource.kind.singularTypeName) name", action: #selector(copyResourceNameFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuCopyKindName, ["kind": resource.kind.singularTypeName]), action: #selector(copyResourceNameFromMenu(_:)), resource: resource))
             if resource.namespace != nil {
-                menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), resource: resource))
+                menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), resource: resource))
             }
             if !resource.primaryText.isEmpty {
-                menu.addItem(menuItem("Copy primary detail", action: #selector(copyPrimaryTextFromMenu(_:)), resource: resource))
+                menu.addItem(menuItem(language.text(.menuCopyPrimaryDetail), action: #selector(copyPrimaryTextFromMenu(_:)), resource: resource))
             }
             if !resource.secondaryText.isEmpty {
-                menu.addItem(menuItem("Copy secondary detail", action: #selector(copySecondaryTextFromMenu(_:)), resource: resource))
+                menu.addItem(menuItem(language.text(.menuCopySecondaryDetail), action: #selector(copySecondaryTextFromMenu(_:)), resource: resource))
             }
             if resource.ownerReferencesLine != nil {
-                menu.addItem(menuItem("Copy owner reference", action: #selector(copyOwnerReferenceFromMenu(_:)), resource: resource))
+                menu.addItem(menuItem(language.text(.menuCopyOwnerReference), action: #selector(copyOwnerReferenceFromMenu(_:)), resource: resource))
             }
             menu.addItem(.separator())
-            menu.addItem(menuItem("Delete \(resource.kind.singularTypeName)", action: #selector(deleteFromMenu(_:)), resource: resource, isEnabled: parent.canApplyClusterMutations))
+            menu.addItem(menuItem(language.text(.menuDeleteKind, ["kind": resource.kind.singularTypeName]), action: #selector(deleteFromMenu(_:)), resource: resource, isEnabled: parent.canApplyClusterMutations))
             return menu
         }
 
@@ -4248,10 +4271,11 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
         func makeMenu(forRow row: Int) -> NSMenu? {
             guard let release = displayedResourceTableRow(at: row, in: displayedRows)?.value else { return nil }
             let menu = NSMenu()
-            menu.addItem(menuItem("Copy Helm release name", action: #selector(copyReleaseNameFromMenu(_:)), release: release))
-            menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), release: release))
-            menu.addItem(menuItem("Copy chart", action: #selector(copyChartFromMenu(_:)), release: release))
-            menu.addItem(menuItem("Copy app version", action: #selector(copyAppVersionFromMenu(_:)), release: release))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(language.text(.menuCopyHelmReleaseName), action: #selector(copyReleaseNameFromMenu(_:)), release: release))
+            menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), release: release))
+            menu.addItem(menuItem(language.text(.menuCopyChart), action: #selector(copyChartFromMenu(_:)), release: release))
+            menu.addItem(menuItem(language.text(.menuCopyAppVersion), action: #selector(copyAppVersionFromMenu(_:)), release: release))
             return menu
         }
 
@@ -4568,7 +4592,7 @@ struct AppKitEventListView: NSViewRepresentable {
                     lineBreakMode: .byTruncatingMiddle
                 )
             case .namespace:
-                let namespace = event.involvedNamespace ?? "Cluster"
+                let namespace = event.involvedNamespace ?? RuneLanguage.current.text(.tableClusterNamespace)
                 return resourceTableLabelCell(
                     in: tableView,
                     column: tableColumn,
@@ -4721,15 +4745,16 @@ struct AppKitEventListView: NSViewRepresentable {
         func makeMenu(forRow row: Int) -> NSMenu? {
             guard let event = displayedResourceTableRow(at: row, in: displayedRows)?.value else { return nil }
             let menu = NSMenu()
-            menu.addItem(menuItem("Copy event reason", action: #selector(copyReasonFromMenu(_:)), event: event))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(language.text(.menuCopyEventReason), action: #selector(copyReasonFromMenu(_:)), event: event))
             if event.involvedKind != nil {
-                menu.addItem(menuItem("Copy object kind", action: #selector(copyObjectKindFromMenu(_:)), event: event))
+                menu.addItem(menuItem(language.text(.menuCopyObjectKind), action: #selector(copyObjectKindFromMenu(_:)), event: event))
             }
-            menu.addItem(menuItem("Copy object name", action: #selector(copyObjectNameFromMenu(_:)), event: event))
+            menu.addItem(menuItem(language.text(.menuCopyObjectName), action: #selector(copyObjectNameFromMenu(_:)), event: event))
             if event.involvedNamespace != nil {
-                menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), event: event))
+                menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), event: event))
             }
-            menu.addItem(menuItem("Copy event message", action: #selector(copyMessageFromMenu(_:)), event: event))
+            menu.addItem(menuItem(language.text(.menuCopyEventMessage), action: #selector(copyMessageFromMenu(_:)), event: event))
             return menu
         }
 
@@ -5069,7 +5094,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
                     tooltip: resource.kind
                 )
             case .namespace:
-                let namespace = resource.namespace ?? "Cluster"
+                let namespace = resource.namespace ?? RuneLanguage.current.text(.tableClusterNamespace)
                 return resourceTableLabelCell(
                     in: tableView,
                     column: tableColumn,
@@ -5095,7 +5120,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
                     text: text.isEmpty ? "—" : text,
                     font: .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
                     alignment: .left,
-                    tooltip: text.isEmpty ? "No custom columns" : text,
+                    tooltip: text.isEmpty ? RuneLanguage.current.text(.tableNoCustomColumns) : text,
                     lineBreakMode: .byTruncatingTail
                 )
             case .apiPath:
@@ -5244,19 +5269,20 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
             guard let snapshot = displayedResourceTableRow(at: row, in: displayedRows) else { return nil }
             let resource = snapshot.value
             let menu = NSMenu()
-            menu.addItem(menuItem(snapshot.cellState & 1 != 0 ? "Remove Favorite" : "Favorite Resource", action: #selector(toggleFavoriteFromMenu(_:)), resource: resource))
+            let language = RuneLanguage.current
+            menu.addItem(menuItem(snapshot.cellState & 1 != 0 ? language.text(.menuRemoveFavorite) : language.text(.menuFavoriteResource), action: #selector(toggleFavoriteFromMenu(_:)), resource: resource))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Describe", action: #selector(openDescribeFromMenu(_:)), resource: resource))
-            menu.addItem(menuItem("Open YAML", action: #selector(openYAMLFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuDescribe), action: #selector(openDescribeFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuOpenYAML), action: #selector(openYAMLFromMenu(_:)), resource: resource))
             menu.addItem(.separator())
-            menu.addItem(menuItem("Copy resource name", action: #selector(copyNameFromMenu(_:)), resource: resource))
-            menu.addItem(menuItem("Copy family", action: #selector(copyFamilyFromMenu(_:)), resource: resource))
-            menu.addItem(menuItem("Copy kind", action: #selector(copyKindFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuCopyResourceName), action: #selector(copyNameFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuCopyFamily), action: #selector(copyFamilyFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuCopyKind), action: #selector(copyKindFromMenu(_:)), resource: resource))
             if resource.namespace != nil {
-                menu.addItem(menuItem("Copy namespace", action: #selector(copyNamespaceFromMenu(_:)), resource: resource))
+                menu.addItem(menuItem(language.text(.menuCopyNamespace), action: #selector(copyNamespaceFromMenu(_:)), resource: resource))
             }
-            menu.addItem(menuItem("Copy status", action: #selector(copyStatusFromMenu(_:)), resource: resource))
-            menu.addItem(menuItem("Copy API path", action: #selector(copyAPIPathFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuCopyStatus), action: #selector(copyStatusFromMenu(_:)), resource: resource))
+            menu.addItem(menuItem(language.text(.menuCopyAPIPath), action: #selector(copyAPIPathFromMenu(_:)), resource: resource))
             return menu
         }
 
@@ -5794,8 +5820,13 @@ final class RuneAppKitResourceTableHeaderCell: NSTableHeaderCell {
         stringValue = title
         setAccessibilityLabel(title)
         if reservesSortIndicator {
-            setAccessibilityHelp("Click to sort by \(title)")
-            setAccessibilityValue(isSorted ? (ascending ? "Sorted ascending" : "Sorted descending") : "Not sorted")
+            let language = RuneLanguage.current
+            setAccessibilityHelp(language.text(.tableHeaderSortHelp, ["column": title]))
+            setAccessibilityValue(
+                isSorted
+                    ? language.text(ascending ? .tableHeaderSortedAscending : .tableHeaderSortedDescending)
+                    : language.text(.tableHeaderNotSorted)
+            )
             setAccessibilitySortDirection(isSorted ? (ascending ? .ascending : .descending) : .unknown)
         } else {
             setAccessibilityHelp(nil)
@@ -6080,7 +6111,7 @@ final class RuneAppKitResourceListScrollView: NSScrollView {
             accessibilityOverflowUpdateCountForTesting += 1
             setAccessibilityHelp(
                 state.hasOverflow
-                    ? "More columns are available. Scroll horizontally to reveal them."
+                    ? RuneLanguage.current.text(.tableMoreColumnsHelp)
                     : nil
             )
         }
@@ -6227,9 +6258,10 @@ private final class RuneAppKitFavoriteButtonCell: NSView {
         guard configuredFavoriteState != isFavorite else { return }
         configuredFavoriteState = isFavorite
         button.image = isFavorite ? Self.favoriteImage : Self.notFavoriteImage
-        button.toolTip = isFavorite ? "Remove favorite" : "Favorite resource"
-        button.setAccessibilityLabel(isFavorite ? "Remove Favorite" : "Favorite Resource")
-        button.setAccessibilityValue(isFavorite ? "Selected" : "Not selected")
+        let language = RuneLanguage.current
+        button.toolTip = language.text(isFavorite ? .favoriteButtonRemoveHelp : .favoriteButtonAddHelp)
+        button.setAccessibilityLabel(language.text(isFavorite ? .menuRemoveFavorite : .menuFavoriteResource))
+        button.setAccessibilityValue(language.text(isFavorite ? .tableToggleSelected : .tableToggleNotSelected))
         button.setAccessibilityHelp(button.toolTip)
     }
 
@@ -6289,13 +6321,14 @@ private final class RuneAppKitCheckboxCell: NSView {
         checkbox.tag = row
         let state: NSControl.StateValue = isSelected ? .on : .off
         if checkbox.state != state { checkbox.state = state }
-        let toolTip = isSelected ? "Remove from bulk selection" : "Add to bulk selection"
+        let language = RuneLanguage.current
+        let toolTip = language.text(isSelected ? .bulkSelectionRemoveHelp : .bulkSelectionAddHelp)
         if checkbox.toolTip != toolTip {
             checkbox.toolTip = toolTip
-            checkbox.setAccessibilityValue(isSelected ? "Selected" : "Not selected")
+            checkbox.setAccessibilityValue(language.text(isSelected ? .tableToggleSelected : .tableToggleNotSelected))
             checkbox.setAccessibilityHelp(toolTip)
         }
-        checkbox.setAccessibilityLabel("Select \(resourceName)")
+        checkbox.setAccessibilityLabel(language.text(.bulkSelectionSelectResource, ["name": resourceName]))
     }
 
     private func configureCheckboxLayout() {
@@ -6403,8 +6436,8 @@ private enum DeploymentColumn: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return "Name"
-        case .replicas: return "Ready"
+        case .name: return RuneLanguage.current.text(.columnName)
+        case .replicas: return RuneLanguage.current.text(.columnReady)
         case .favorite: return ""
         }
     }
@@ -6490,9 +6523,9 @@ private enum ServiceColumn: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return "Name"
-        case .type: return "Type"
-        case .clusterIP: return "Cluster IP"
+        case .name: return RuneLanguage.current.text(.columnName)
+        case .type: return RuneLanguage.current.text(.columnType)
+        case .clusterIP: return RuneLanguage.current.text(.columnClusterIP)
         case .favorite: return ""
         }
     }
@@ -6588,10 +6621,10 @@ private enum GenericResourceColumn: String, CaseIterable {
     func title(presentation: RuneGenericResourceColumnPresentation) -> String {
         switch self {
         case .selection: return ""
-        case .name: return "Name"
+        case .name: return RuneLanguage.current.text(.columnName)
         case .primary: return presentation.primaryTitle
         case .secondary: return presentation.secondaryTitle
-        case .namespace: return "Namespace"
+        case .namespace: return RuneLanguage.current.text(.columnNamespace)
         case .favorite: return ""
         }
     }
@@ -6607,17 +6640,17 @@ private enum GenericResourceColumn: String, CaseIterable {
     func headerToolTip(presentation: RuneGenericResourceColumnPresentation) -> String? {
         switch self {
         case .selection:
-            return "Select resources for bulk actions"
+            return RuneLanguage.current.text(.columnSelectionHelp)
         case .name:
-            return "Resource name. Click to sort."
+            return RuneLanguage.current.text(.columnResourceNameHelp)
         case .primary:
-            return "\(presentation.primaryTitle) for each resource. Click to sort."
+            return RuneLanguage.current.text(.columnDetailHelp, ["column": presentation.primaryTitle])
         case .secondary:
-            return "\(presentation.secondaryTitle) for each resource. Click to sort."
+            return RuneLanguage.current.text(.columnDetailHelp, ["column": presentation.secondaryTitle])
         case .namespace:
-            return "Kubernetes namespace. Click to sort."
+            return RuneLanguage.current.text(.columnNamespaceHelp)
         case .favorite:
-            return "Favorite resource"
+            return RuneLanguage.current.text(.columnFavoriteHelp)
         }
     }
 
@@ -6711,12 +6744,12 @@ private enum HelmReleaseColumn: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return "Name"
-        case .status: return "Status"
-        case .namespace: return "Namespace"
-        case .revision: return "Rev"
-        case .chart: return "Chart"
-        case .appVersion: return "App"
+        case .name: return RuneLanguage.current.text(.columnName)
+        case .status: return RuneLanguage.current.text(.columnStatus)
+        case .namespace: return RuneLanguage.current.text(.columnNamespace)
+        case .revision: return RuneLanguage.current.text(.columnRevisionShort)
+        case .chart: return RuneLanguage.current.text(.columnChart)
+        case .appVersion: return RuneLanguage.current.text(.columnAppVersionShort)
         }
     }
 
@@ -6813,12 +6846,12 @@ private enum EventColumn: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .reason: return "Reason"
-        case .type: return "Type"
-        case .object: return "Object"
-        case .namespace: return "Namespace"
-        case .lastSeen: return "Last Seen"
-        case .message: return "Message"
+        case .reason: return RuneLanguage.current.text(.columnReason)
+        case .type: return RuneLanguage.current.text(.columnType)
+        case .object: return RuneLanguage.current.text(.columnObject)
+        case .namespace: return RuneLanguage.current.text(.columnNamespace)
+        case .lastSeen: return RuneLanguage.current.text(.columnLastSeen)
+        case .message: return RuneLanguage.current.text(.columnMessage)
         }
     }
 
@@ -6923,13 +6956,13 @@ private enum OperatorResourceColumn: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return "Name"
-        case .family: return "Family"
-        case .kind: return "Kind"
-        case .namespace: return "Namespace"
-        case .status: return "Status"
-        case .printerColumns: return "Columns"
-        case .apiPath: return "API Path"
+        case .name: return RuneLanguage.current.text(.columnName)
+        case .family: return RuneLanguage.current.text(.columnFamily)
+        case .kind: return RuneLanguage.current.text(.kind)
+        case .namespace: return RuneLanguage.current.text(.columnNamespace)
+        case .status: return RuneLanguage.current.text(.columnStatus)
+        case .printerColumns: return RuneLanguage.current.text(.columnPrinterColumns)
+        case .apiPath: return RuneLanguage.current.text(.columnAPIPath)
         case .favorite: return ""
         }
     }
@@ -7059,12 +7092,12 @@ private enum PodColumn: String, CaseIterable {
     var title: String {
         switch self {
         case .selection: return ""
-        case .name: return "Name"
-        case .cpu: return "CPU"
-        case .memory: return "MEM"
-        case .restarts: return "Restarts"
-        case .age: return "Age"
-        case .status: return "Status"
+        case .name: return RuneLanguage.current.text(.columnName)
+        case .cpu: return RuneLanguage.current.text(.columnCPU)
+        case .memory: return RuneLanguage.current.text(.columnMemoryShort)
+        case .restarts: return RuneLanguage.current.text(.columnRestarts)
+        case .age: return RuneLanguage.current.text(.columnAge)
+        case .status: return RuneLanguage.current.text(.columnStatus)
         case .favorite: return ""
         }
     }

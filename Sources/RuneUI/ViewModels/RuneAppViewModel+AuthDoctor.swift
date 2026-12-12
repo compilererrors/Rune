@@ -15,11 +15,12 @@ extension RuneAppViewModel {
             selectedContext: state.selectedContext,
             selectedNamespace: state.selectedNamespace
         )
+        let language = RuneLanguage.current
         activeAuthDoctorRunID = runID
         state.clearError()
         state.setAuthDoctorRunning(true)
         state.setAuthDoctorChecks([
-            RuneHealthCheck(id: "start", title: "Auth Doctor", status: .running, message: "Checking kubeconfig, context, auth transport, namespace access, logs, exec, and port-forward permissions.")
+            RuneHealthCheck(id: "start", title: language.text(.authDoctor), status: .running, message: language.text(.authDoctorRunning))
         ])
 
         authDoctorTask = Task { @MainActor [weak self] in
@@ -79,15 +80,15 @@ extension RuneAppViewModel {
 
             guard isActiveRun() else { return }
             if scope.selectedContext?.name == self.demoContextName {
-                record("demo", "Demo cluster", .passed, "The in-memory demo cluster is active. Auth Doctor skips real Kubernetes API calls in demo mode.")
+                record("demo", language.text(.authDoctorDemoCluster), .passed, language.text(.authDoctorDemoClusterActive))
                 return
             }
 
             guard !scope.kubeConfigSources.isEmpty else {
-                record("kubeconfig", "Kubeconfig", .failed, "No kubeconfig source is loaded. Import a kubeconfig or load the demo cluster.")
+                record("kubeconfig", language.text(.authDoctorKubeconfig), .failed, language.text(.authDoctorNoKubeconfigSource))
                 return
             }
-            record("kubeconfig", "Kubeconfig", .passed, "\(scope.kubeConfigSources.count) source(s) loaded.")
+            record("kubeconfig", language.text(.authDoctorKubeconfig), .passed, language.text(.authDoctorSourcesLoaded, count: scope.kubeConfigSources.count))
             for check in AuthDoctorKubeconfigInspector().inspect(
                 sources: scope.kubeConfigSources,
                 activeContextName: scope.selectedContext?.name
@@ -98,34 +99,34 @@ extension RuneAppViewModel {
             do {
                 contexts = try await self.kubeClient.listContexts(from: scope.kubeConfigSources)
                 guard isActiveRun() else { return }
-                record("contexts", "Contexts", contexts.isEmpty ? .failed : .passed, contexts.isEmpty ? "No contexts were found." : "\(contexts.count) context(s) are readable.")
+                record("contexts", language.text(.authDoctorContexts), contexts.isEmpty ? .failed : .passed, contexts.isEmpty ? language.text(.authDoctorNoContextsFound) : language.text(.authDoctorContextsReadable, count: contexts.count))
             } catch {
                 guard isActiveRun() else { return }
                 recordProjectedFailure(error)
-                record("contexts", "Contexts", .failed, "Could not read the contexts in the kubeconfig.", detail: error.localizedDescription)
+                record("contexts", language.text(.authDoctorContexts), .failed, language.text(.authDoctorCouldNotReadContexts), detail: error.localizedDescription)
                 return
             }
 
             guard let context = scope.selectedContext ?? contexts.first else {
-                record("selected-context", "Selected context", .failed, "No selected context.")
+                record("selected-context", language.text(.authDoctorSelectedContext), .failed, language.text(.authDoctorNoSelectedContext))
                 return
             }
-            record("selected-context", "Selected context", .passed, context.name)
+            record("selected-context", language.text(.authDoctorSelectedContext), .passed, context.name)
             if let request = try? self.selectedNativeCredentialRequest(expectedProvider: nil) {
                 do {
                     let status = try await self.nativeAuthConfigurator.status(for: request)
                     guard isActiveRun() else { return }
                     record(
                         "native-auth-profile",
-                        "Native \(request.provider.displayName) authentication",
+                        language.text(.authDoctorNativeProviderAuthentication, ["provider": request.provider.displayName]),
                         status.isConnected ? .passed : .warning,
                         status.isConnected
-                            ? "A Keychain-backed native authentication profile is connected for the selected context."
-                            : "The selected context needs a native \(request.provider.displayName) login in this App Store build."
+                            ? language.text(.authDoctorNativeProfileConnected)
+                            : language.text(.authDoctorNativeLoginNeeded, ["provider": request.provider.displayName])
                     )
                 } catch {
                     guard isActiveRun() else { return }
-                    record("native-auth-profile", "Native authentication", .warning, "Could not check the native provider profile for this context.", detail: error.localizedDescription)
+                    record("native-auth-profile", language.text(.authDoctorNativeAuthentication), .warning, language.text(.authDoctorCouldNotCheckNativeProfile), detail: error.localizedDescription)
                 }
             }
             let kubeConfigSources = scope.kubeConfigSources
@@ -168,7 +169,7 @@ extension RuneAppViewModel {
                 } catch {
                     guard isActiveRun() else { return nil }
                     recordProjectedFailure(error)
-                    record(id, title, .warning, "Could not verify RBAC with SelfSubjectAccessReview.", detail: error.localizedDescription)
+                    record(id, title, .warning, language.text(.authDoctorCouldNotVerifyRBAC), detail: error.localizedDescription)
                     return nil
                 }
             }
@@ -179,11 +180,11 @@ extension RuneAppViewModel {
                     context: context
                 )
                 guard isActiveRun() else { return }
-                record("context-namespace", "Context namespace", .passed, defaultNamespace?.isEmpty == false ? defaultNamespace! : "No default namespace in kubeconfig; Rune will resolve one.")
+                record("context-namespace", language.text(.authDoctorContextNamespace), .passed, defaultNamespace?.isEmpty == false ? defaultNamespace! : language.text(.authDoctorNoDefaultNamespace))
             } catch {
                 guard isActiveRun() else { return }
                 recordProjectedFailure(error)
-                record("context-namespace", "Context namespace", .warning, "Could not read the context's namespace.", detail: error.localizedDescription)
+                record("context-namespace", language.text(.authDoctorContextNamespace), .warning, language.text(.authDoctorCouldNotReadContextNamespace), detail: error.localizedDescription)
             }
 
             do {
@@ -192,29 +193,29 @@ extension RuneAppViewModel {
                     context: context
                 )
                 guard isActiveRun() else { return }
-                record("namespace-list", "Namespace list", .passed, "\(namespaces.count) namespace(s) listed.")
-                record("transport", "API transport", .passed, "API server, TLS/CA, proxy settings, and auth credentials worked for a live request.")
-                record("exec-auth", "Kubernetes authentication", .passed, "The selected context authenticated successfully through static, native, or exec credentials.")
+                record("namespace-list", language.text(.authDoctorNamespaceList), .passed, language.text(.authDoctorNamespacesListed, count: namespaces.count))
+                record("transport", language.text(.authDoctorAPITransport), .passed, language.text(.authDoctorAPITransportWorked))
+                record("exec-auth", language.text(.authDoctorKubernetesAuthentication), .passed, language.text(.authDoctorAuthenticated))
                 await recordExecAuthCacheDiagnostic(context: context)
                 guard isActiveRun() else { return }
             } catch {
                 guard isActiveRun() else { return }
                 recordProjectedFailure(error)
-                record("namespace-list", "Namespace list", .warning, "Cannot list namespaces. Manual namespace mode can still work if RBAC allows access to a specific namespace.", detail: error.localizedDescription)
+                record("namespace-list", language.text(.authDoctorNamespaceList), .warning, language.text(.authDoctorCannotListNamespaces), detail: error.localizedDescription)
             }
 
             let namespace = scope.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !namespace.isEmpty else {
-                record("namespace", "Active namespace", .failed, "No namespace selected. Enter a namespace manually or select one from the menu.")
+                record("namespace", language.text(.authDoctorActiveNamespace), .failed, language.text(.authDoctorNoNamespaceSelected))
                 return
             }
-            record("namespace", "Active namespace", .passed, namespace)
+            record("namespace", language.text(.authDoctorActiveNamespace), .passed, namespace)
 
             let podRBACCapabilities = [
-                await recordCanI("rbac-pods-list", "RBAC pod list", namespace: namespace, verb: "list", resource: "pods"),
-                await recordCanI("rbac-pod-logs", "RBAC pod logs", namespace: namespace, verb: "get", resource: "pods", subresource: "log"),
-                await recordCanI("rbac-pod-exec", "RBAC pod exec", namespace: namespace, verb: "create", resource: "pods", subresource: "exec"),
-                await recordCanI("rbac-port-forward", "RBAC port-forward", namespace: namespace, verb: "create", resource: "pods", subresource: "portforward")
+                await recordCanI("rbac-pods-list", language.text(.authDoctorRBACPodList), namespace: namespace, verb: "list", resource: "pods"),
+                await recordCanI("rbac-pod-logs", language.text(.authDoctorRBACPodLogs), namespace: namespace, verb: "get", resource: "pods", subresource: "log"),
+                await recordCanI("rbac-pod-exec", language.text(.authDoctorRBACPodExec), namespace: namespace, verb: "create", resource: "pods", subresource: "exec"),
+                await recordCanI("rbac-port-forward", language.text(.authDoctorRBACPortForward), namespace: namespace, verb: "create", resource: "pods", subresource: "portforward")
             ].compactMap { $0 }
             if let rbacSummary = AuthDoctorRBACProjector.accessSummary(namespace: namespace, capabilities: podRBACCapabilities) {
                 record(rbacSummary.id, rbacSummary.title, rbacSummary.status, rbacSummary.message)
@@ -250,7 +251,7 @@ extension RuneAppViewModel {
                     record(check.id, check.title, check.status, check.message, detail: check.detail)
                 } else if let errorMessage = result.errorMessage {
                     recordProjectedFailureMessage(errorMessage)
-                    record(result.target.id, result.target.title, .warning, "Could not verify RBAC with SelfSubjectAccessReview.", detail: errorMessage)
+                    record(result.target.id, result.target.title, .warning, language.text(.authDoctorCouldNotVerifyRBAC), detail: errorMessage)
                 }
             }
 
@@ -261,9 +262,9 @@ extension RuneAppViewModel {
                     namespace: namespace
                 )
                 guard isActiveRun() else { return }
-                record("pod-list", "Pod list", .passed, "\(pods.count) pod(s) readable in namespace \(namespace).")
-                record("transport", "API transport", .passed, "API server, TLS/CA, proxy settings, and auth credentials worked for a live request.")
-                record("exec-auth", "Exec auth", .passed, "Any kubeconfig exec/auth plugin needed for this request completed successfully.")
+                record("pod-list", language.text(.authDoctorPodList), .passed, language.text(.authDoctorPodsReadable, count: pods.count, ["namespace": namespace]))
+                record("transport", language.text(.authDoctorAPITransport), .passed, language.text(.authDoctorAPITransportWorked))
+                record("exec-auth", language.text(.authDoctorExecAuth), .passed, language.text(.authDoctorExecAuthCompleted))
                 await recordExecAuthCacheDiagnostic(context: context)
                 guard isActiveRun() else { return }
                 if let pod = Self.authDoctorLogProbePod(from: pods) {
@@ -278,19 +279,19 @@ extension RuneAppViewModel {
                             previous: false
                         )
                         guard isActiveRun() else { return }
-                        record("pod-logs", "Pod logs", .passed, "Logs endpoint is reachable for a pod in \(namespace).")
+                        record("pod-logs", language.text(.authDoctorPodLogs), .passed, language.text(.authDoctorLogsReachable, ["namespace": namespace]))
                     } catch {
                         guard isActiveRun() else { return }
                         recordProjectedFailure(error)
-                        record("pod-logs", "Pod logs", .warning, "Could not read logs for a pod in \(namespace).", detail: error.localizedDescription)
+                        record("pod-logs", language.text(.authDoctorPodLogs), .warning, language.text(.authDoctorCouldNotReadLogs, ["namespace": namespace]), detail: error.localizedDescription)
                     }
                 } else {
-                    record("pod-logs", "Pod logs", .warning, "No pods found, so log access could not be verified.")
+                    record("pod-logs", language.text(.authDoctorPodLogs), .warning, language.text(.authDoctorNoPodsForLogs))
                 }
             } catch {
                 guard isActiveRun() else { return }
                 recordProjectedFailure(error)
-                record("pod-list", "Pod list", .failed, "Cannot list pods in namespace \(namespace).", detail: error.localizedDescription)
+                record("pod-list", language.text(.authDoctorPodList), .failed, language.text(.authDoctorCannotListPods, ["namespace": namespace]), detail: error.localizedDescription)
             }
         }
     }
@@ -379,26 +380,27 @@ extension RuneAppViewModel {
 
     public func runRBACCanISimulator() {
         guard !isRunningRBACCanI else { return }
+        let language = RuneLanguage.current
         guard let context = state.selectedContext else {
             rbacCanIResult = RBACCanIResult(
                 request: currentRBACCanIRequest(),
                 allowed: nil,
-                errorMessage: "Select a Kubernetes context before checking RBAC."
+                errorMessage: language.text(.rbacCanISelectContext)
             )
             return
         }
 
         let request = currentRBACCanIRequest()
         guard !request.verb.isEmpty else {
-            rbacCanIResult = RBACCanIResult(request: request, allowed: nil, errorMessage: "Enter a verb to check.")
+            rbacCanIResult = RBACCanIResult(request: request, allowed: nil, errorMessage: language.text(.rbacCanIEnterVerb))
             return
         }
         guard !request.resource.isEmpty else {
-            rbacCanIResult = RBACCanIResult(request: request, allowed: nil, errorMessage: "Enter a resource to check.")
+            rbacCanIResult = RBACCanIResult(request: request, allowed: nil, errorMessage: language.text(.rbacCanIEnterResource))
             return
         }
         if request.scope == .namespace, request.reviewNamespace == nil {
-            rbacCanIResult = RBACCanIResult(request: request, allowed: nil, errorMessage: "Select or enter a namespace, or switch scope to Cluster.")
+            rbacCanIResult = RBACCanIResult(request: request, allowed: nil, errorMessage: language.text(.rbacCanISelectNamespace))
             return
         }
 

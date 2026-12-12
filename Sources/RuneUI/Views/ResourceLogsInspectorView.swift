@@ -366,7 +366,7 @@ struct ResourceLogsToolbar: View {
         }
         .controlSize(toolbarControlSize)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Log controls")
+        .accessibilityLabel(t(.logsControlsAccessibility))
     }
 
     /// The pickers keep their identity at every width; the layout only shows
@@ -394,7 +394,7 @@ struct ResourceLogsToolbar: View {
             if showsContainerPicker, !containerOptions.isEmpty {
                 LogHeaderLabeledField(t(.container)) {
                     LogToolbarPopupPicker(
-                        "Container",
+                        t(.container),
                         selection: $selectedContainer,
                         options: [
                             .init(value: "", title: t(.allContainers))
@@ -413,24 +413,27 @@ struct ResourceLogsToolbar: View {
                         .runeText(.caption)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help("\(sourceSummaryTitle): \(sourceSummaryValues.joined(separator: ", "))")
+                        .help(t(.logsSourceSummaryHelp, [
+                            "title": sourceSummaryTitle,
+                            "values": sourceSummaryValues.joined(separator: ", ")
+                        ]))
                 }
             }
 
             // Range follows the source; alone, it starts the row.
-            LogHeaderLabeledField("Range", flexible: false) {
+            LogHeaderLabeledField(t(.logsRange), flexible: false) {
                 LogToolbarPopupPicker(
-                    "Log range",
+                    t(.logsRangeAccessibility),
                     selection: $selectedLogPreset,
                     options: PodLogPreset.allCases.map { preset in
-                        .init(value: preset, title: preset.title)
+                        .init(value: preset, title: preset.localizedTitle(language))
                     }
                 )
                 .modifier(RuneToolbarControlSurface(fillsWidth: true))
                 .frame(minWidth: ResourceLogsLayoutMetrics.compactRangePickerWidth,
                        idealWidth: ResourceLogsLayoutMetrics.rangePickerWidth,
                        maxWidth: ResourceLogsLayoutMetrics.rangePickerWidth)
-                .help("Range: how much log history to load")
+                .help(t(.logsRangeHelp))
             }
         }
         .frame(maxWidth: .infinity, minHeight: RuneControlHeight.toolbar, alignment: .leading)
@@ -493,14 +496,14 @@ struct ResourceLogsToolbar: View {
     private var followButton: some View {
         Button(action: toggleTailPlayback) {
             Label {
-                RuneStableLabel(followTitle, reserving: ["Follow", "Following", "Paused"])
+                RuneStableLabel(followTitle, reserving: [t(.logsFollow), t(.logsFollowing), t(.logsPaused)])
             } icon: {
                 Image(systemName: followSymbol)
             }
         }
         .buttonStyle(RuneToolbarButtonStyle(isSelected: isTailModeEnabled && !isStreamPaused))
         .fixedSize(horizontal: true, vertical: false)
-        .help("\(statusText). \(tailActionHelp)")
+        .help(t(.logsTailStatusHelp, ["status": statusText, "help": tailActionHelp]))
         .accessibilityLabel(tailActionTitle)
         .accessibilityValue(statusText)
         .accessibilityIdentifier("log-tail-playback")
@@ -515,8 +518,8 @@ struct ResourceLogsToolbar: View {
     }
 
     private var followTitle: String {
-        guard isTailModeEnabled else { return "Follow" }
-        return isStreamPaused ? "Paused" : "Following"
+        guard isTailModeEnabled else { return t(.logsFollow) }
+        return isStreamPaused ? t(.logsPaused) : t(.logsFollowing)
     }
 
     private var followSymbol: String {
@@ -528,41 +531,41 @@ struct ResourceLogsToolbar: View {
     private var saveMenu: some View {
         RuneToolbarMenu {
             Button(action: onSave) {
-                Label("\(t(.saveLogs))…", systemImage: "square.and.arrow.down")
+                Label(t(.logsSaveLogsEllipsis), systemImage: "square.and.arrow.down")
             }
             Button(action: onSaveToExportFolder) {
-                Label("Save to Export Folder", systemImage: "folder.badge.plus")
+                Label(t(.logsSaveToExportFolder), systemImage: "folder.badge.plus")
             }
             .accessibilityIdentifier("log-quick-save")
             Button(action: onSaveAndOpen) {
-                Label("Save and Open", systemImage: "arrow.up.right.square")
+                Label(t(.logsSaveAndOpen), systemImage: "arrow.up.right.square")
             }
 
             Divider()
 
             Menu {
-                Button("Save As…") { onSaveVisibleZip(visibleLogText) }
-                Button("Save to Export Folder") { onSaveVisibleZipToExportFolder(visibleLogText) }
-                Button("Save and Open") { onSaveVisibleZipAndOpen(visibleLogText) }
+                Button(t(.logsSaveAs)) { onSaveVisibleZip(visibleLogText) }
+                Button(t(.logsSaveToExportFolder)) { onSaveVisibleZipToExportFolder(visibleLogText) }
+                Button(t(.logsSaveAndOpen)) { onSaveVisibleZipAndOpen(visibleLogText) }
             } label: {
                 Label(t(.exportVisibleResultsZip), systemImage: "doc.zipper")
             }
             Menu {
-                Button("Save As…", action: onSaveFullZip)
-                Button("Save to Export Folder", action: onSaveFullZipToExportFolder)
-                Button("Save and Open", action: onSaveFullZipAndOpen)
+                Button(t(.logsSaveAs), action: onSaveFullZip)
+                Button(t(.logsSaveToExportFolder), action: onSaveFullZipToExportFolder)
+                Button(t(.logsSaveAndOpen), action: onSaveFullZipAndOpen)
             } label: {
                 Label(t(.exportFullUnfilteredZip), systemImage: "archivebox")
             }
             Menu {
-                Button("Save As…", action: onSaveAllPodsZip)
-                Button("Save to Export Folder", action: onSaveAllPodsZipToExportFolder)
-                Button("Save and Open", action: onSaveAllPodsZipAndOpen)
+                Button(t(.logsSaveAs), action: onSaveAllPodsZip)
+                Button(t(.logsSaveToExportFolder), action: onSaveAllPodsZipToExportFolder)
+                Button(t(.logsSaveAndOpen), action: onSaveAllPodsZipAndOpen)
             } label: {
                 Label(t(.exportAllPodsFullZip), systemImage: "shippingbox")
             }
         } label: {
-            Label("Save", systemImage: "square.and.arrow.down")
+            Label(t(.logsSaveMenu), systemImage: "square.and.arrow.down")
         }
         .help(t(.saveCurrentLogsHelp))
         .accessibilityLabel(t(.saveLogs))
@@ -581,7 +584,7 @@ struct ResourceLogsToolbar: View {
             Divider()
 
             Toggle(isOn: $includePreviousLogs) {
-                Label("Include Previous Container", systemImage: "clock.arrow.circlepath")
+                Label(t(.logsIncludePreviousContainer), systemImage: "clock.arrow.circlepath")
             }
             .help(t(.previousLogsHelp))
 
@@ -599,7 +602,7 @@ struct ResourceLogsToolbar: View {
             Label(t(.more), systemImage: "ellipsis.circle")
                 .labelStyle(.iconOnly)
         }
-        .help("Copy, previous container logs and more")
+        .help(t(.logsMoreMenuHelp))
         .accessibilityLabel(t(.more))
     }
 
@@ -646,10 +649,10 @@ struct ResourceLogsToolbar: View {
     private var sourceItems: some View {
             LogToolbarPickerField(title: t(.window), role: .window) {
                 LogToolbarPopupPicker(
-                    "Log window",
+                    t(.logsWindowAccessibility),
                     selection: $selectedLogPreset,
                     options: PodLogPreset.allCases.map { preset in
-                        .init(value: preset, title: preset.title)
+                        .init(value: preset, title: preset.localizedTitle(language))
                     }
                 )
                 .modifier(RuneToolbarControlSurface(fillsWidth: true))
@@ -676,7 +679,7 @@ struct ResourceLogsToolbar: View {
             if showsContainerPicker, !containerOptions.isEmpty {
                 LogToolbarPickerField(title: t(.container), role: .container) {
                     LogToolbarPopupPicker(
-                        "Container",
+                        t(.container),
                         selection: $selectedContainer,
                         options: [
                             .init(value: "", title: t(.allContainers))
@@ -730,7 +733,7 @@ struct ResourceLogsToolbar: View {
             )
         }
         .buttonStyle(RuneToolbarButtonStyle(isIconOnly: true))
-        .help("\(statusText). \(tailActionHelp)")
+        .help(t(.logsTailStatusHelp, ["status": statusText, "help": tailActionHelp]))
         .accessibilityLabel(tailActionTitle)
         .accessibilityValue(statusText)
         .accessibilityIdentifier("log-tail-playback")
@@ -840,13 +843,13 @@ struct ResourceLogsToolbar: View {
 
             Menu {
                 Button(action: onSaveToExportFolder) {
-                    Label("Save to Export Folder", systemImage: "folder")
+                    Label(t(.logsSaveToExportFolder), systemImage: "folder")
                 }
                 Button(action: onSaveAndOpen) {
-                    Label("Save and Open", systemImage: "arrow.up.right.square")
+                    Label(t(.logsSaveAndOpen), systemImage: "arrow.up.right.square")
                 }
             } label: {
-                Label("Current Logs", systemImage: "doc.text")
+                Label(t(.logsCurrentLogs), systemImage: "doc.text")
             }
 
             Divider()
@@ -855,17 +858,17 @@ struct ResourceLogsToolbar: View {
                 Button {
                     onSaveVisibleZip(visibleLogText)
                 } label: {
-                    Label("Save As...", systemImage: "doc.zipper")
+                    Label(t(.logsSaveAsDots), systemImage: "doc.zipper")
                 }
                 Button {
                     onSaveVisibleZipToExportFolder(visibleLogText)
                 } label: {
-                    Label("Save to Export Folder", systemImage: "folder.badge.plus")
+                    Label(t(.logsSaveToExportFolder), systemImage: "folder.badge.plus")
                 }
                 Button {
                     onSaveVisibleZipAndOpen(visibleLogText)
                 } label: {
-                    Label("Save and Open", systemImage: "archivebox")
+                    Label(t(.logsSaveAndOpen), systemImage: "archivebox")
                 }
             } label: {
                 Label(t(.exportVisibleResultsZip), systemImage: "doc.zipper")
@@ -873,13 +876,13 @@ struct ResourceLogsToolbar: View {
 
             Menu {
                 Button(action: onSaveFullZip) {
-                    Label("Save As...", systemImage: "archivebox")
+                    Label(t(.logsSaveAsDots), systemImage: "archivebox")
                 }
                 Button(action: onSaveFullZipToExportFolder) {
-                    Label("Save to Export Folder", systemImage: "folder.badge.plus")
+                    Label(t(.logsSaveToExportFolder), systemImage: "folder.badge.plus")
                 }
                 Button(action: onSaveFullZipAndOpen) {
-                    Label("Save and Open", systemImage: "archivebox")
+                    Label(t(.logsSaveAndOpen), systemImage: "archivebox")
                 }
             } label: {
                 Label(t(.exportFullUnfilteredZip), systemImage: "archivebox")
@@ -887,13 +890,13 @@ struct ResourceLogsToolbar: View {
 
             Menu {
                 Button(action: onSaveAllPodsZip) {
-                    Label("Save As...", systemImage: "shippingbox")
+                    Label(t(.logsSaveAsDots), systemImage: "shippingbox")
                 }
                 Button(action: onSaveAllPodsZipToExportFolder) {
-                    Label("Save to Export Folder", systemImage: "folder.badge.plus")
+                    Label(t(.logsSaveToExportFolder), systemImage: "folder.badge.plus")
                 }
                 Button(action: onSaveAllPodsZipAndOpen) {
-                    Label("Save and Open", systemImage: "archivebox")
+                    Label(t(.logsSaveAndOpen), systemImage: "archivebox")
                 }
             } label: {
                 Label(t(.exportAllPodsFullZip), systemImage: "shippingbox")
@@ -912,6 +915,10 @@ struct ResourceLogsToolbar: View {
 
     private func t(_ key: RuneLocalizedStringKey) -> String {
         RuneLocalizedStrings.shared.string(key, language: language)
+    }
+
+    private func t(_ key: RuneLocalizedStringKey, _ arguments: [String: String]) -> String {
+        language.text(key, arguments)
     }
 
     private func toolbarIconLabel(_ title: String, systemImage: String, help: String) -> some View {
@@ -1283,6 +1290,7 @@ private struct LogToolbarSourceSummary: View {
     let title: String
     let values: [String]
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
 
@@ -1291,7 +1299,7 @@ private struct LogToolbarSourceSummary: View {
             // In a bar the values speak for themselves; the title stays as help.
             sourceLabel
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("\(title): \(joinedValues)")
+                .accessibilityLabel(summaryText)
         } else {
             labelledBody
         }
@@ -1303,7 +1311,7 @@ private struct LogToolbarSourceSummary: View {
             .foregroundStyle(runeThemePalette?.foreground ?? Color.primary)
             .lineLimit(1)
             .truncationMode(.middle)
-            .help("\(title): \(joinedValues)")
+            .help(summaryText)
     }
 
     private var labelledBody: some View {
@@ -1319,15 +1327,19 @@ private struct LogToolbarSourceSummary: View {
                 .foregroundStyle(runeThemePalette?.foreground ?? Color.primary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help("\(title): \(joinedValues)")
+                .help(summaryText)
         }
         .frame(width: 240, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
-        .accessibilityLabel("\(title): \(joinedValues)")
+        .accessibilityLabel(summaryText)
     }
 
     private var joinedValues: String {
         values.joined(separator: ", ")
+    }
+
+    private var summaryText: String {
+        language.text(.logsSourceSummaryHelp, ["title": title, "values": joinedValues])
     }
 }
 
@@ -1356,7 +1368,7 @@ struct ResourceStructuredLogSummaryPanel: View {
     private var summaryContent: some View {
         if ResourceLogsLayoutMetrics.startsWithStructuredSummaryCollapsed(for: presentationStyle) {
             RuneDisclosureSection(
-                "\(summary.isStructured ? "Structured logs" : "Repeated lines"), \(summarySubtitle)",
+                language.text(.logsInsightsTitleWithSummary, ["title": summaryTitle, "summary": summarySubtitle]),
                 isExpanded: $isCompactSummaryExpanded
             ) {
                 summaryDetails
@@ -1388,7 +1400,7 @@ struct ResourceStructuredLogSummaryPanel: View {
                 .foregroundStyle(runeThemePalette?.secondaryText ?? Color.secondary)
         } content: {
             HStack(alignment: .center, spacing: RuneSpacing.xs) {
-                Text(summary.isStructured ? "Structured logs" : "Repeated lines")
+                Text(summaryTitle)
                     .runeText(.microEmphasis)
                     .foregroundStyle(runeThemePalette?.foreground ?? Color.primary)
 
@@ -1428,28 +1440,39 @@ struct ResourceStructuredLogSummaryPanel: View {
             Button {
                 onSearchDuplicate(duplicate)
             } label: {
-                Label("\(duplicate.count)x", systemImage: "square.stack.3d.up")
+                Label(language.text(.logsDuplicateRepeatCount, count: duplicate.count), systemImage: "square.stack.3d.up")
                     .labelStyle(.titleAndIcon)
                     .monospacedDigit()
                     .padding(.horizontal, RuneSpacing.xs)
             }
             .buttonStyle(RuneCompactButtonStyle())
-            .help("Search repeated log line: \(duplicate.fingerprint)")
+            .help(language.text(.logsSearchRepeatedLineHelp, ["line": duplicate.fingerprint]))
         }
+    }
+
+    private var language: RuneLanguage {
+        RuneLanguage.resolved(interfaceLanguageRaw)
+    }
+
+    private var summaryTitle: String {
+        language.text(summary.isStructured ? .logsStructuredLogs : .logsRepeatedLines)
     }
 
     private var summarySubtitle: String {
         if summary.isStructured {
             let percent = Int((summary.structuredRatio * 100).rounded())
-            return "\(summary.jsonLineCount) of \(summary.totalLineCount) JSON lines, \(percent)% structured"
+            return language.text(.logsStructuredLineSummary, count: summary.totalLineCount, [
+                "json": summary.jsonLineCount.formatted(.number.locale(language.numberLocale)),
+                "percent": percent.formatted(.number.locale(language.numberLocale))
+            ])
         }
         if let duplicate = summary.duplicateLines.first {
-            return "Top duplicate appears \(duplicate.count) times"
+            return language.text(.logsTopDuplicateCount, count: duplicate.count)
         }
         return RuneLocalizedStrings.shared.string(
             .lineCount,
             count: summary.totalLineCount,
-            language: RuneLanguage.resolved(interfaceLanguageRaw)
+            language: language
         )
     }
 
@@ -1463,9 +1486,9 @@ struct ResourceStructuredLogSummaryPanel: View {
                 }
             }
         } label: {
-            Label("\(field.title) \(field.nonEmptyCount)", systemImage: "number")
+            Label("\(field.localizedTitle(language)) \(field.nonEmptyCount)", systemImage: "number")
         }
-        .help("Search structured field \(field.title)")
+        .help(language.text(.logsSearchStructuredFieldHelp, ["field": field.localizedTitle(language)]))
     }
 }
 
@@ -1520,8 +1543,8 @@ private struct ResourceLogsPaneSourceAdapter {
             containerOptions: containerOptions,
             sourcePanelTitle: nil,
             sourcePanelValues: [],
-            emptyMessage: "The pod may be idle, or the current filter returned no lines.",
-            noMatchesMessage: "No log lines matched the current search."
+            emptyMessage: RuneLanguage.current.text(.logsPodEmptyMessage),
+            noMatchesMessage: RuneLanguage.current.text(.logsPodNoMatchesMessage)
         )
     }
 
@@ -1534,16 +1557,17 @@ private struct ResourceLogsPaneSourceAdapter {
             onToggleFavoritePod: { _ in },
             showsContainerPicker: false,
             containerOptions: [],
-            sourcePanelTitle: "Pods",
+            sourcePanelTitle: RuneLanguage.current.text(.pods),
             sourcePanelValues: podNames,
-            emptyMessage: "No lines were returned for the selected pods and the current filter. Pods may be idle or produce no output for this time window.",
-            noMatchesMessage: "No unified log lines matched the current search."
+            emptyMessage: RuneLanguage.current.text(.logsUnifiedEmptyMessage),
+            noMatchesMessage: RuneLanguage.current.text(.logsUnifiedNoMatchesMessage)
         )
     }
 }
 
 struct ResourceLogsExplorePanel: View {
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
+    @Environment(\.runeLanguage) private var language
     @Binding var searchQuery: String
     @Binding var searchMatchCase: Bool
     @Binding var selectedSearchMatchIndex: Int
@@ -1584,7 +1608,7 @@ struct ResourceLogsExplorePanel: View {
         }
         .modifier(ResourceLogsExploreChrome(isEmbedded: isEmbedded))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Log search and insights")
+        .accessibilityLabel(language.text(.logsSearchAndInsightsAccessibility))
     }
 }
 
@@ -1761,7 +1785,7 @@ private struct ResourceLogsInspectorPaneCore: View {
                 navigationSearchResult: activeSearchResult,
                 selectedSearchMatchIndex: resolvedSearchMatchIndex,
                 searchNavigationSequence: searchNavigationSequence,
-                emptyTitle: "No log output",
+                emptyTitle: t(.logsNoOutputTitle),
                 emptyMessage: source.emptyMessage,
                 noMatchesMessage: source.noMatchesMessage,
                 readOnlyResetID: readOnlyResetID,
@@ -1782,7 +1806,7 @@ private struct ResourceLogsInspectorPaneCore: View {
                     presentationStyle: .terminalCompact
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
-                RuneIconButton("Hide log insights", systemImage: "xmark") {
+                RuneIconButton(t(.logsHideInsights), systemImage: "xmark") {
                     hidesInsightsLine = true
                 }
             }
@@ -2283,7 +2307,7 @@ struct ResourceLogsSearchBar: View {
             transaction.animation = nil
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Log find controls")
+        .accessibilityLabel(language.text(.logsFindControlsAccessibility))
         .accessibilityIdentifier("resource-log-search-chrome")
     }
 
@@ -2336,11 +2360,11 @@ struct ResourceLogsSearchBar: View {
         guard !normalizedQuery.isEmpty else { return "\u{00a0}" }
         guard let searchSummary else { return "…" }
         guard searchSummary.hasMatches else {
-            return RuneLocalizedStrings.shared.string(.noResults, language: RuneLanguage.resolved(interfaceLanguageRaw))
+            return RuneLocalizedStrings.shared.string(.noResults, language: language)
         }
         return searchSummary.matchPositionText(
             selectedIndex: selectedMatchIndex,
-            language: RuneLanguage.resolved(interfaceLanguageRaw)
+            language: language
         )
     }
 
@@ -2356,10 +2380,16 @@ struct ResourceLogsSearchBar: View {
     }
 
     private var matchStatusAccessibilityLabel: String {
-        guard !normalizedQuery.isEmpty else { return "Search match position" }
-        guard let searchSummary else { return "Searching logs" }
-        guard searchSummary.hasMatches else { return "No search results" }
-        return "Search match \(searchSummary.matchPositionText(selectedIndex: selectedMatchIndex))"
+        guard !normalizedQuery.isEmpty else { return language.text(.logsSearchMatchPosition) }
+        guard let searchSummary else { return language.text(.logsSearchingLogs) }
+        guard searchSummary.hasMatches else { return language.text(.logsNoSearchResults) }
+        return language.text(.logsSearchMatchAccessibility, [
+            "position": searchSummary.matchPositionText(selectedIndex: selectedMatchIndex, language: language)
+        ])
+    }
+
+    private var language: RuneLanguage {
+        RuneLanguage.resolved(interfaceLanguageRaw)
     }
 
     private func prepareJumpPopover(for searchSummary: ResourceLogSearchResult) {
@@ -2371,11 +2401,11 @@ struct ResourceLogsSearchBar: View {
 
     private func jumpToMatchPopover(matchCount: Int) -> some View {
         VStack(alignment: .leading, spacing: RuneSpacing.inset) {
-            Text("Go to match")
+            Text(language.text(.logsGoToMatch))
                 .runeText(.headline)
 
             HStack(spacing: RuneSpacing.xs) {
-                TextField("Match", text: $jumpText)
+                TextField(language.text(.logsJumpMatchField), text: $jumpText)
                     .textFieldStyle(RuneControlTextFieldStyle())
                     .fontDesign(.monospaced)
                     .frame(width: 82)
@@ -2384,7 +2414,7 @@ struct ResourceLogsSearchBar: View {
                     }
                     .runeTextInputCursor()
 
-                Text("of \(matchCount)")
+                Text(language.text(.logsJumpOfTotal, count: matchCount))
                     .runeText(.micro, weight: .medium)
                     .foregroundStyle(.runeSecondary)
                     .monospacedDigit()
@@ -2392,7 +2422,7 @@ struct ResourceLogsSearchBar: View {
 
             HStack {
                 Spacer()
-                Button("Go") {
+                Button(language.text(.logsJumpGo)) {
                     commitJump(matchCount: matchCount)
                 }
                 .keyboardShortcut(.defaultAction)
@@ -2436,7 +2466,7 @@ struct ResourceLogSearchResult: Equatable, Sendable {
     }
 
     var badgeText: String {
-        matchingLineCount == 1 ? "1 match" : "\(matchingLineCount) matches"
+        RuneLanguage.current.text(.logsMatchCount, count: matchingLineCount)
     }
 
     var hasMatches: Bool {
@@ -2477,10 +2507,13 @@ struct ResourceLogSearchResult: Equatable, Sendable {
     }
 
     var summaryText: String {
+        let language = RuneLanguage.current
         if matchingLineCount == 0 {
-            return "No matches in \(totalLineCount) total lines."
+            return language.text(.logsNoMatchesInTotalLines, count: totalLineCount)
         }
-        return "\(matchingLineCount) matches in \(totalLineCount) total lines."
+        return language.text(.logsMatchesInTotalLines, count: matchingLineCount, [
+            "total": totalLineCount.formatted(.number.locale(language.numberLocale))
+        ])
     }
 
     static func make(text: String, query: String) -> ResourceLogSearchResult {
@@ -2659,11 +2692,13 @@ struct ResourceLogSearchResult: Equatable, Sendable {
 }
 
 private struct ResourceLogsLoadingPlaceholder: View {
+    @Environment(\.runeLanguage) private var language
+
     var body: some View {
         RuneContentStateView(
             .loading(
-                title: "Loading logs…",
-                message: "Fetching log output for the current selection."
+                title: language.text(.logsLoadingTitle),
+                message: language.text(.logsLoadingMessage)
             ),
             variant: .centered
         )
@@ -2673,13 +2708,14 @@ private struct ResourceLogsLoadingPlaceholder: View {
 private struct ResourceLogsErrorView: View {
     let message: String
     let onReload: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneContentStateView(
-            .retryableError(title: "Could not load logs", message: message),
+            .retryableError(title: language.text(.logsCouldNotLoad), message: message),
             variant: .centered,
             action: RuneContentStateAction(
-                "Retry",
+                language.text(.retry),
                 systemImage: "arrow.clockwise",
                 perform: onReload
             )
@@ -2692,13 +2728,14 @@ private struct ResourceLogsErrorView: View {
 private struct ResourceLogsFailedReadNotice: View {
     let message: String
     let onReload: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneContentStateView(
-            .retryableError(title: "Could not refresh logs", message: message),
+            .retryableError(title: language.text(.logsCouldNotRefresh), message: message),
             variant: .inline,
             action: RuneContentStateAction(
-                "Retry",
+                language.text(.retry),
                 systemImage: "arrow.clockwise",
                 perform: onReload
             )

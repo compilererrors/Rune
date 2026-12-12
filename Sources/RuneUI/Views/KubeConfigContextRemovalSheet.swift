@@ -8,6 +8,7 @@ struct KubeConfigContextRemovalSheet: View {
     let onConfirm: () -> Void
     let onCancel: () -> Void
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,9 +34,9 @@ struct KubeConfigContextRemovalSheet: View {
                                 .foregroundStyle(RuneSemanticColorRole.success.color(in: runeThemePalette))
                                 .frame(width: 20, height: 20)
                             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                                Text("The cluster stays untouched")
+                                Text(language.text(.contextRemovalClusterUntouched))
                                     .runeInterfaceFont(weight: .semibold)
-                                Text("Only local kubeconfig entries are removed. Workloads, cloud resources, and Kubernetes API objects are never changed.")
+                                Text(language.text(.contextRemovalClusterUntouchedDetail))
                                     .runeInterfaceFont(relativeSize: -1)
                                     .foregroundStyle(.runeSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -56,14 +57,14 @@ struct KubeConfigContextRemovalSheet: View {
                         }
 
                         safetyRow(
-                            "Private backup first",
-                            detail: "Rune saves a private copy of the original configuration before removing these entries.",
+                            language.text(.contextRemovalPrivateBackup),
+                            detail: language.text(.contextRemovalPrivateBackupDetail),
                             systemImage: "lock.shield"
                         )
 
                         safetyRow(
-                            "Stored credentials go with it",
-                            detail: "Keys or tokens Rune saved in the Keychain for this context are deleted.",
+                            language.text(.contextRemovalCredentialsDeleted),
+                            detail: language.text(.contextRemovalCredentialsDeletedDetail),
                             systemImage: "key"
                         )
                     }
@@ -80,7 +81,7 @@ struct KubeConfigContextRemovalSheet: View {
 
             RuneDialogActionBar {
                 Button(action: onCancel) {
-                    RuneDialogButtonLabel("Cancel")
+                    RuneDialogButtonLabel(language.text(.cancel))
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .keyboardShortcut(.cancelAction)
@@ -92,7 +93,7 @@ struct KubeConfigContextRemovalSheet: View {
                             ProgressView()
                                 .controlSize(.small)
                         }
-                        RuneDialogButtonLabel(isRemoving ? "Removing…" : "Remove Local Config")
+                        RuneDialogButtonLabel(language.text(isRemoving ? .contextRemovalRemoving : .contextRemovalConfirm))
                     }
                 }
                 .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
@@ -119,7 +120,7 @@ struct KubeConfigContextRemovalSheet: View {
                 .background(Circle().fill(RuneTextStyle.danger.opacity(0.12)))
 
             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                Text("Remove Local Context")
+                Text(language.text(.contextRemovalTitle))
                     .runeInterfaceFont(relativeSize: 2, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Text(preview.contextName)
@@ -130,7 +131,7 @@ struct KubeConfigContextRemovalSheet: View {
                     .help(preview.contextName)
             }
             Spacer(minLength: 0)
-            RuneDialogCloseButton("Cancel context removal", action: onCancel)
+            RuneDialogCloseButton(language.text(.contextRemovalCancelAccessibility), action: onCancel)
                 .disabled(isRemoving)
         }
         .padding(RuneUILayoutMetrics.dialogContentPadding)
@@ -138,7 +139,7 @@ struct KubeConfigContextRemovalSheet: View {
 
     private var affectedFilesTitle: String {
         let count = preview.affectedSourceDisplayNames.count
-        return count == 1 ? "Kubeconfig file" : "\(count) kubeconfig files"
+        return count == 1 ? language.text(.contextRemovalKubeconfigFile) : language.text(.kubeConfigFileCount, count: count)
     }
 
     private func safetyRow(_ title: String, detail: String, systemImage: String) -> some View {

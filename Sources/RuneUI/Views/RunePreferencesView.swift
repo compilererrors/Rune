@@ -24,10 +24,11 @@ private struct RuneSettingsWindowConfigurator: NSViewRepresentable {
 private struct SettingsHelpButton: View {
     let text: String
     @State private var isPopoverPresented = false
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneIconButton(
-            "More info",
+            language.text(.settingsMoreInfo),
             systemImage: "questionmark.circle",
             help: text
         ) {
@@ -244,8 +245,9 @@ struct RuneThemeSelectorCard: View {
     let theme: RuneResolvedTheme
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.runeLanguage) private var language
 
-    private var presentation: RuneThemePresentation { RuneThemePresentation(theme: theme) }
+    private var presentation: RuneThemePresentation { RuneThemePresentation(theme: theme, language: language) }
     private var palette: RuneThemePalette { presentation.palette }
     private var cardBackground: Color {
         RuneThemeContrast.RGB(NSColor(palette.accentFill))
@@ -312,8 +314,8 @@ struct RuneThemeSelectorCard: View {
         }
         .buttonStyle(.plain)
         .help("\(presentation.title) — \(presentation.sourceSummary)")
-        .accessibilityLabel(theme.title)
-        .accessibilityValue(isSelected ? "Selected" : presentation.appearanceTitle)
+        .accessibilityLabel(presentation.title)
+        .accessibilityValue(isSelected ? language.text(.settingsThemeSelected) : presentation.appearanceTitle)
     }
 
     private var swatches: some View {
@@ -325,7 +327,7 @@ struct RuneThemeSelectorCard: View {
             swatch(palette.warning)
             swatch(palette.danger)
         }
-        .accessibilityLabel("Theme colors")
+        .accessibilityLabel(language.text(.settingsThemeColors))
     }
 
     private func swatch(_ color: Color) -> some View {
@@ -343,11 +345,14 @@ struct RuneSettingsIntegerLimitEditor: View {
     let title: String
     let value: Binding<Int>
     let valueSuffix: String
+    /// The amount with its unit ("60,000 lines"), for help text.
+    var valueCount: RuneLocalizedPluralKey? = nil
     let step: Int
     let placeholder: String
     let defaultValue: Int
     let detail: String
     let normalize: (Int) -> Int
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneSettingsAdaptiveRow {
@@ -370,11 +375,13 @@ struct RuneSettingsIntegerLimitEditor: View {
                     .runeInterfaceFont(design: .monospaced)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 76)
-                    .accessibilityLabel("\(title) value")
+                    .accessibilityLabel(language.text(.settingsLimitValueAccessibility, ["title": title]))
 
-                Stepper("Adjust \(title)", value: normalizedBinding, step: step)
+                Stepper(language.text(.settingsLimitAdjust, ["title": title]), value: normalizedBinding, step: step)
                     .labelsHidden()
-                    .help("Adjust \(title) by \(step). Current value: \(normalizedValue) \(valueSuffix).")
+                    .help(language.text(.settingsLimitAdjustHelp, [
+                        "title": title, "step": "\(step)", "value": valueText(normalizedValue)
+                    ]))
 
                 Text(valueSuffix)
                     .runeInterfaceFont(relativeSize: -1)
@@ -383,17 +390,22 @@ struct RuneSettingsIntegerLimitEditor: View {
 
                 Spacer(minLength: 0)
 
-                Button("Reset") {
+                Button(language.text(.settingsReset)) {
                     value.wrappedValue = defaultValue
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
-                .help("Restore \(title) to \(defaultValue) \(valueSuffix).")
+                .help(language.text(.settingsLimitRestoreHelp, ["title": title, "value": valueText(defaultValue)]))
             }
         }
     }
 
     private var normalizedValue: Int {
         normalize(value.wrappedValue)
+    }
+
+    private func valueText(_ amount: Int) -> String {
+        guard let valueCount else { return "\(amount) \(valueSuffix)" }
+        return language.text(valueCount, count: amount)
     }
 
     private var normalizedBinding: Binding<Int> {
@@ -536,6 +548,7 @@ public struct RunePreferencesView: View {
             }
         }
         .id(interfaceLanguageRaw)
+        .environment(\.runeLanguage, interfaceLanguage)
         .frame(minWidth: 820, idealWidth: 860, minHeight: 560)
         .background(RuneSettingsWindowConfigurator())
         .runeInterfaceTypography(
@@ -561,10 +574,10 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsGeneral),
             subtitle: settingsString(.settingsGeneralSubtitle)
         ) {
-            settingsSection("Session") {
+            settingsSection(settingsString(.settingsSession)) {
                 settingsToggleRow(
-                    "Save last app state",
-                    help: "Restores the latest context, namespace, section, resource selection, log history, inspector tabs, and terminal targets. Search text, log output, YAML drafts, transcripts, and commands are not saved.",
+                    settingsString(.settingsSaveLastAppState),
+                    help: settingsString(.settingsSaveLastAppStateHelp),
                     isOn: $saveLastAppState
                 )
             }
@@ -577,14 +590,29 @@ public struct RunePreferencesView: View {
                 )
 
 
-                settingsControlRow(
-                    title: settingsString(.settingsMaintenance),
-                    detail: cacheClearStatus ?? "Remove locally cached cluster data without changing cluster resources."
-                ) {
-                    Button(settingsString(.settingsClearCachedClusterData), role: .destructive) {
+                RuneSettingsButtonFit(title: settingsString(.settingsClearCachedClusterData)) { fits in
+                    let clearButton = Button(settingsString(.settingsClearCachedClusterData), role: .destructive) {
                         clearDiskCaches()
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
+                    if fits {
+                        settingsControlRow(
+                            title: settingsString(.settingsMaintenance),
+                            detail: cacheClearStatus ?? settingsString(.settingsMaintenanceDetail)
+                        ) {
+                            clearButton
+                        }
+                    } else {
+                        // Wider than the control column in some languages:
+                        // the button sits under the row's text instead.
+                        VStack(alignment: .leading, spacing: RuneSpacing.xs) {
+                            settingRowLabel(
+                                title: settingsString(.settingsMaintenance),
+                                detail: cacheClearStatus ?? settingsString(.settingsMaintenanceDetail)
+                            )
+                            clearButton
+                        }
+                    }
                 }
             }
 
@@ -604,7 +632,7 @@ public struct RunePreferencesView: View {
                         )
                         .accessibilityLabel(settingsString(.settingsFontSize))
 
-                        Text("\(Int(clampedTerminalFontSize.rounded())) pt")
+                        Text(settingsString(.settingsFontSizePoints, ["size": "\(Int(clampedTerminalFontSize.rounded()))"]))
                             .runeText(.micro).monospacedDigit()
                             .foregroundStyle(.runeSecondary)
                             .frame(width: 38, alignment: .trailing)
@@ -670,7 +698,7 @@ public struct RunePreferencesView: View {
                     title: settingsString(.language),
                     detail: settingsString(.settingsLanguageDetail)
                 ) {
-                    RuneToolbarPicker(title: "Language", selection: $interfaceLanguageRaw,
+                    RuneToolbarPicker(title: settingsString(.language), selection: $interfaceLanguageRaw,
                                       options: RuneLanguage.allCases.map { ($0.rawValue, $0.displayName) })
                     .frame(
                         width: RuneSettingsMetrics.compactMenuControlWidth,
@@ -680,11 +708,11 @@ public struct RunePreferencesView: View {
 
 
                 settingsControlRow(
-                    title: "Pinned tab symbol",
-                    detail: "Pinned log tabs stay first in the tab bar. Choose how they are marked."
+                    title: settingsString(.settingsPinnedTabSymbol),
+                    detail: settingsString(.settingsPinnedTabSymbolDetail)
                 ) {
-                    RuneToolbarPicker(title: "Pinned tab symbol", selection: $tabPinSymbolRaw,
-                                      options: RuneTabPinSymbol.allCases.map { ($0.rawValue, $0.title) })
+                    RuneToolbarPicker(title: settingsString(.settingsPinnedTabSymbol), selection: $tabPinSymbolRaw,
+                                      options: RuneTabPinSymbol.allCases.map { ($0.rawValue, $0.settingsTitle(interfaceLanguage)) })
                     .frame(
                         width: RuneSettingsMetrics.compactMenuControlWidth,
                         alignment: .trailing
@@ -707,14 +735,14 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsThemes),
             subtitle: settingsString(.settingsThemesSubtitle)
         ) {
-            settingsSection("Choose theme") {
+            settingsSection(settingsString(.settingsChooseTheme)) {
                 VStack(alignment: .leading, spacing: RuneSpacing.md) {
                     settingsGridRow {
                         VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                            Text("Recent")
+                            Text(settingsString(.settingsRecentThemes))
                                 .runeText(.body)
                                 .foregroundStyle(.runePrimary)
-                            Text("Current: \(selectedAppearanceTheme.title)")
+                            Text(settingsString(.settingsCurrentValue, ["value": selectedAppearanceTheme.localizedTitle(interfaceLanguage)]))
                                 .runeText(.micro)
                                 .foregroundStyle(
                                     selectedAppearanceTheme.palette?.secondaryText ?? Color.secondary
@@ -741,13 +769,13 @@ public struct RunePreferencesView: View {
                 }
             }
 
-            settingsSection("Custom themes") {
+            settingsSection(settingsString(.settingsCustomThemes)) {
                 settingsGridRow {
                     VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                        Text("Theme JSON files")
+                        Text(settingsString(.settingsThemeJSONFiles))
                             .runeText(.body)
                             .foregroundStyle(.runePrimary)
-                        Text("Create or add compatible theme files, then reload.")
+                        Text(settingsString(.settingsThemeJSONFilesDetail))
                             .runeText(.micro)
                             .foregroundStyle(.runeSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -806,24 +834,24 @@ public struct RunePreferencesView: View {
     private var themeOverflowMenu: some View {
         RuneToolbarMenu(fillsWidth: true) {
             if olderAppearanceThemes.isEmpty {
-                Text("No More Themes")
+                Text(settingsString(.settingsNoMoreThemes))
             } else {
                 ForEach(olderAppearanceThemes) { theme in
                     Button {
                         selectAppearanceTheme(theme.id)
                     } label: {
-                        Label(theme.title, systemImage: RuneThemePresentation(theme: theme).menuSymbol)
+                        Label(theme.localizedTitle(interfaceLanguage), systemImage: RuneThemePresentation(theme: theme).menuSymbol)
                     }
                 }
             }
         } label: {
             RuneSettingsMenuLabel(
-                title: "More Themes",
+                title: settingsString(.settingsMoreThemes),
                 systemImage: "paintpalette"
             )
             .frame(width: RuneSettingsMetrics.compactMenuControlWidth)
         }
-        .accessibilityLabel("More Themes")
+        .accessibilityLabel(settingsString(.settingsMoreThemes))
     }
 
     @ViewBuilder
@@ -858,33 +886,33 @@ public struct RunePreferencesView: View {
         Button {
             revealThemeTemplate()
         } label: {
-            Label("New Theme", systemImage: "doc.badge.plus")
+            Label(settingsString(.settingsNewTheme), systemImage: "doc.badge.plus")
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .accessibilityLabel("Create theme template")
-        .help("Create a starter theme JSON file. Existing template files are left untouched.")
+        .accessibilityLabel(settingsString(.settingsCreateThemeTemplate))
+        .help(settingsString(.settingsNewThemeHelp))
     }
 
     private var openThemesFolderButton: some View {
         Button {
             openThemesFolder()
         } label: {
-            Label("Open Folder", systemImage: "folder")
+            Label(settingsString(.settingsOpenFolder), systemImage: "folder")
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .help("Open Rune's custom theme folder.")
+        .help(settingsString(.settingsOpenThemesFolderHelp))
     }
 
     private var reloadThemesButton: some View {
         Button {
             reloadAppearanceThemes()
         } label: {
-            Label("Reload", systemImage: "arrow.clockwise")
+            Label(settingsString(.reload), systemImage: "arrow.clockwise")
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .help("Reload custom theme files from disk.")
+        .help(settingsString(.settingsReloadThemesHelp))
     }
 
     private var customThemeMoreMenu: some View {
@@ -892,23 +920,23 @@ public struct RunePreferencesView: View {
             Button {
                 openThemesFolder()
             } label: {
-                Label("Open Theme Folder", systemImage: "folder")
+                Label(settingsString(.settingsOpenThemeFolder), systemImage: "folder")
             }
 
             Button {
                 reloadAppearanceThemes()
             } label: {
-                Label("Reload Themes", systemImage: "arrow.clockwise")
+                Label(settingsString(.settingsReloadThemes), systemImage: "arrow.clockwise")
             }
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            Label(settingsString(.more), systemImage: "ellipsis.circle")
         }
         .buttonStyle(RuneToolbarButtonStyle())
-        .accessibilityLabel("More custom theme actions")
+        .accessibilityLabel(settingsString(.settingsMoreCustomThemeActions))
     }
 
     private var customThemesHelpText: String {
-        "Rune can load JSON theme files using supported editor theme color fields. Create a template, edit the colors, then reload."
+        settingsString(.settingsCustomThemesHelp)
     }
 
     private var displayThemesDirectoryPath: String {
@@ -968,6 +996,14 @@ public struct RunePreferencesView: View {
         RuneLocalizedStrings.shared.string(key, language: interfaceLanguage)
     }
 
+    private func settingsString(_ key: RuneLocalizedStringKey, _ arguments: [String: String]) -> String {
+        interfaceLanguage.text(key, arguments)
+    }
+
+    private func settingsString(_ key: RuneLocalizedPluralKey, count: Int) -> String {
+        interfaceLanguage.text(key, count: count)
+    }
+
     private static func recentThemesForDisplay(
         selectedThemeID: String,
         recentThemeIDs: [String],
@@ -993,45 +1029,45 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsKeyBindings),
             subtitle: settingsString(.settingsKeyBindingsSubtitle)
         ) {
-            settingsSection("Defaults") {
+            settingsSection(settingsString(.settingsDefaults)) {
                 settingsControlRow(
-                    title: "Default shortcuts",
-                    detail: "Mirrors common k9s mnemonics where Rune has an equivalent action. Command mode stays logical across keyboard layouts."
+                    title: settingsString(.settingsDefaultShortcuts),
+                    detail: settingsString(.settingsDefaultShortcutsDetail)
                 ) {
-                    Button("Reset to Default") {
+                    Button(settingsString(.settingsResetToDefault)) {
                         resetKeyBindingShortcuts()
                     }
                     .buttonStyle(RuneToolbarButtonStyle())
                 }
             }
 
-            settingsSection("Navigation") {
+            settingsSection(settingsString(.settingsNavigation)) {
                 settingsToggleRow(
-                    "Skip Cluster on Tab navigation from Sections",
-                    help: "Tab cycles Sections → middle panel → right panel → Sections without focusing the cluster list.",
+                    settingsString(.settingsSkipClusterOnTab),
+                    help: settingsString(.settingsSkipClusterOnTabHelp),
                     isOn: $skipClusterOnTabNavigationFromSections
                 )
             }
 
-            settingsSection("Actions") {
+            settingsSection(settingsString(.settingsActions)) {
                 ForEach(RuneKeyBindingAction.allCases) { action in
                     settingsGridRow {
                         VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                            Text(action.title)
+                            Text(action.localizedTitle(interfaceLanguage))
                                 .runeText(.body)
                                 .foregroundStyle(.runePrimary)
-                            Text(action.detail)
+                            Text(action.localizedDetail(interfaceLanguage))
                                 .runeText(.micro)
                                 .foregroundStyle(.runeSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             HStack(spacing: RuneSpacing.xs) {
-                                Text("Current: \(shortcut(for: action).displayValue)")
+                                Text(settingsString(.settingsCurrentValue, ["value": shortcut(for: action).displayValue]))
                                     .runeText(.micro)
                                     .foregroundStyle(.runeSecondary)
 
                                 if let conflict = conflictingAction(for: action) {
-                                    Text("Conflicts with \(conflict.title)")
+                                    Text(settingsString(.settingsShortcutConflict, ["action": conflict.localizedTitle(interfaceLanguage)]))
                                         .runeText(.micro)
                                         .foregroundStyle(.runeDanger)
                                 }
@@ -1041,22 +1077,22 @@ public struct RunePreferencesView: View {
                         HStack(spacing: RuneSpacing.tight) {
                             Toggle("⌘", isOn: shortcutCommandBinding(for: action))
                                 .toggleStyle(RuneToolbarToggleStyle(isIconOnly: true))
-                                .help("Require Command for this action")
+                                .help(settingsString(.settingsRequireCommandHelp))
 
                             Toggle("⌥", isOn: shortcutOptionBinding(for: action))
                                 .toggleStyle(RuneToolbarToggleStyle(isIconOnly: true))
-                                .help("Require Option for this action")
+                                .help(settingsString(.settingsRequireOptionHelp))
 
                             Toggle("⌃", isOn: shortcutControlBinding(for: action))
                                 .toggleStyle(RuneToolbarToggleStyle(isIconOnly: true))
-                                .help("Require Control for this action")
+                                .help(settingsString(.settingsRequireControlHelp))
 
                             Toggle("⇧", isOn: shortcutShiftBinding(for: action))
                                 .toggleStyle(RuneToolbarToggleStyle(isIconOnly: true))
-                                .help("Require Shift for this action")
+                                .help(settingsString(.settingsRequireShiftHelp))
 
-                            RuneToolbarPicker(title: "Key", selection: shortcutKeyBinding(for: action),
-                                              options: Self.availableShortcutKeys.map { ($0, Self.displayShortcutKey($0)) })
+                            RuneToolbarPicker(title: settingsString(.settingsShortcutKey), selection: shortcutKeyBinding(for: action),
+                                              options: Self.availableShortcutKeys.map { ($0, displayShortcutKey($0)) })
                             .frame(width: 96)
                         }
                     }
@@ -1071,15 +1107,15 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsLogs),
             subtitle: settingsString(.settingsLogsSubtitle)
         ) {
-            settingsSection("Timestamps") {
+            settingsSection(settingsString(.settingsTimestamps)) {
                 settingsToggleRow(
-                    "Show timestamps",
-                    help: "Start each line with the time Kubernetes recorded it, as kubectl logs --timestamps does. Logs from several pods or containers are always ordered by that time.",
+                    settingsString(.settingsShowTimestamps),
+                    help: settingsString(.settingsShowTimestampsHelp),
                     isOn: $logsShowTimestamps
                 )
             }
 
-            settingsSection("Custom log windows") {
+            settingsSection(settingsString(.settingsCustomLogWindows)) {
                 customLogPresetRow(
                     slot: .one,
                     modeRaw: $customOneModeRaw,
@@ -1098,34 +1134,34 @@ public struct RunePreferencesView: View {
                 )
             }
 
-            settingsSection("Export destination") {
+            settingsSection(settingsString(.settingsExportDestination)) {
                 settingsControlRow(
-                    title: "Default export folder",
-                    detail: "Used by Save to Export Folder and Save and Open actions."
+                    title: settingsString(.settingsDefaultExportFolder),
+                    detail: settingsString(.settingsDefaultExportFolderDetail)
                 ) {
                     exportFolderMenu
                 }
 
 
                 settingsControlRow(
-                    title: "Text exports",
-                    detail: "Choose which app opens .log, .txt, .yaml, .json, and terminal transcript exports."
+                    title: settingsString(.settingsTextExports),
+                    detail: settingsString(.settingsTextExportsDetail)
                 ) {
                     exportOpenerMenu(inklineRecommendation)
                 }
 
 
                 settingsControlRow(
-                    title: "Archive exports",
-                    detail: "Choose which app opens .zip log and transcript archives."
+                    title: settingsString(.settingsArchiveExports),
+                    detail: settingsString(.settingsArchiveExportsDetail)
                 ) {
                     exportOpenerMenu(quikZipRecommendation)
                 }
 
 
                 settingsToggleRow(
-                    "Privacy-safe export filenames",
-                    help: "Uses generic generated filenames for configured-folder exports instead of resource-derived names.",
+                    settingsString(.settingsPrivacySafeExportFilenames),
+                    help: settingsString(.settingsPrivacySafeExportFilenamesHelp),
                     isOn: $exportUsesPrivacySafeFilenames
                 )
             }
@@ -1137,54 +1173,54 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsSafety),
             subtitle: settingsString(.settingsSafetySubtitle)
         ) {
-            settingsSection("Write safety") {
+            settingsSection(settingsString(.settingsWriteSafety)) {
                 settingsToggleRow(
-                    "Require server dry-run before YAML apply",
-                    help: "Runs Kubernetes server-side validation before applying edited YAML. When off, Apply uses the existing direct write flow.",
+                    settingsString(.settingsRequireApplyDryRun),
+                    help: settingsString(.settingsRequireApplyDryRunHelp),
                     isOn: $requireApplyDryRun
                 )
 
                 settingsToggleRow(
-                    "Require copyable command display in confirmations",
-                    help: "Shows the equivalent command in write confirmations and keeps the copy command action available.",
+                    settingsString(.settingsRequireCopyableCommand),
+                    help: settingsString(.settingsRequireCopyableCommandHelp),
                     isOn: $requireCopyableCommand
                 )
 
                 settingsToggleRow(
-                    "Require production second confirmation",
-                    help: "Destructive actions in production-detected contexts require an extra review step before Rune sends the write.",
+                    settingsString(.settingsRequireProductionSecondConfirmation),
+                    help: settingsString(.settingsRequireProductionSecondConfirmationHelp),
                     isOn: $requireProductionSecondConfirmation
                 )
 
                 settingsToggleRow(
-                    "Palette destructive commands",
-                    help: "Opt-in only. Shows selected-resource destructive commands such as Delete in Command Palette. Running one only opens Rune's write confirmation; it never writes directly.",
+                    settingsString(.settingsPaletteDestructiveCommands),
+                    help: settingsString(.settingsPaletteDestructiveCommandsHelp),
                     isOn: $showDestructivePaletteCommands
                 )
             }
 
-            settingsSection("Rollback safety") {
+            settingsSection(settingsString(.settingsRollbackSafety)) {
                 settingsToggleRow(
-                    "Require rollout rollback dry-run when supported",
-                    help: "Rollout rollback workflows must validate the rollback plan with the Kubernetes API before execution when the API supports it.",
+                    settingsString(.settingsRequireRolloutDryRun),
+                    help: settingsString(.settingsRequireRolloutDryRunHelp),
                     isOn: $requireRolloutDryRun
                 )
 
                 settingsToggleRow(
-                    "Require Helm rollback dry-run when supported",
-                    help: "Helm rollback workflows must run a Helm dry-run first when the installed Helm version supports it.",
+                    settingsString(.settingsRequireHelmDryRun),
+                    help: settingsString(.settingsRequireHelmDryRunHelp),
                     isOn: $requireHelmDryRun
                 )
 
                 settingsToggleRow(
-                    "Show rollback plan before execution",
-                    help: "Displays the target resource, namespace, revision, affected pods when available, and copyable command before rollback.",
+                    settingsString(.settingsShowRollbackPlan),
+                    help: settingsString(.settingsShowRollbackPlanHelp),
                     isOn: $showRollbackPlan
                 )
 
                 settingsToggleRow(
-                    "Require post-action verification",
-                    help: "After write or rollback actions, Rune refreshes and verifies the resulting resource state when supported.",
+                    settingsString(.settingsRequirePostActionVerification),
+                    help: settingsString(.settingsRequirePostActionVerificationHelp),
                     isOn: $requirePostActionVerification
                 )
             }
@@ -1196,33 +1232,33 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsDiagnostics),
             subtitle: settingsString(.settingsDiagnosticsSubtitle)
         ) {
-            settingsSection("Error messages") {
+            settingsSection(settingsString(.settingsErrorMessages)) {
                 settingsToggleRow(
-                    "Always expand error messages",
-                    help: "Show the whole error from Kubernetes instead of its first line. You can always open or copy it either way.",
+                    settingsString(.settingsAlwaysExpandErrors),
+                    help: settingsString(.settingsAlwaysExpandErrorsHelp),
                     isOn: $errorDetailsAlwaysExpanded
                 )
             }
 
-            settingsSection("Diagnostics logging") {
+            settingsSection(settingsString(.settingsDiagnosticsLogging)) {
                 settingsToggleRow(
-                    "Diagnostics logging",
-                    help: "Writes diagnostics to system log and command runner log categories.",
+                    settingsString(.settingsDiagnosticsLogging),
+                    help: settingsString(.settingsDiagnosticsLoggingHelp),
                     isOn: $diagnosticsLogging
                 )
             }
 
-            settingsSection("Verbose trace") {
+            settingsSection(settingsString(.settingsVerboseTrace)) {
                 settingsToggleRow(
-                    "Verbose debug trace (file)",
-                    help: "Appends detailed Kubernetes load traces to Application Support/Rune/Logs/debug-trace.log.",
+                    settingsString(.settingsVerboseDebugTrace),
+                    help: settingsString(.settingsVerboseDebugTraceHelp, ["path": "Application Support/Rune/Logs/debug-trace.log"]),
                     isOn: $verboseDebugTrace
                 )
 
 
                 settingsGridRow {
                     VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                        Text("Log file")
+                        Text(settingsString(.settingsLogFile))
                             .runeText(.body)
                             .foregroundStyle(.runePrimary)
                         Text(displayDebugTraceFilePath)
@@ -1245,30 +1281,31 @@ public struct RunePreferencesView: View {
             title: settingsString(.settingsPerformance),
             subtitle: settingsString(.settingsPerformanceSubtitle)
         ) {
-            settingsSection("Background prefetch") {
+            settingsSection(settingsString(.settingsBackgroundPrefetch)) {
                 settingsToggleRow(
-                    "Background prefetch other contexts",
-                    help: "Allows bounded background warming of overview cache for non-selected contexts.",
+                    settingsString(.settingsBackgroundPrefetchOtherContexts),
+                    help: settingsString(.settingsBackgroundPrefetchOtherContextsHelp),
                     isOn: $backgroundPrefetchOtherContexts
                 )
             }
 
-            settingsSection("Terminal") {
+            settingsSection(settingsString(.terminal)) {
                 RuneSettingsIntegerLimitEditor(
-                    title: "Scrollback",
+                    title: settingsString(.settingsScrollback),
                     value: $terminalScrollbackLineLimit,
-                    valueSuffix: "lines",
+                    valueSuffix: settingsString(.settingsUnitLines),
+                    valueCount: .settingsLinesCount,
                     step: 5_000,
                     placeholder: "60000",
                     defaultValue: RuneSettingsKeys.terminalScrollbackLineLimitDefault,
-                    detail: "Keeps recent shell output bounded while preserving the latest context for long-running sessions.",
+                    detail: settingsString(.settingsScrollbackDetail),
                     normalize: RuneSettingsKeys.clampedTerminalScrollbackLineLimit
                 )
 
 
                 settingsToggleRow(
-                    "Record command history",
-                    help: "Keeps shell commands run in pod terminals for the Commands tab, on this Mac only. Turning it off clears the list and saves nothing until it is on again.",
+                    settingsString(.settingsRecordCommandHistory),
+                    help: settingsString(.settingsRecordCommandHistoryHelp),
                     isOn: Binding(
                         get: { terminalCommandHistoryEnabled },
                         set: { UserDefaults.standard.runeTerminalCommandHistoryEnabled = $0 }
@@ -1277,39 +1314,42 @@ public struct RunePreferencesView: View {
 
 
                 RuneSettingsIntegerLimitEditor(
-                    title: "Command history",
+                    title: settingsString(.settingsCommandHistory),
                     value: $terminalCommandHistoryLimit,
-                    valueSuffix: "commands",
+                    valueSuffix: settingsString(.settingsUnitCommands),
+                    valueCount: .settingsCommandsCount,
                     step: 25,
                     placeholder: "50",
                     defaultValue: RuneSettingsKeys.terminalCommandHistoryLimitDefault,
-                    detail: "Shell commands kept for the Terminal's Commands tab, newest first, saved on this Mac only. A line is kept when it was typed at a shell prompt ending in $, # or %; answers to a program's question and hidden input are not. Commands can still contain secrets: 0 keeps none and clears the list.",
+                    detail: settingsString(.settingsCommandHistoryDetail),
                     normalize: RuneSettingsKeys.clampedTerminalCommandHistoryLimit
                 )
                 .disabled(!terminalCommandHistoryEnabled)
             }
 
-            settingsSection("Memory") {
+            settingsSection(settingsString(.settingsMemory)) {
                 RuneSettingsIntegerLimitEditor(
-                    title: "Log cache",
+                    title: settingsString(.settingsLogCache),
                     value: $sessionLogCacheEntryLimit,
-                    valueSuffix: "resources",
+                    valueSuffix: settingsString(.settingsUnitResources),
+                    valueCount: .settingsResourcesCount,
                     step: 16,
                     placeholder: "128",
                     defaultValue: RuneSettingsKeys.sessionLogCacheEntryLimitDefault,
-                    detail: "Controls how many resources keep logs ready for fast switching. The cache keeps up to 64 MiB total and evicts the least recently used entries first.",
+                    detail: settingsString(.settingsLogCacheDetail),
                     normalize: RuneSettingsKeys.clampedSessionLogCacheEntryLimit
                 )
 
 
                 RuneSettingsIntegerLimitEditor(
-                    title: "YAML undo",
+                    title: settingsString(.settingsYAMLUndo),
                     value: $resourceYAMLUndoSnapshotLimit,
-                    valueSuffix: "snapshots",
+                    valueSuffix: settingsString(.settingsUnitSnapshots),
+                    valueCount: .settingsSnapshotsCount,
                     step: 8,
                     placeholder: "64",
                     defaultValue: RuneSettingsKeys.resourceYAMLUndoSnapshotLimitDefault,
-                    detail: "Controls how many manifest edit states Rune keeps for local undo in the YAML editor. Type any larger value for high-memory machines.",
+                    detail: settingsString(.settingsYAMLUndoDetail),
                     normalize: RuneSettingsKeys.clampedResourceYAMLUndoSnapshotLimit
                 )
             }
@@ -1338,40 +1378,42 @@ public struct RunePreferencesView: View {
 
         settingsGridRow {
             settingRowLabel(
-                title: "Custom \(slot.ordinal)",
-                detail: "\(summary). Shown in every log-window menu."
+                title: settingsString(.settingsCustomLogPresetTitle, ["number": "\(slot.ordinal)"]),
+                detail: settingsString(.settingsCustomLogPresetDetail, ["summary": summary])
             )
         } control: {
             HStack(spacing: RuneSpacing.xs) {
-                RuneToolbarPicker(title: "Type", selection: mode,
-                                  options: RuneCustomLogPresetMode.allCases.map { ($0, $0 == .lines ? "Lines" : "Time") })
+                RuneToolbarPicker(title: settingsString(.settingsCustomLogPresetType), selection: mode,
+                                  options: RuneCustomLogPresetMode.allCases.map {
+                                      ($0, settingsString($0 == .lines ? .settingsLogPresetLines : .settingsLogPresetTime))
+                                  })
                 .frame(width: 80)
 
                 if mode.wrappedValue == .lines {
-                    TextField("Lines", text: lines, prompt: Text("5000"))
+                    TextField(settingsString(.settingsLogPresetLines), text: lines, prompt: Text("5000"))
                         .labelsHidden()
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .runeText(.body).monospacedDigit()
                         .multilineTextAlignment(.trailing)
                         .frame(width: 72)
-                        .help("Digits only. Use All logs in the log-window menu to load logs since the beginning.")
+                        .help(settingsString(.settingsLogPresetLinesHelp))
 
                     // As wide as the unit menu in the time row, so both rows line up
                     // within the 260 pt control column.
-                    Text("lines")
+                    Text(settingsString(.settingsUnitLines))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                         .frame(width: 92, alignment: .leading)
                 } else {
-                    TextField("Time", text: timeValue, prompt: Text("15"))
+                    TextField(settingsString(.settingsLogPresetTime), text: timeValue, prompt: Text("15"))
                         .labelsHidden()
                         .textFieldStyle(RuneControlTextFieldStyle())
                         .runeText(.body).monospacedDigit()
                         .multilineTextAlignment(.trailing)
                         .frame(width: 72)
 
-                    RuneToolbarPicker(title: "Unit", selection: unit,
-                                      options: RuneCustomLogPresetTimeUnit.allCases.map { ($0, $0.title) })
+                    RuneToolbarPicker(title: settingsString(.settingsLogPresetUnit), selection: unit,
+                                      options: RuneCustomLogPresetTimeUnit.allCases.map { ($0, $0.settingsTitle(interfaceLanguage)) })
                     .frame(width: 92)
                 }
             }
@@ -1388,9 +1430,11 @@ public struct RunePreferencesView: View {
         switch mode {
         case .lines:
             let normalizedLines = max(1, lines)
-            return "\(normalizedLines) lines"
+            return settingsString(.settingsLinesCount, count: normalizedLines)
         case .time:
-            return "Last \(timeUnit.shortTitle(amount: timeValue))"
+            return settingsString(.logPresetLastDuration, [
+                "duration": timeUnit.logRangeShortTitle(amount: timeValue, interfaceLanguage)
+            ])
         }
     }
 
@@ -1400,7 +1444,7 @@ public struct RunePreferencesView: View {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
+        panel.prompt = settingsString(.settingsChoose)
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
@@ -1427,24 +1471,24 @@ public struct RunePreferencesView: View {
             Button {
                 chooseExportFolder()
             } label: {
-                Label("Choose Folder…", systemImage: "folder.badge.plus")
+                Label(settingsString(.settingsChooseFolder), systemImage: "folder.badge.plus")
             }
 
             if !exportFolderDisplayName.isEmpty {
                 Divider()
-                Button("Clear Folder", role: .destructive) {
+                Button(settingsString(.settingsClearFolder), role: .destructive) {
                     clearExportFolder()
                 }
             }
         } label: {
             RuneSettingsMenuLabel(
-                title: exportFolderDisplayName.isEmpty ? "Not configured" : exportFolderDisplayName,
+                title: exportFolderDisplayName.isEmpty ? settingsString(.settingsNotConfigured) : exportFolderDisplayName,
                 systemImage: "folder"
             )
         }
         .frame(maxWidth: .infinity)
-        .accessibilityLabel("Default export folder")
-        .accessibilityValue(exportFolderDisplayName.isEmpty ? "Not configured" : exportFolderDisplayName)
+        .accessibilityLabel(settingsString(.settingsDefaultExportFolder))
+        .accessibilityValue(exportFolderDisplayName.isEmpty ? settingsString(.settingsNotConfigured) : exportFolderDisplayName)
     }
 
     private func chooseExportOpener(for kind: ConfiguredExportFileKind) {
@@ -1453,7 +1497,7 @@ public struct RunePreferencesView: View {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.application]
-        panel.prompt = "Choose"
+        panel.prompt = settingsString(.settingsChoose)
 
         guard panel.runModal() == .OK,
               let url = panel.url,
@@ -1479,7 +1523,7 @@ public struct RunePreferencesView: View {
                 setExportOpenerBundleIdentifier("", for: recommendation.kind)
             } label: {
                 Label(
-                    "System Default",
+                    settingsString(.settingsSystemDefault),
                     systemImage: selectedBundleIdentifier.isEmpty ? "checkmark.circle.fill" : "macwindow"
                 )
             }
@@ -1502,7 +1546,7 @@ public struct RunePreferencesView: View {
             Button {
                 chooseExportOpener(for: recommendation.kind)
             } label: {
-                Label("Choose Application…", systemImage: "plus.app")
+                Label(settingsString(.settingsChooseApplication), systemImage: "plus.app")
             }
         } label: {
             RuneSettingsMenuLabel(
@@ -1511,7 +1555,9 @@ public struct RunePreferencesView: View {
             )
         }
         .frame(maxWidth: .infinity)
-        .accessibilityLabel(recommendation.kind == .plainText ? "Text export opener" : "Archive export opener")
+        .accessibilityLabel(settingsString(
+            recommendation.kind == .plainText ? .settingsTextExportOpener : .settingsArchiveExportOpener
+        ))
         .accessibilityValue(exportOpenerDisplayName(for: recommendation))
     }
 
@@ -1554,7 +1600,7 @@ public struct RunePreferencesView: View {
 
     private func exportOpenerDisplayName(for recommendation: ExportOpenerRecommendation) -> String {
         let bundleIdentifier = exportOpenerBundleIdentifier(for: recommendation.kind)
-        guard !bundleIdentifier.isEmpty else { return "System Default" }
+        guard !bundleIdentifier.isEmpty else { return settingsString(.settingsSystemDefault) }
 
         if let detected = detectedExportOpener(for: recommendation.kind),
            detected.bundleIdentifier == bundleIdentifier {
@@ -1565,7 +1611,7 @@ public struct RunePreferencesView: View {
             return appURL.deletingPathExtension().lastPathComponent
         }
 
-        return "Selected application"
+        return settingsString(.settingsSelectedApplication)
     }
 
     private func applicationURL(named appName: String) -> URL? {
@@ -1729,22 +1775,22 @@ public struct RunePreferencesView: View {
             Button {
                 revealDebugTraceLogInFinder()
             } label: {
-                Label("Reveal in Finder", systemImage: "folder")
+                Label(settingsString(.settingsRevealInFinder), systemImage: "folder")
             }
 
             Divider()
 
-            Button("Clear Debug Trace", role: .destructive) {
+            Button(settingsString(.settingsClearDebugTrace), role: .destructive) {
                 DebugTraceWriter.clear()
             }
         } label: {
             RuneSettingsMenuLabel(
-                title: "Manage Log",
+                title: settingsString(.settingsManageLog),
                 systemImage: "doc.text.magnifyingglass"
             )
         }
         .frame(maxWidth: .infinity)
-        .accessibilityLabel("Manage debug trace log")
+        .accessibilityLabel(settingsString(.settingsManageDebugTraceLog))
     }
 
     private func revealDebugTraceLogInFinder() {
@@ -1764,9 +1810,11 @@ public struct RunePreferencesView: View {
         let result = RuneCacheMaintenance.clearDiskCaches()
         NotificationCenter.default.post(name: .runeCachesDidClear, object: nil)
         if result.failedCount == 0 {
-            cacheClearStatus = "Cleared \(result.removedCount) cache path\(result.removedCount == 1 ? "" : "s"). Reload view data to repopulate."
+            cacheClearStatus = settingsString(.settingsCacheClearedPaths, count: result.removedCount)
         } else {
-            cacheClearStatus = "Cleared \(result.removedCount), failed \(result.failedCount). Close and reopen Rune if paths stay locked."
+            cacheClearStatus = settingsString(.settingsCacheClearedWithFailures, [
+                "removed": "\(result.removedCount)", "failed": "\(result.failedCount)"
+            ])
         }
     }
 
@@ -1886,13 +1934,35 @@ public struct RunePreferencesView: View {
         Array("abcdefghijklmnopqrstuvwxyz0123456789").map(String.init) + ["[", "]", "/", ".", ":", "?", "left", "right"]
     }
 
-    private static func displayShortcutKey(_ key: String) -> String {
-        key.rangeOfCharacter(from: .alphanumerics) != nil ? key.uppercased() : key
+    private func displayShortcutKey(_ key: String) -> String {
+        switch key {
+        case "left": return settingsString(.settingsShortcutKeyLeft)
+        case "right": return settingsString(.settingsShortcutKeyRight)
+        default: return key.rangeOfCharacter(from: .alphanumerics) != nil ? key.uppercased() : key
+        }
     }
 
     private static func loadKeyBindingShortcuts() -> [RuneKeyBindingAction: RuneKeyboardShortcut] {
         Dictionary(uniqueKeysWithValues: RuneKeyBindingAction.allCases.map {
             ($0, UserDefaults.standard.runeKeyBindingShortcut(for: $0))
         })
+    }
+}
+
+/// Whether a settings button's title fits the row's control column, at the
+/// interface font size; rows put a button that doesn't under their text.
+private struct RuneSettingsButtonFit<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: (_ fits: Bool) -> Content
+    @Environment(\.runeInterfaceFontSize) private var fontSize
+
+    var body: some View {
+        content(fits)
+    }
+
+    private var fits: Bool {
+        let font = NSFont.systemFont(ofSize: fontSize - 1, weight: .medium)
+        let width = (title as NSString).size(withAttributes: [.font: font]).width
+        return width + RuneSpacing.md <= RuneSettingsMetrics.rowControlColumnWidth
     }
 }

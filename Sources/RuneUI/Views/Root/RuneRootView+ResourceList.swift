@@ -11,7 +11,7 @@ extension RuneRootView {
         action: @escaping (ClusterResourceSummary?) -> Void
     ) -> some View {
         resourceListGate(
-            kindTitle: viewModel.state.selectedWorkloadKind.title,
+            kindTitle: viewModel.state.selectedWorkloadKind.localizedTitle(appString),
             visibleCount: resources.count
         ) {
             AppKitGenericResourceListView(
@@ -75,7 +75,8 @@ extension RuneRootView {
             kindTitle: kindTitle,
             filterQuery: viewModel.state.resourceSearchQuery,
             scopeDescription: scopeDescription ?? resourceListScopeDescription,
-            freshness: currentResourceListFreshness
+            freshness: currentResourceListFreshness,
+            language: interfaceLanguage
         )
 
         switch presentation {
@@ -88,11 +89,11 @@ extension RuneRootView {
                 action: action.map { action in
                     switch action {
                     case .clearFilter:
-                        return RuneContentStateAction("Clear Filter", systemImage: "xmark.circle") {
+                        return RuneContentStateAction(appString(.clearFilter), systemImage: "xmark.circle") {
                             viewModel.setResourceSearchQuery("")
                         }
                     case .retry:
-                        return RuneContentStateAction("Retry", systemImage: "arrow.clockwise") {
+                        return RuneContentStateAction(appString(.retry), systemImage: "arrow.clockwise") {
                             viewModel.refreshCurrentView(debounced: false)
                         }
                     }
@@ -103,17 +104,22 @@ extension RuneRootView {
 
     var resourceListScopeDescription: String {
         let namespace = viewModel.state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
-        return namespace.isEmpty ? "the current namespace scope" : "namespace \(namespace)"
+        return namespace.isEmpty
+            ? appString(.resourceListScopeCurrentNamespace)
+            : interfaceLanguage.text(.resourceListScopeNamespace, ["namespace": namespace])
     }
 
     var operatorResourceScopeDescription: String {
         let focusDescription = viewModel.operatorResourceFocus == .all
-            ? "operator resources"
-            : "the \(viewModel.operatorResourceFocus.title) focus"
+            ? appString(.resourceListScopeOperatorResources)
+            : interfaceLanguage.text(.resourceListScopeOperatorFocus, ["focus": viewModel.operatorResourceFocus.title])
         let namespaceDescription = viewModel.state.isHelmAllNamespaces
-            ? "all namespaces"
+            ? appString(.resourceListScopeAllNamespaces)
             : resourceListScopeDescription
-        return "\(focusDescription) in \(namespaceDescription)"
+        return interfaceLanguage.text(
+            .resourceListScopeFocusInNamespaces,
+            ["focus": focusDescription, "namespaces": namespaceDescription]
+        )
     }
 
     var currentResourceListCounts: (visible: Int, total: Int)? {
@@ -175,9 +181,9 @@ extension RuneRootView {
 
     func resourceListCountText(visible: Int, total: Int) -> String {
         if visible != total {
-            return "\(visible) of \(total)"
+            return interfaceLanguage.text(.resourceListVisibleOfTotal, ["visible": "\(visible)", "total": "\(total)"])
         }
-        return "\(total) \(total == 1 ? "resource" : "resources")"
+        return interfaceLanguage.text(.resourceCount, count: total)
     }
 
     var currentResourceListScopeLabel: String {
@@ -185,12 +191,12 @@ extension RuneRootView {
         case .events:
             return currentNamespaceScopeLabel
         case .helm:
-            return viewModel.state.isHelmAllNamespaces ? "All namespaces" : currentNamespaceScopeLabel
+            return viewModel.state.isHelmAllNamespaces ? appString(.allNamespaces) : currentNamespaceScopeLabel
         case .overview, .terminal:
-            return "Cluster scope"
+            return appString(.resourceListClusterScope)
         default:
             if !viewModel.state.selectedWorkloadKind.isNamespaced {
-                return "Cluster scope"
+                return appString(.resourceListClusterScope)
             }
             return currentNamespaceScopeLabel
         }
@@ -204,12 +210,12 @@ extension RuneRootView {
         case .events, .helm, .overview, .terminal:
             return nil
         default:
-            return viewModel.state.selectedWorkloadKind.isNamespaced ? nil : "Cluster scope"
+            return viewModel.state.selectedWorkloadKind.isNamespaced ? nil : appString(.resourceListClusterScope)
         }
     }
 
     var currentNamespaceScopeLabel: String {
         let namespace = viewModel.state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
-        return namespace.isEmpty ? "Namespace scope" : namespace
+        return namespace.isEmpty ? appString(.namespaceScope) : namespace
     }
 }

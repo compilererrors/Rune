@@ -47,25 +47,25 @@ public enum AuthDoctorEntryActionResolver {
         switch check.id {
         case "pod-list", "rbac-pods-list":
             return .init(
-                title: "Open Pods",
+                title: openPodsTitle,
                 systemImage: "cube.box",
-                help: "Open the Pods list for the active namespace.",
+                help: text(.authDoctorOpenPodsHelp),
                 destination: .resource(section: .workloads, kind: .pod)
             )
 
         case "pod-logs" where hasPodTarget:
             return .init(
-                title: "Open Logs",
+                title: text(.authDoctorOpenLogs),
                 systemImage: "doc.text.magnifyingglass",
-                help: "Open logs for a pod in the active namespace.",
+                help: text(.authDoctorOpenPodLogsHelp),
                 destination: .podLogs
             )
 
         case "pod-logs":
             return .init(
-                title: "Open Pods",
+                title: openPodsTitle,
                 systemImage: "cube.box",
-                help: "Open the Pods list first, then choose a pod to inspect logs.",
+                help: text(.authDoctorOpenPodsForLogsHelp),
                 destination: .resource(section: .workloads, kind: .pod)
             )
 
@@ -74,22 +74,22 @@ public enum AuthDoctorEntryActionResolver {
                 verb: "get",
                 resource: "pods",
                 subresource: "log",
-                help: "Open the RBAC Can I simulator for pod log access in the active namespace."
+                help: text(.authDoctorCanIPodLogsHelp)
             )
 
         case "rbac-pod-logs" where hasPodTarget:
             return .init(
-                title: "Open Logs",
+                title: text(.authDoctorOpenLogs),
                 systemImage: "doc.text.magnifyingglass",
-                help: "Open logs for a pod in the active namespace.",
+                help: text(.authDoctorOpenPodLogsHelp),
                 destination: .podLogs
             )
 
         case "rbac-pod-logs":
             return .init(
-                title: "Open Pods",
+                title: openPodsTitle,
                 systemImage: "cube.box",
-                help: "Open the Pods list first, then choose a pod to inspect logs.",
+                help: text(.authDoctorOpenPodsForLogsHelp),
                 destination: .resource(section: .workloads, kind: .pod)
             )
 
@@ -98,22 +98,22 @@ public enum AuthDoctorEntryActionResolver {
                 verb: "create",
                 resource: "pods",
                 subresource: "exec",
-                help: "Open the RBAC Can I simulator for pod exec access in the active namespace."
+                help: text(.authDoctorCanIPodExecHelp)
             )
 
         case "rbac-pod-exec" where hasPodTarget:
             return .init(
-                title: "Open Exec",
+                title: text(.authDoctorOpenExec),
                 systemImage: "terminal",
-                help: "Open the pod exec panel for a pod in the active namespace.",
+                help: text(.authDoctorOpenExecHelp),
                 destination: .podExec
             )
 
         case "rbac-pod-exec":
             return .init(
-                title: "Open Pods",
+                title: openPodsTitle,
                 systemImage: "cube.box",
-                help: "Open the Pods list first, then choose a pod for exec.",
+                help: text(.authDoctorOpenPodsForExecHelp),
                 destination: .resource(section: .workloads, kind: .pod)
             )
 
@@ -122,38 +122,38 @@ public enum AuthDoctorEntryActionResolver {
                 verb: "create",
                 resource: "pods",
                 subresource: "portforward",
-                help: "Open the RBAC Can I simulator for pod port-forward access in the active namespace."
+                help: text(.authDoctorCanIPortForwardHelp)
             )
 
         case "rbac-port-forward" where hasPodTarget:
             return .init(
-                title: "Open Port Forward",
+                title: text(.authDoctorOpenPortForward),
                 systemImage: "arrow.left.and.right",
-                help: "Open port-forward controls for a pod in the active namespace.",
+                help: text(.authDoctorOpenPortForwardHelp),
                 destination: .podPortForward
             )
 
         case "rbac-port-forward":
             return .init(
-                title: "Open Pods",
+                title: openPodsTitle,
                 systemImage: "cube.box",
-                help: "Open the Pods list first, then choose a pod for port-forwarding.",
+                help: text(.authDoctorOpenPodsForPortForwardHelp),
                 destination: .resource(section: .workloads, kind: .pod)
             )
 
         case "namespace", "namespace-list":
             return .init(
-                title: "Open Workloads",
+                title: text(.authDoctorOpenWorkloads),
                 systemImage: "cube.box",
-                help: "Open the namespace-scoped workloads view for the active context.",
+                help: text(.authDoctorOpenWorkloadsHelp),
                 destination: .resource(section: .workloads, kind: .pod)
             )
 
         case "kubeconfig", "kubeconfig-files", "contexts", "selected-context", "context-namespace", "auth-provider-profile":
             return .init(
-                title: "Review Config",
+                title: text(.authDoctorReviewConfig),
                 systemImage: "doc.text.magnifyingglass",
-                help: "Open the kubeconfig import review in Add Cluster.",
+                help: text(.authDoctorReviewConfigHelp),
                 destination: .kubeconfigReview
             )
 
@@ -194,37 +194,37 @@ public enum AuthDoctorEntryActionResolver {
         switch check.id {
         case "kubeconfig", "kubeconfig-files", "contexts", "selected-context", "context-namespace", "auth-provider-profile":
             return (
-                title: "Kubeconfig Docs",
+                title: text(.authDoctorKubeconfigDocs),
                 systemImage: "doc.text.magnifyingglass",
-                help: "Open official Kubernetes kubeconfig guidance for reviewing context and cluster access.",
+                help: text(.authDoctorKubeconfigDocsHelp),
                 url: url
             )
         case let id where execAuthDocumentationCheckIDs.contains(id):
             return (
-                title: "Exec Auth Docs",
+                title: text(.authDoctorExecAuthDocs),
                 systemImage: "key.viewfinder",
-                help: "Open official Kubernetes exec credential plugin guidance for provider login and token refresh issues.",
+                help: text(.authDoctorExecAuthDocsHelp),
                 url: url
             )
         case "oidc-token-profile":
             return (
-                title: "OIDC Auth Docs",
+                title: text(.authDoctorOIDCAuthDocs),
                 systemImage: "person.badge.key",
-                help: "Open official Kubernetes authentication guidance for OIDC token expiry and refresh issues.",
+                help: text(.authDoctorOIDCAuthDocsHelp),
                 url: url
             )
         case "api-auth", "client-certificate-auth":
             return (
-                title: "Auth Docs",
+                title: text(.authDoctorAuthDocs),
                 systemImage: "person.badge.key",
-                help: "Open official Kubernetes authentication guidance for credential rejection and client identity issues.",
+                help: text(.authDoctorAuthDocsHelp),
                 url: url
             )
         case "transport", "proxy-profile", "custom-ca-profile":
             return (
-                title: "API Access Docs",
+                title: text(.authDoctorAPIAccessDocs),
                 systemImage: "network.badge.shield.half.filled",
-                help: "Open official Kubernetes API access guidance for DNS, proxy, and TLS troubleshooting.",
+                help: text(.authDoctorAPIAccessDocsHelp),
                 url: url
             )
         case "api-authorization",
@@ -234,44 +234,44 @@ public enum AuthDoctorEntryActionResolver {
              "rbac-pod-exec",
              "rbac-port-forward":
             return (
-                title: "RBAC Docs",
+                title: text(.authDoctorRBACDocs),
                 systemImage: "person.2.badge.gearshape",
-                help: "Open official Kubernetes RBAC guidance for denied or partial access.",
+                help: text(.authDoctorRBACDocsHelp),
                 url: url
             )
         case let id where id.hasPrefix("rbac-") && AuthDoctorRBACPreflightTarget.target(forCheckID: id) != nil:
             return (
-                title: "RBAC Docs",
+                title: text(.authDoctorRBACDocs),
                 systemImage: "person.2.badge.gearshape",
-                help: "Open official Kubernetes RBAC guidance for denied list access.",
+                help: text(.authDoctorRBACListDocsHelp),
                 url: url
             )
         case "namespace", "namespace-list":
             return (
-                title: "Namespace Docs",
+                title: text(.authDoctorNamespaceDocs),
                 systemImage: "square.grid.3x3",
-                help: "Open official Kubernetes namespace guidance.",
+                help: text(.authDoctorNamespaceDocsHelp),
                 url: url
             )
         case "pod-logs":
             return (
-                title: "Logs Docs",
+                title: text(.authDoctorLogsDocs),
                 systemImage: "doc.text.magnifyingglass",
-                help: "Open official Kubernetes log access guidance.",
+                help: text(.authDoctorLogsDocsHelp),
                 url: url
             )
         case "pod-list":
             return (
-                title: "Pod Docs",
+                title: text(.authDoctorPodDocs),
                 systemImage: "cube.box",
-                help: "Open official Kubernetes pod guidance.",
+                help: text(.authDoctorPodDocsHelp),
                 url: url
             )
         default:
             return (
-                title: "Docs",
+                title: text(.authDoctorDocs),
                 systemImage: "book",
-                help: "Open official Kubernetes documentation for this check.",
+                help: text(.authDoctorDocsHelp),
                 url: url
             )
         }
@@ -286,49 +286,49 @@ public enum AuthDoctorEntryActionResolver {
         let normalized = message.lowercased()
         if normalized.contains("aws") || normalized.contains("eks") {
             return (
-                title: "EKS Login Docs",
+                title: text(.authDoctorEKSLoginDocs),
                 systemImage: "key.viewfinder",
-                help: "Open Amazon EKS kubeconfig and AWS CLI login guidance.",
+                help: text(.authDoctorEKSLoginDocsHelp),
                 url: URL(string: "https://docs.aws.amazon.com/eks/latest/userguide/create-kubeconfig.html")!
             )
         }
         if normalized.contains("gcloud") || normalized.contains("gke-gcloud-auth-plugin") || normalized.contains("gke") {
             return (
-                title: "GKE Login Docs",
+                title: text(.authDoctorGKELoginDocs),
                 systemImage: "key.viewfinder",
-                help: "Open Google Kubernetes Engine kubectl access and auth plugin guidance.",
+                help: text(.authDoctorGKELoginDocsHelp),
                 url: URL(string: "https://cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl")!
             )
         }
         if normalized.contains("az") || normalized.contains("aks") || normalized.contains("kubelogin") {
             return (
-                title: "AKS Login Docs",
+                title: text(.authDoctorAKSLoginDocs),
                 systemImage: "key.viewfinder",
-                help: "Open Azure Kubernetes Service kubelogin authentication guidance.",
+                help: text(.authDoctorAKSLoginDocsHelp),
                 url: URL(string: "https://learn.microsoft.com/en-us/azure/aks/kubelogin-authentication")!
             )
         }
         if normalized.contains("doctl") || normalized.contains("doks") || normalized.contains("digitalocean") {
             return (
-                title: "DOKS Login Docs",
+                title: text(.authDoctorDOKSLoginDocs),
                 systemImage: "key.viewfinder",
-                help: "Open DigitalOcean Kubernetes cluster connection guidance.",
+                help: text(.authDoctorDOKSLoginDocsHelp),
                 url: URL(string: "https://docs.digitalocean.com/products/kubernetes/how-to/connect-to-cluster/")!
             )
         }
         if normalized.contains("rancher") {
             return (
-                title: "Rancher Kubeconfig Docs",
+                title: text(.authDoctorRancherKubeconfigDocs),
                 systemImage: "key.viewfinder",
-                help: "Open Rancher kubeconfig and kubectl access guidance.",
+                help: text(.authDoctorRancherKubeconfigDocsHelp),
                 url: URL(string: "https://ranchermanager.docs.rancher.com/how-to-guides/new-user-guides/manage-clusters/access-clusters/use-kubectl-and-kubeconfig")!
             )
         }
         if normalized.contains("openshift") || normalized.contains(" oc ") || normalized.contains("oc ") {
             return (
-                title: "OpenShift CLI Docs",
+                title: text(.authDoctorOpenShiftCLIDocs),
                 systemImage: "key.viewfinder",
-                help: "Open Red Hat OpenShift CLI guidance.",
+                help: text(.authDoctorOpenShiftCLIDocsHelp),
                 url: URL(string: "https://docs.redhat.com/en/documentation/openshift_container_platform/4.17/html/cli_tools/openshift-cli-oc")!
             )
         }
@@ -337,9 +337,9 @@ public enum AuthDoctorEntryActionResolver {
 
     private static func rbacCanIAction(for target: AuthDoctorRBACPreflightTarget) -> AuthDoctorEntryResolution {
         AuthDoctorEntryResolution(
-            title: "Check RBAC",
+            title: text(.authDoctorCheckRBAC),
             systemImage: "person.badge.key",
-            help: "Open the RBAC Can I simulator with this denied access check prefilled.",
+            help: text(.authDoctorCheckRBACHelp),
             destination: .rbacCanIPreset(
                 verb: target.verb,
                 resource: target.resource,
@@ -357,7 +357,7 @@ public enum AuthDoctorEntryActionResolver {
         help: String
     ) -> AuthDoctorEntryResolution {
         AuthDoctorEntryResolution(
-            title: "Check RBAC",
+            title: text(.authDoctorCheckRBAC),
             systemImage: "person.badge.key",
             help: help,
             destination: .rbacCanIPreset(
@@ -368,6 +368,15 @@ public enum AuthDoctorEntryActionResolver {
                 scope: .namespace
             )
         )
+    }
+
+    private static func text(_ key: RuneLocalizedStringKey) -> String {
+        RuneLanguage.current.text(key)
+    }
+
+    private static var openPodsTitle: String {
+        let language = RuneLanguage.current
+        return language.text(.authDoctorOpenKind, ["kind": KubeResourceKind.pod.localizedTitle { language.text($0) }])
     }
 
     public static func documentationURL(for check: RuneHealthCheck) -> URL? {

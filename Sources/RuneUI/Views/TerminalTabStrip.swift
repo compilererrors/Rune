@@ -197,6 +197,7 @@ struct TerminalTabAccessoryButton: View {
     /// For toggles (the favourite star): exposed as a selected state.
     var isSelected: Bool? = nil
     let action: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         Button(action: action) {
@@ -212,7 +213,7 @@ struct TerminalTabAccessoryButton: View {
         .buttonStyle(RuneCompactButtonStyle())
         .help(accessibilityLabel)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isSelected.map { $0 ? "Selected" : "Not selected" } ?? "")
+        .accessibilityValue(isSelected.map { language.text($0 ? .selected : .notSelected) } ?? "")
         .accessibilityAddTraits(isSelected == true ? .isSelected : [])
     }
 }

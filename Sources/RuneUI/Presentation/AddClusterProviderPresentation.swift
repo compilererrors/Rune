@@ -175,16 +175,16 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
     }
 
     var credentialSectionTitle: String {
-        guard executionMode == .nativeOnly else { return "Credentials" }
+        guard executionMode == .nativeOnly else { return RuneLanguage.current.text(.addClusterCredentials) }
         switch provider {
         case .aks:
-            return "Service principal"
+            return RuneLanguage.current.text(.addClusterServicePrincipal)
         case .eks:
-            return "Access keys"
+            return RuneLanguage.current.text(.addClusterAccessKeys)
         case .gke:
-            return "Service account"
+            return RuneLanguage.current.text(.addClusterServiceAccount)
         case .local:
-            return "Credentials"
+            return RuneLanguage.current.text(.addClusterCredentials)
         }
     }
 
@@ -192,11 +192,11 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
         guard executionMode == .nativeOnly else { return "" }
         switch provider {
         case .aks:
-            return "Uses the cluster name, resource group and subscription ID above. Complete these credentials only for this optional method; the secret is stored only in Keychain."
+            return RuneLanguage.current.text(.addClusterAKSCredentialsDescription)
         case .eks:
-            return "Uses the cluster name and region above. The session token is needed only for temporary credentials; secrets are stored only in Keychain."
+            return RuneLanguage.current.text(.addClusterEKSCredentialsDescription)
         case .gke:
-            return "Uses the cluster details above. Choose a service-account JSON document stored only in Keychain."
+            return RuneLanguage.current.text(.addClusterGKECredentialsDescription)
         case .local:
             return ""
         }
@@ -204,24 +204,24 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
 
     var compactSubtitle: String {
         if provider == .local {
-            return "Local kubeconfig"
+            return RuneLanguage.current.text(.addClusterLocalKubeconfig)
         }
         switch executionMode {
         case .externalCLI:
-            return "Automatic CLI setup"
+            return RuneLanguage.current.text(.addClusterAutomaticCLISetup)
         case .nativeOnly:
-            return "Kubeconfig + auth"
+            return RuneLanguage.current.text(.addClusterKubeconfigAndAuth)
         }
     }
 
     var localCLISetupDescription: String {
         switch provider {
         case .aks:
-            return "Install Azure CLI and sign in on this Mac. Rune uses that local session; no Rune account or server is needed."
+            return RuneLanguage.current.text(.addClusterAKSLocalSetup)
         case .eks:
-            return "Install AWS CLI v2. For IAM Identity Center, configure SSO once, then sign in with the same profile you enter above. No Rune account or server is needed."
+            return RuneLanguage.current.text(.addClusterEKSLocalSetup)
         case .gke:
-            return "Install Google Cloud CLI and the GKE auth plugin, then sign in on this Mac. Rune uses that local session; no Rune account or server is needed."
+            return RuneLanguage.current.text(.addClusterGKELocalSetup)
         case .local:
             return ""
         }
@@ -257,7 +257,7 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
         }
         return AddClusterProviderAction(
             .importKubeconfig,
-            title: "Import kubeconfig…",
+            title: RuneLanguage.current.text(.addClusterImportKubeconfig),
             systemImage: "doc.badge.plus"
         )
     }
@@ -274,7 +274,7 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
             guard action.id == .importKubeconfig else { return action }
             return AddClusterProviderAction(
                 .importKubeconfig,
-                title: "Import another…",
+                title: RuneLanguage.current.text(.addClusterImportAnother),
                 systemImage: action.systemImage
             )
         }
@@ -315,40 +315,41 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
     private static func externalCLIPresentation(
         provider: AddClusterProviderIdentifier
     ) -> AddClusterProviderPresentation {
+        let language = RuneLanguage.current
         let fields: [AddClusterProviderField]
         let subtitle: String
         let note: String
 
         switch provider {
         case .aks:
-            subtitle = "Azure CLI · automatic kubeconfig"
-            note = "Uses your signed-in Azure CLI. Rune creates, validates, and opens the kubeconfig for review automatically."
+            subtitle = language.text(.addClusterCLIAutomaticKubeconfig, ["cli": "Azure CLI"])
+            note = language.text(.addClusterSignedInCLINote, ["cli": "Azure CLI"])
             fields = [
-                AddClusterProviderField(.clusterName, title: "Cluster name", isRequired: true),
-                AddClusterProviderField(.resourceGroup, title: "Resource group", isRequired: true),
+                AddClusterProviderField(.clusterName, title: language.text(.addClusterFieldClusterName), isRequired: true),
+                AddClusterProviderField(.resourceGroup, title: language.text(.addClusterFieldResourceGroup), isRequired: true),
                 AddClusterProviderField(
                     .subscription,
-                    title: "Subscription ID or name",
+                    title: language.text(.addClusterFieldSubscriptionIDOrName),
                     isRequired: false,
-                    helpText: "Optional for Azure CLI. Service-principal import requires a subscription ID."
+                    helpText: language.text(.addClusterSubscriptionHelp)
                 )
             ]
         case .eks:
-            subtitle = "AWS CLI · automatic kubeconfig"
-            note = "Uses your configured AWS CLI profile. Rune creates, validates, and opens the kubeconfig for review automatically."
+            subtitle = language.text(.addClusterCLIAutomaticKubeconfig, ["cli": "AWS CLI"])
+            note = language.text(.addClusterEKSNote)
             fields = [
-                AddClusterProviderField(.clusterName, title: "Cluster name", isRequired: true),
-                AddClusterProviderField(.region, title: "Region", isRequired: true),
-                AddClusterProviderField(.profile, title: "AWS profile", isRequired: false),
-                AddClusterProviderField(.roleARN, title: "Role ARN", isRequired: false)
+                AddClusterProviderField(.clusterName, title: language.text(.addClusterFieldClusterName), isRequired: true),
+                AddClusterProviderField(.region, title: language.text(.addClusterFieldRegion), isRequired: true),
+                AddClusterProviderField(.profile, title: language.text(.addClusterFieldAWSProfile), isRequired: false),
+                AddClusterProviderField(.roleARN, title: language.text(.addClusterFieldRoleARN), isRequired: false)
             ]
         case .gke:
-            subtitle = "Google Cloud CLI · automatic kubeconfig"
-            note = "Uses your signed-in Google Cloud CLI. Rune creates, validates, and opens the kubeconfig for review automatically."
+            subtitle = language.text(.addClusterCLIAutomaticKubeconfig, ["cli": "Google Cloud CLI"])
+            note = language.text(.addClusterSignedInCLINote, ["cli": "Google Cloud CLI"])
             fields = [
-                AddClusterProviderField(.clusterName, title: "Cluster name", isRequired: true),
-                AddClusterProviderField(.location, title: "Location, region or zone", isRequired: true),
-                AddClusterProviderField(.projectID, title: "Project ID", isRequired: true)
+                AddClusterProviderField(.clusterName, title: language.text(.addClusterFieldClusterName), isRequired: true),
+                AddClusterProviderField(.location, title: language.text(.addClusterFieldLocation), isRequired: true),
+                AddClusterProviderField(.projectID, title: language.text(.addClusterFieldProjectID), isRequired: true)
             ]
         case .local:
             return localPresentation(mode: .externalCLI)
@@ -365,14 +366,14 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
             fields: fields,
             primaryAction: AddClusterProviderAction(
                 .runExternalCLI,
-                title: "Add cluster",
+                title: language.text(.addClusterAddCluster),
                 systemImage: "icloud.and.arrow.down"
             ),
             utilityActions: [
-                AddClusterProviderAction(.importKubeconfig, title: "Import file…", systemImage: "doc.badge.plus"),
-                AddClusterProviderAction(.copyExternalCommand, title: "Copy", systemImage: "doc.on.doc"),
-                AddClusterProviderAction(.refreshContexts, title: "Refresh", systemImage: "arrow.clockwise"),
-                AddClusterProviderAction(.runAuthDoctor, title: "Doctor", systemImage: "stethoscope")
+                AddClusterProviderAction(.importKubeconfig, title: language.text(.addClusterImportFile), systemImage: "doc.badge.plus"),
+                AddClusterProviderAction(.copyExternalCommand, title: language.text(.copy), systemImage: "doc.on.doc"),
+                AddClusterProviderAction(.refreshContexts, title: language.text(.refresh), systemImage: "arrow.clockwise"),
+                AddClusterProviderAction(.runAuthDoctor, title: language.text(.addClusterDoctor), systemImage: "stethoscope")
             ],
             showsCommandDetails: true,
             requiresCompatibleImportedContext: false
@@ -383,6 +384,7 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
         provider: AddClusterProviderIdentifier,
         isNativeProfileConnected _: Bool
     ) -> AddClusterProviderPresentation {
+        let language = RuneLanguage.current
         let fields: [AddClusterProviderField]
         let subtitle: String
         let note: String
@@ -390,68 +392,68 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
 
         switch provider {
         case .aks:
-            subtitle = "Kubeconfig and optional cloud access"
-            note = "Start with kubeconfig. Service-principal credentials are needed only if you choose the optional native method below."
+            subtitle = language.text(.addClusterNativeSubtitle)
+            note = language.text(.addClusterAKSNativeNote)
             fields = [
-                AddClusterProviderField(.clusterName, title: "Cluster name", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.resourceGroup, title: "Resource group", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.subscription, title: "Subscription ID", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.azureTenantID, title: "Tenant ID", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.azureClientID, title: "Client ID", requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.clusterName, title: language.text(.addClusterFieldClusterName), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.resourceGroup, title: language.text(.addClusterFieldResourceGroup), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.subscription, title: language.text(.addClusterFieldSubscriptionID), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.azureTenantID, title: language.text(.addClusterFieldTenantID), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.azureClientID, title: language.text(.addClusterFieldClientID), requirement: .requiredForOptionalMethod),
                 AddClusterProviderField(
                     .azureClientSecret,
-                    title: "Client secret",
+                    title: language.text(.addClusterFieldClientSecret),
                     requirement: .requiredForOptionalMethod,
                     input: .secureText
                 )
             ]
             primaryAction = AddClusterProviderAction(
                 .importKubeconfig,
-                title: "Import kubeconfig…",
+                title: language.text(.addClusterImportKubeconfig),
                 systemImage: "doc.badge.plus"
             )
         case .eks:
-            subtitle = "Kubeconfig and optional cloud access"
-            note = "Start with kubeconfig. AWS access keys are needed only if you choose the optional native method below."
+            subtitle = language.text(.addClusterNativeSubtitle)
+            note = language.text(.addClusterEKSNativeNote)
             fields = [
-                AddClusterProviderField(.clusterName, title: "Cluster name", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.region, title: "Region", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.awsAccessKeyID, title: "Access key ID", requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.clusterName, title: language.text(.addClusterFieldClusterName), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.region, title: language.text(.addClusterFieldRegion), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.awsAccessKeyID, title: language.text(.addClusterFieldAccessKeyID), requirement: .requiredForOptionalMethod),
                 AddClusterProviderField(
                     .awsSecretAccessKey,
-                    title: "Secret access key",
+                    title: language.text(.addClusterFieldSecretAccessKey),
                     requirement: .requiredForOptionalMethod,
                     input: .secureText
                 ),
                 AddClusterProviderField(
                     .awsSessionToken,
-                    title: "Session token",
+                    title: language.text(.addClusterFieldSessionToken),
                     isRequired: false,
                     input: .secureText
                 )
             ]
             primaryAction = AddClusterProviderAction(
                 .importKubeconfig,
-                title: "Import kubeconfig…",
+                title: language.text(.addClusterImportKubeconfig),
                 systemImage: "doc.badge.plus"
             )
         case .gke:
-            subtitle = "Kubeconfig and optional cloud access"
-            note = "Start with kubeconfig. A Google service account is needed only if you choose the optional native method below."
+            subtitle = language.text(.addClusterNativeSubtitle)
+            note = language.text(.addClusterGKENativeNote)
             fields = [
-                AddClusterProviderField(.clusterName, title: "Cluster name", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.location, title: "Location, region or zone", requirement: .requiredForOptionalMethod),
-                AddClusterProviderField(.projectID, title: "Project ID", requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.clusterName, title: language.text(.addClusterFieldClusterName), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.location, title: language.text(.addClusterFieldLocation), requirement: .requiredForOptionalMethod),
+                AddClusterProviderField(.projectID, title: language.text(.addClusterFieldProjectID), requirement: .requiredForOptionalMethod),
                 AddClusterProviderField(
                     .googleServiceAccountJSON,
-                    title: "Credentials JSON",
+                    title: language.text(.addClusterFieldCredentialsJSON),
                     requirement: .requiredForOptionalMethod,
                     input: .sensitiveJSONFile
                 )
             ]
             primaryAction = AddClusterProviderAction(
                 .importKubeconfig,
-                title: "Import kubeconfig…",
+                title: language.text(.addClusterImportKubeconfig),
                 systemImage: "doc.badge.plus"
             )
         case .local:
@@ -464,31 +466,31 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
             utilityActions = [
                 AddClusterProviderAction(
                     .runNativeImport,
-                    title: "Import with service principal",
+                    title: language.text(.addClusterImportWithServicePrincipal),
                     systemImage: "key.fill"
                 ),
-                AddClusterProviderAction(.refreshContexts, title: "Refresh", systemImage: "arrow.clockwise"),
-                AddClusterProviderAction(.runAuthDoctor, title: "Doctor", systemImage: "stethoscope")
+                AddClusterProviderAction(.refreshContexts, title: language.text(.refresh), systemImage: "arrow.clockwise"),
+                AddClusterProviderAction(.runAuthDoctor, title: language.text(.addClusterDoctor), systemImage: "stethoscope")
             ]
         case .eks:
             utilityActions = [
                 AddClusterProviderAction(
                     .runNativeImport,
-                    title: "Import with access keys",
+                    title: language.text(.addClusterImportWithAccessKeys),
                     systemImage: "key.fill"
                 ),
-                AddClusterProviderAction(.refreshContexts, title: "Refresh", systemImage: "arrow.clockwise"),
-                AddClusterProviderAction(.runAuthDoctor, title: "Doctor", systemImage: "stethoscope")
+                AddClusterProviderAction(.refreshContexts, title: language.text(.refresh), systemImage: "arrow.clockwise"),
+                AddClusterProviderAction(.runAuthDoctor, title: language.text(.addClusterDoctor), systemImage: "stethoscope")
             ]
         case .gke:
             utilityActions = [
                 AddClusterProviderAction(
                     .chooseServiceAccountJSON,
-                    title: "Import with service account…",
+                    title: language.text(.addClusterImportWithServiceAccount),
                     systemImage: "key.fill"
                 ),
-                AddClusterProviderAction(.refreshContexts, title: "Refresh", systemImage: "arrow.clockwise"),
-                AddClusterProviderAction(.runAuthDoctor, title: "Doctor", systemImage: "stethoscope")
+                AddClusterProviderAction(.refreshContexts, title: language.text(.refresh), systemImage: "arrow.clockwise"),
+                AddClusterProviderAction(.runAuthDoctor, title: language.text(.addClusterDoctor), systemImage: "stethoscope")
             ]
         case .local:
             utilityActions = []
@@ -512,28 +514,29 @@ struct AddClusterProviderPresentation: Sendable, Equatable {
     private static func localPresentation(
         mode: AddClusterProviderExecutionMode
     ) -> AddClusterProviderPresentation {
-        AddClusterProviderPresentation(
+        let language = RuneLanguage.current
+        return AddClusterProviderPresentation(
             provider: .local,
             executionMode: mode,
             title: AddClusterProviderIdentifier.local.title,
             shortTitle: AddClusterProviderIdentifier.local.shortTitle,
             subtitle: "kind, k3s, k3d, minikube, Docker, OpenShift",
-            note: "Imports kubeconfig written by a local cluster tool. Rune can copy setup commands but does not run them from this screen.",
+            note: language.text(.addClusterLocalNote),
             symbolName: AddClusterProviderIdentifier.local.symbolName,
             fields: [],
             primaryAction: AddClusterProviderAction(
                 .importKubeconfig,
-                title: "Import…",
+                title: language.text(.addClusterImport),
                 systemImage: "doc.badge.plus"
             ),
             utilityActions: [
                 AddClusterProviderAction(
                     .copyLocalSetupCommand,
-                    title: "Copy",
+                    title: language.text(.copy),
                     systemImage: "doc.on.doc"
                 ),
-                AddClusterProviderAction(.refreshContexts, title: "Refresh", systemImage: "arrow.clockwise"),
-                AddClusterProviderAction(.runAuthDoctor, title: "Doctor", systemImage: "stethoscope")
+                AddClusterProviderAction(.refreshContexts, title: language.text(.refresh), systemImage: "arrow.clockwise"),
+                AddClusterProviderAction(.runAuthDoctor, title: language.text(.addClusterDoctor), systemImage: "stethoscope")
             ],
             showsCommandDetails: true,
             requiresCompatibleImportedContext: false
@@ -547,7 +550,7 @@ extension AddClusterProviderIdentifier {
         case .aks: return "Microsoft AKS"
         case .eks: return "Amazon EKS"
         case .gke: return "Google GKE"
-        case .local: return "Local Cluster"
+        case .local: return RuneLanguage.current.text(.addClusterLocalCluster)
         }
     }
 
@@ -556,7 +559,7 @@ extension AddClusterProviderIdentifier {
         case .aks: return "AKS"
         case .eks: return "EKS"
         case .gke: return "GKE"
-        case .local: return "Local"
+        case .local: return RuneLanguage.current.text(.addClusterLocal)
         }
     }
 

@@ -7,10 +7,10 @@ final class RuneSettingsRowStyleTests: XCTestCase {
         let source = try preferencesSource()
         // Hand-built row labels used a bold title and a different description size.
         XCTAssertFalse(source.contains("Text(title)\n                    .runeInterfaceFont(weight: .semibold)"), "limit rows")
-        XCTAssertFalse(source.contains("Text(\"Recent\")\n                                .runeInterfaceFont(weight: .semibold)"), "theme picker row")
-        XCTAssertFalse(source.contains("Text(\"Theme JSON files\")\n                            .runeInterfaceFont(weight: .semibold)"), "custom themes row")
-        XCTAssertFalse(source.contains("Text(action.title)\n                                .runeText(.microEmphasis)"), "key binding rows")
-        XCTAssertFalse(source.contains("Text(\"Log file\")\n                            .runeText(.microEmphasis)"), "debug trace file row")
+        XCTAssertFalse(source.contains("Text(settingsString(.settingsRecentThemes))\n                                .runeInterfaceFont(weight: .semibold)"), "theme picker row")
+        XCTAssertFalse(source.contains("Text(settingsString(.settingsThemeJSONFiles))\n                            .runeInterfaceFont(weight: .semibold)"), "custom themes row")
+        XCTAssertFalse(source.contains("Text(action.localizedTitle(interfaceLanguage))\n                                .runeText(.microEmphasis)"), "key binding rows")
+        XCTAssertFalse(source.contains("Text(settingsString(.settingsLogFile))\n                            .runeText(.microEmphasis)"), "debug trace file row")
         XCTAssertFalse(source.contains(".runeInterfaceFont(relativeSize: -1)\n                    .foregroundStyle(.runeSecondary)\n                    .fixedSize(horizontal: false, vertical: true)"), "limit row descriptions")
     }
 
@@ -18,7 +18,7 @@ final class RuneSettingsRowStyleTests: XCTestCase {
         let source = try preferencesSource()
         let editor = try block(from: "struct RuneSettingsIntegerLimitEditor: View {", to: "private var normalizedValue: Int", in: source)
         let field = try XCTUnwrap(editor.range(of: "TextField(title, value: normalizedBinding"))
-        let stepper = try XCTUnwrap(editor.range(of: "Stepper(\"Adjust \\(title)\""))
+        let stepper = try XCTUnwrap(editor.range(of: "Stepper(language.text(.settingsLimitAdjust, [\"title\": title])"))
         let suffix = try XCTUnwrap(editor.range(of: "Text(valueSuffix)"))
         XCTAssertLessThan(field.lowerBound, stepper.lowerBound)
         XCTAssertLessThan(stepper.lowerBound, suffix.lowerBound, "the stepper follows the field, then the unit")
@@ -26,7 +26,7 @@ final class RuneSettingsRowStyleTests: XCTestCase {
 
     func testDebugTraceFileShowsAShortSingleLinePath() throws {
         let source = try preferencesSource()
-        let row = try block(from: "Text(\"Log file\")", to: "debugTraceManagementMenu", in: source)
+        let row = try block(from: "Text(settingsString(.settingsLogFile))", to: "debugTraceManagementMenu", in: source)
         XCTAssertTrue(row.contains("displayDebugTraceFilePath"), "the path starts with ~ like the themes folder")
         XCTAssertTrue(row.contains(".lineLimit(1)"))
     }

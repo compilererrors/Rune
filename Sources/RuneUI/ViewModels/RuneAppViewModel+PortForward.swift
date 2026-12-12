@@ -17,7 +17,7 @@ extension RuneAppViewModel {
             guard let service = state.selectedService else { return }
             target = (.service, service.name)
         case .deployment, .statefulSet, .daemonSet, .job, .cronJob, .replicaSet, .horizontalPodAutoscaler, .endpoint, .ingress, .configMap, .secret, .node, .persistentVolumeClaim, .persistentVolume, .storageClass, .networkPolicy, .event, .serviceAccount, .role, .roleBinding, .clusterRole, .clusterRoleBinding:
-            state.setError(RuneError.invalidInput(message: "Port-forward is only supported for Pod or Service right now."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.portForwardUnsupportedKind)))
             return
         }
 
@@ -43,7 +43,7 @@ extension RuneAppViewModel {
         scope explicitScope: PortForwardStartScope? = nil
     ) {
         guard let scope = explicitScope ?? currentPortForwardStartScope() else {
-            state.setError(RuneError.invalidInput(message: "Select a Kubernetes context before starting port-forward."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.portForwardSelectContextFirst)))
             return
         }
         let navigationGeneration = deferredSelectionRestoreGeneration
@@ -53,8 +53,8 @@ extension RuneAppViewModel {
         Task {
             var portForwardRowsOwnError = false
             do {
-                let localPort = try parsePort(localPortInput, fieldName: "local port")
-                let remotePort = try parsePort(remotePortInput, fieldName: "remote port")
+                let localPort = try parsePort(localPortInput, fieldName: RuneLanguage.current.text(.portForwardFieldLocalPort))
+                let remotePort = try parsePort(remotePortInput, fieldName: RuneLanguage.current.text(.portForwardFieldRemotePort))
                 let address = normalizedPortForwardAddress(addressInput)
 
                 if let existing = activePortForwardSession(contextName: scope.context.name, address: address, localPort: localPort) {
@@ -70,7 +70,10 @@ extension RuneAppViewModel {
                                 remotePort: remotePort,
                                 address: address,
                                 status: .failed,
-                                lastMessage: "Local port \(address):\(localPort) is already used by \(existing.resourceLabel). Stop that row or choose another local port."
+                                lastMessage: RuneLanguage.current.text(.portForwardLocalPortInUse, [
+                                    "endpoint": "\(address):\(localPort)",
+                                    "resource": existing.resourceLabel
+                                ])
                             )
                         )
                     }
@@ -234,7 +237,7 @@ extension RuneAppViewModel {
         guard let scope = portForwardRetryScope(for: session) else {
             state.setError(
                 RuneError.invalidInput(
-                    message: "Cannot retry port-forward outside its original active context and namespace. Switch to that scope or start a new port-forward in the intended scope."
+                    message: RuneLanguage.current.text(.portForwardRetryOutsideScope)
                 )
             )
             return
@@ -262,7 +265,7 @@ extension RuneAppViewModel {
                 remotePort: session.remotePort,
                 address: session.address,
                 status: .stopped,
-                lastMessage: "Port-forward stopped."
+                lastMessage: RuneLanguage.current.text(.portForwardStoppedMessage)
             )
         )
         updatePortForwardStartingState()
@@ -286,7 +289,7 @@ extension RuneAppViewModel {
 
     public func openPortForwardInBrowser(_ session: PortForwardSession) {
         guard let url = session.browserURL else {
-            state.setError(RuneError.invalidInput(message: "Port-forward is not connected yet."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.portForwardNotConnectedYet)))
             return
         }
 

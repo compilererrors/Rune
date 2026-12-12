@@ -146,7 +146,7 @@ extension RuneAppViewModel {
                     } catch {
                         self.preservePendingLastAppStateRestoreAfterFailure()
                         guard !Self.isBenignCancellationError(error) else { return }
-                        self.diagnostics.log("bootstrap background snapshot failed: \(error.localizedDescription)")
+                        self.diagnostics.log("bootstrap background snapshot failed: \(error.runeSupportDescription)")
                         self.state.setError(error)
                     }
                 }
@@ -179,7 +179,7 @@ extension RuneAppViewModel {
                     self.diagnostics.trace("kubeconfig", "manual sync superseded")
                     return
                 }
-                self.diagnostics.log("manual kubeconfig sync failed: \(error.localizedDescription)")
+                self.diagnostics.log("manual kubeconfig sync failed: \(error.runeSupportDescription)")
                 self.state.setError(error)
             }
         }
@@ -389,7 +389,7 @@ extension RuneAppViewModel {
                     )
                 } catch {
                     guard !Self.isBenignCancellationError(error) else { continue }
-                    self.diagnostics.log("kubeconfig watch sync failed: \(error.localizedDescription)")
+                    self.diagnostics.log("kubeconfig watch sync failed: \(error.runeSupportDescription)")
                     // Said once for a file as it is now: the same file is not
                     // loaded again until it changes.
                     self.state.setError(error)

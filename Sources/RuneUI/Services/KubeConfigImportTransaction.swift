@@ -138,18 +138,17 @@ struct KubeConfigImportTransaction {
 
             var issues = validated.issues
             if unsafeSkipDuplicateContextCount > 0 {
-                let contextLabel = unsafeSkipDuplicateContextCount == 1 ? "context" : "contexts"
                 issues.append(KubeConfigImportIssue(
                     id: "skip-duplicate-dependent-name-conflict",
                     severity: .error,
-                    message: "Skip duplicate would bind \(unsafeSkipDuplicateContextCount) new \(contextLabel) to earlier loaded cluster or user definitions. Choose Update existing or Import as copy."
+                    message: RuneLanguage.current.text(.kubeConfigImportSkipDuplicateConflict, count: unsafeSkipDuplicateContextCount)
                 ))
             }
             if hadDuplicateConflicts {
                 issues.append(KubeConfigImportIssue(
                     id: "duplicate-policy-applied",
                     severity: .warning,
-                    message: "\(choice.title) will be applied when this import is confirmed."
+                    message: RuneLanguage.current.text(.kubeConfigImportDuplicatePolicyApplied, ["choice": choice.title])
                 ))
             }
             resolvedReviews.append(KubeConfigImportReview(
@@ -199,28 +198,23 @@ struct KubeConfigImportTransaction {
             issues.append(KubeConfigImportIssue(
                 id: "duplicate-existing-contexts",
                 severity: .error,
-                message: countMessage(conflicts.contexts, singular: "context name", plural: "context names")
+                message: RuneLanguage.current.text(.kubeConfigImportDuplicateContextNames, count: conflicts.contexts)
             ))
         }
         if conflicts.clusters > 0 {
             issues.append(KubeConfigImportIssue(
                 id: "duplicate-existing-clusters",
                 severity: .error,
-                message: countMessage(conflicts.clusters, singular: "cluster name", plural: "cluster names")
+                message: RuneLanguage.current.text(.kubeConfigImportDuplicateClusterNames, count: conflicts.clusters)
             ))
         }
         if conflicts.users > 0 {
             issues.append(KubeConfigImportIssue(
                 id: "duplicate-existing-users",
                 severity: .error,
-                message: countMessage(conflicts.users, singular: "user name", plural: "user names")
+                message: RuneLanguage.current.text(.kubeConfigImportDuplicateUserNames, count: conflicts.users)
             ))
         }
         return issues
-    }
-
-    private static func countMessage(_ count: Int, singular: String, plural: String) -> String {
-        let label = count == 1 ? singular : plural
-        return "\(count) \(label) conflicts with another loaded or selected kubeconfig. Choose how Rune should resolve it."
     }
 }

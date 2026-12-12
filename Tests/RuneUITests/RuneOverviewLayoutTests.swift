@@ -73,9 +73,9 @@ final class RuneOverviewLayoutTests: XCTestCase {
         )
 
         XCTAssertTrue(design.contains(".frame(width: 18, height: 18, alignment: .center)"))
-        XCTAssertTrue(overview.contains("RuneSectionHeader(\n                            \"Pod Health\""))
-        XCTAssertTrue(signals.contains("RuneSectionHeader(\n                \"Cluster Signals\""))
-        XCTAssertTrue(events.contains("RuneSectionHeader(\n                \"Recent Events\""))
+        XCTAssertTrue(overview.contains("RuneSectionHeader(\n                            interfaceLanguage.text(.overviewPodHealth)"))
+        XCTAssertTrue(signals.contains("RuneSectionHeader(\n                language.text(.clusterSignals)"))
+        XCTAssertTrue(events.contains("RuneSectionHeader(\n                language.text(.overviewRecentEvents)"))
         XCTAssertTrue(overview.contains("RuneBadgeFlowLayout("))
     }
 

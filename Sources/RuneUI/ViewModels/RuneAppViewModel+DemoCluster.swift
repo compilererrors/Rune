@@ -9,7 +9,7 @@ import RuneStore
 extension RuneAppViewModel {
     public func loadDemoCluster() {
         guard UserDefaults.standard.runeEnableDemoCluster else {
-            state.setError(RuneError.invalidInput(message: "Demo cluster is disabled in Settings."))
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.demoClusterDisabledInSettings)))
             return
         }
 
@@ -58,7 +58,7 @@ extension RuneAppViewModel {
             RuneSnapshotFreshness(
                 status: .live,
                 updatedAt: Date(),
-                message: "In-memory demo cluster loaded. No Kubernetes API calls are made."
+                message: RuneLanguage.current.text(.demoClusterLoaded)
             )
         )
     }
@@ -240,7 +240,7 @@ extension RuneAppViewModel {
         state.setOperatorResources(operatorResources)
         state.markResourceListsLive(
             RuneResourceListFamily.allCases,
-            message: "In-memory demo cluster loaded. No Kubernetes API calls are made."
+            message: RuneLanguage.current.text(.demoClusterLoaded)
         )
         state.setOverviewSnapshot(
             pods: pods,

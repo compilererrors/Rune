@@ -6,15 +6,16 @@ import SwiftUI
 
 extension RuneRootView {
     var productionBanner: some View {
-        RuneHeaderCapsule(
-            "Production context active",
+        let productionText = interfaceLanguage.text(.productionContextActive)
+        return RuneHeaderCapsule(
+            productionText,
             role: .status,
             systemImage: "exclamationmark.triangle.fill",
             tint: RuneSemanticColorRole.danger.color(in: activeAppearanceTheme.palette),
             foregroundColor: RuneSemanticColorRole.danger.color(in: activeAppearanceTheme.palette),
             fill: RuneSemanticColorRole.danger.color(in: activeAppearanceTheme.palette).opacity(0.16),
-            helpText: "Production context active",
-            accessibilityLabel: "Production context active"
+            helpText: productionText,
+            accessibilityLabel: productionText
         )
     }
 
@@ -67,7 +68,7 @@ extension RuneRootView {
         HStack(spacing: RuneSpacing.xs) {
             Image(systemName: viewModel.isProductionContext ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
                 .foregroundStyle(viewModel.isProductionContext ? RuneTextStyle.danger : .success)
-            Text(viewModel.isProductionContext ? "Production context active" : "Non-production context")
+            Text(interfaceLanguage.text(viewModel.isProductionContext ? .productionContextActive : .nonProductionContext))
                 .runeText(.microEmphasis)
             Spacer()
             HStack(spacing: RuneSpacing.tight) {
@@ -77,7 +78,7 @@ extension RuneRootView {
                     .lineLimit(1)
             }
             .help(viewModel.state.snapshotFreshness.message)
-            Text(viewModel.state.isReadOnlyMode ? "Read-only" : "Read/Write")
+            Text(interfaceLanguage.text(viewModel.state.isReadOnlyMode ? .readOnlyBadge : .readWriteBadge))
                 .runeText(.micro, weight: .bold)
                 .padding(.horizontal, RuneSpacing.xs)
                 .frame(height: 28)
@@ -94,15 +95,15 @@ extension RuneRootView {
                 Image(systemName: "square.and.pencil")
                     .foregroundStyle(.runeWarning)
                 VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                    Text("Manual namespace mode")
+                    Text(interfaceLanguage.text(.manualNamespaceMode))
                         .runeText(.microEmphasis)
-                    Text(viewModel.state.namespaceAccessWarning ?? "You cannot list namespaces, but you can work in a namespace manually.")
+                    Text(viewModel.state.namespaceAccessWarning ?? interfaceLanguage.text(.namespaceListForbiddenManualMode))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Enter Namespace...") {
+                Button(interfaceLanguage.text(.enterNamespaceMenu)) {
                     manualNamespaceInput = viewModel.state.selectedNamespace
                     isManualNamespaceSheetPresented = true
                 }
@@ -118,8 +119,8 @@ extension RuneRootView {
         if shouldReserveAuthDoctorPanel {
             let hasChecks = !viewModel.state.authDoctorChecks.isEmpty
             let runLabel = viewModel.state.isRunningAuthDoctor
-                ? "Running..."
-                : (hasChecks ? "Run Again" : "Run Auth Doctor")
+                ? interfaceLanguage.text(.authDoctorRunningButton)
+                : interfaceLanguage.text(hasChecks ? .authDoctorRunAgain : .menuRunAuthDoctor)
 
             VStack(alignment: .leading, spacing: RuneSpacing.inset) {
                 authDoctorHeader(runLabel: runLabel)
@@ -132,7 +133,7 @@ extension RuneRootView {
                             Image(systemName: "checkmark.shield")
                                 .foregroundStyle(.runeSecondary)
                                 .frame(width: 16)
-                            Text("Run Auth Doctor to check kubeconfig, context auth, namespace access, logs, and RBAC before troubleshooting workloads.")
+                            Text(interfaceLanguage.text(.authDoctorEmptyDetail))
                                 .runeText(.micro)
                                 .foregroundStyle(.runeSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -167,17 +168,17 @@ extension RuneRootView {
 
     var authDoctorDisclosureButton: some View {
         RuneDisclosureRow(
-            "Auth Doctor",
+            interfaceLanguage.text(.authDoctor),
             isExpanded: isAuthDoctorPanelExpanded,
             fillsAvailableWidth: false,
-            help: isAuthDoctorPanelExpanded ? "Collapse Auth Doctor output" : "Expand Auth Doctor output",
+            help: interfaceLanguage.text(isAuthDoctorPanelExpanded ? .authDoctorCollapseOutput : .authDoctorExpandOutput),
             action: {
                 withAnimation(.snappy(duration: 0.16)) {
                     isAuthDoctorPanelExpanded.toggle()
                 }
             }
         ) {
-            Label("Auth Doctor", systemImage: "stethoscope")
+            Label(interfaceLanguage.text(.authDoctor), systemImage: "stethoscope")
                 .runeText(.microEmphasis)
                 .labelStyle(.titleAndIcon)
         }
@@ -193,10 +194,10 @@ extension RuneRootView {
                 Label(runLabel, systemImage: "stethoscope")
             }
             .disabled(viewModel.state.isRunningAuthDoctor)
-            .help("Run kubeconfig, auth, RBAC, logs, exec, and port-forward checks.")
+            .help(interfaceLanguage.text(.authDoctorRunHelp))
 
             RuneToolbarMenu {
-                Button("Copy Issues") {
+                Button(interfaceLanguage.text(.authDoctorCopyIssues)) {
                     guard let report = authDoctorIssueReport else { return }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(report, forType: .string)
@@ -205,21 +206,21 @@ extension RuneRootView {
 
                 Divider()
 
-                Button("Save Bundle") {
+                Button(interfaceLanguage.text(.saveBundle)) {
                     viewModel.saveSupportBundle()
                 }
 
-                Button("Save Bundle to Export Folder") {
+                Button(interfaceLanguage.text(.saveBundleToExportFolder)) {
                     viewModel.saveSupportBundleToExportFolder(openAfterSave: false)
                 }
 
-                Button("Save Bundle and Open") {
+                Button(interfaceLanguage.text(.saveBundleAndOpen)) {
                     viewModel.saveSupportBundleToExportFolder(openAfterSave: true)
                 }
             } label: {
-                Label("Save Bundle", systemImage: "square.and.arrow.down")
+                Label(interfaceLanguage.text(.saveBundle), systemImage: "square.and.arrow.down")
             }
-            .help("Copy issue summaries, or save Auth Doctor diagnostics and support data.")
+            .help(interfaceLanguage.text(.authDoctorSaveMenuHelp))
 
             Button {
                 withAnimation(.snappy(duration: 0.16)) {
@@ -227,10 +228,10 @@ extension RuneRootView {
                     isAuthDoctorPanelExpanded = false
                 }
             } label: {
-                Label("Clear", systemImage: "xmark.circle")
+                Label(interfaceLanguage.text(.clear), systemImage: "xmark.circle")
             }
             .disabled(viewModel.state.isRunningAuthDoctor || viewModel.state.authDoctorChecks.isEmpty)
-            .help("Clear Auth Doctor results.")
+            .help(interfaceLanguage.text(.authDoctorClearHelp))
         }
         .buttonStyle(RuneToolbarButtonStyle())
         .controlSize(.small)
@@ -246,7 +247,7 @@ extension RuneRootView {
                 .frame(width: 16)
 
             VStack(alignment: .leading, spacing: RuneSpacing.hairline) {
-                Text("API Attempts")
+                Text(interfaceLanguage.text(.apiAttempts))
                     .runeText(.microEmphasis)
                 Text("\(summary.requestCountText) • \(summary.outcomeText)")
                     .runeText(.micro)
@@ -258,7 +259,7 @@ extension RuneRootView {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if !summary.endpointHighlights.isEmpty {
-                    Text("Retained endpoint highlights")
+                    Text(interfaceLanguage.text(.apiRetainedEndpointHighlights))
                         .runeText(.microEmphasis)
                         .foregroundStyle(.runeSecondary)
                         .padding(.top, RuneSpacing.xxs)
@@ -288,12 +289,12 @@ extension RuneRootView {
             Button {
                 viewModel.refreshKubernetesRequestMetricsSummary()
             } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Label(interfaceLanguage.text(.refresh), systemImage: "arrow.clockwise")
             }
             .buttonStyle(RuneToolbarButtonStyle())
             .controlSize(.small)
             .disabled(viewModel.isRefreshingKubernetesRequestMetricsSummary)
-            .help("Refresh API request metrics")
+            .help(interfaceLanguage.text(.apiRefreshMetricsHelp))
         }
     }
 
@@ -402,8 +403,13 @@ extension RuneRootView {
         let failed = checks.filter { $0.status == .failed }.count
         let warnings = checks.filter { $0.status == .warning }.count
         let running = viewModel.state.isRunningAuthDoctor || checks.contains { $0.status == .running }
-        let text = running ? "Running" : (checks.isEmpty ? "Ready" : "\(checks.count) checks")
-        let detail = failed > 0 ? "\(failed) failed" : (warnings > 0 ? "\(warnings) warnings" : "OK")
+        let language = interfaceLanguage
+        let text = running
+            ? language.text(.authDoctorStatusRunning)
+            : (checks.isEmpty ? language.text(.authDoctorStatusReady) : language.text(.authDoctorCheckCount, count: checks.count))
+        let detail = failed > 0
+            ? language.text(.authDoctorFailedCount, count: failed)
+            : (warnings > 0 ? language.text(.authDoctorWarningCount, count: warnings) : language.text(.authDoctorStatusOK))
         HStack(spacing: RuneSpacing.tight) {
             RuneStatusDot((running ? RuneSemanticColorRole.info : failed > 0 ? .danger : warnings > 0 ? .warning : .success).color(in: activeAppearanceTheme.palette))
             Text(text)
@@ -438,12 +444,12 @@ extension RuneRootView {
 
     var snapshotFreshnessText: String {
         switch viewModel.state.snapshotFreshness.status {
-        case .idle: return "No data"
-        case .refreshing: return "Refreshing"
-        case .reconnecting: return "Reconnecting"
-        case .live: return "Live"
-        case .stale: return "Stale"
-        case .failed: return "Failed"
+        case .idle: return interfaceLanguage.text(.freshnessNoData)
+        case .refreshing: return interfaceLanguage.text(.freshnessRefreshing)
+        case .reconnecting: return interfaceLanguage.text(.freshnessReconnecting)
+        case .live: return interfaceLanguage.text(.freshnessLive)
+        case .stale: return interfaceLanguage.text(.freshnessStale)
+        case .failed: return interfaceLanguage.text(.freshnessFailed)
         }
     }
 

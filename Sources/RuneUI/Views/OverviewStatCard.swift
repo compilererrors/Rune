@@ -14,6 +14,7 @@ struct OverviewStatCard: View {
     let onOpen: () -> Void
 
     @Environment(\.runeResolvedTheme) private var resolvedTheme
+    @Environment(\.runeLanguage) private var language
 
     init(
         title: String,
@@ -77,11 +78,11 @@ struct OverviewStatCard: View {
             }
         }
         .buttonStyle(.plain)
-        .runeHelp(help ?? "Open \(title)", enabled: showsHoverHelp)
+        .runeHelp(help ?? openHelpText, enabled: showsHoverHelp)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(accessibilityValueText)
-        .accessibilityHint(help ?? "Open \(title)")
+        .accessibilityHint(help ?? openHelpText)
         .accessibilityAddTraits(isKeyboardFocused ? .isSelected : [])
     }
 
@@ -107,12 +108,16 @@ struct OverviewStatCard: View {
         }
     }
 
+    private var openHelpText: String {
+        language.text(.overviewCardOpen, ["title": title])
+    }
+
     var accessibilityValueText: String {
         if isLoading && count == 0 {
-            return "Loading"
+            return language.text(.contentStateLoading)
         }
         if isLoading {
-            return "\(count), refreshing"
+            return language.text(.overviewCardCountRefreshing, count: count)
         }
         return "\(count)"
     }

@@ -31,6 +31,7 @@ struct KubeConfigImportReviewPanel: View {
     let onRunAuthDoctor: () -> Void
     let onLayoutSnapshotChange: ((KubeConfigImportReviewLayoutSnapshot) -> Void)?
     @Environment(\.runeThemePalette) private var runeThemePalette
+    @Environment(\.runeLanguage) private var language
 
     init(
         review: KubeConfigImportReview,
@@ -72,18 +73,18 @@ struct KubeConfigImportReviewPanel: View {
 
     private var statusText: String {
         if isCommitInProgress {
-            return "Saving import…"
+            return language.text(.kubeConfigImportSaving)
         }
         if isConfirmationPending, canConfirm {
-            return review.contexts.count == 1 ? "1 context ready to confirm" : "\(review.contexts.count) contexts ready to confirm"
+            return language.text(.kubeConfigImportContextsReadyToConfirm, count: review.contexts.count)
         }
         if review.isValid {
             if reviewMode == .report {
-                return review.contexts.count == 1 ? "1 context imported" : "\(review.contexts.count) contexts imported"
+                return language.text(.kubeConfigImportContextsImported, count: review.contexts.count)
             }
-            return review.contexts.count == 1 ? "1 context ready to import" : "\(review.contexts.count) contexts ready to import"
+            return language.text(.kubeConfigImportContextsReadyToImport, count: review.contexts.count)
         }
-        return review.issues.contains { $0.severity == .error } ? "Import review needs attention" : "Import review has warnings"
+        return review.issues.contains { $0.severity == .error } ? language.text(.kubeConfigImportNeedsAttention) : language.text(.kubeConfigImportHasWarnings)
     }
 
     var body: some View {
@@ -156,7 +157,7 @@ struct KubeConfigImportReviewPanel: View {
     private var header: some View {
         HStack(spacing: RuneSpacing.xs) {
             RuneStatusDot(statusColor)
-            Text("Import Review")
+            Text(language.text(.kubeConfigImportReviewTitle))
                 .runeText(.microEmphasis)
             Spacer(minLength: 0)
             Text(statusText)
@@ -169,9 +170,9 @@ struct KubeConfigImportReviewPanel: View {
             if isCommitInProgress {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel("Saving kubeconfig import")
+                    .accessibilityLabel(language.text(.kubeConfigImportSavingAccessibility))
             } else {
-                RuneDialogCloseButton(isConfirmationPending ? "Cancel kubeconfig import" : "Clear kubeconfig import report") {
+                RuneDialogCloseButton(language.text(isConfirmationPending ? .kubeConfigImportCancelAccessibility : .kubeConfigImportClearReportAccessibility)) {
                     if isConfirmationPending {
                         onCancel()
                     } else {
@@ -184,11 +185,11 @@ struct KubeConfigImportReviewPanel: View {
 
     private var confirmationActions: some View {
         RuneDialogActionBar {
-            Button("Cancel", action: onCancel)
+            Button(language.text(.cancel), action: onCancel)
                 .keyboardShortcut(.cancelAction)
                 .disabled(isCommitInProgress)
             Button(action: onConfirm) {
-                RuneDialogButtonLabel(isCommitInProgress ? "Importing…" : "Import")
+                RuneDialogButtonLabel(language.text(isCommitInProgress ? .kubeConfigImporting : .importAction))
             }
             .accessibilityIdentifier("rune.kubeconfig-import.confirm")
             .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
@@ -211,7 +212,7 @@ struct KubeConfigImportReviewPanel: View {
     @ViewBuilder
     private var contextSummary: some View {
         if review.contexts.isEmpty {
-            Text("No contexts were found in the selected kubeconfig.")
+            Text(language.text(.kubeConfigImportNoContextsInFile))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)
         } else {
@@ -233,7 +234,7 @@ struct KubeConfigImportReviewPanel: View {
                 }
 
                 if review.contexts.count > 3 {
-                    Text("\(review.contexts.count - 3) more contexts")
+                    Text(language.text(.kubeConfigImportMoreContexts, count: review.contexts.count - 3))
                         .runeText(.micro)
                         .foregroundStyle(.runeSecondary)
                 }
@@ -244,7 +245,7 @@ struct KubeConfigImportReviewPanel: View {
     @ViewBuilder
     private var importMetadataSection: some View {
         if !review.contexts.isEmpty {
-            RuneDisclosureSection("Import metadata") {
+            RuneDisclosureSection(language.text(.kubeConfigImportMetadata)) {
                 VStack(alignment: .leading, spacing: RuneSpacing.xs) {
                     ForEach(Array(review.contexts.prefix(3).enumerated()), id: \.offset) { _, context in
                         let metadata = metadataDrafts[context.name] ?? ContextDisplayMetadata()
@@ -256,7 +257,7 @@ struct KubeConfigImportReviewPanel: View {
                                 .help(context.name)
                             HStack(spacing: RuneSpacing.tight) {
                                 KubeConfigImportMetadataDraftField(
-                                    "Alias",
+                                    language.text(.kubeConfigImportAlias),
                                     value: metadata.alias ?? "",
                                     canonicalize: KubeConfigImportMetadataDraft.canonicalText
                                 ) { value in
@@ -264,7 +265,7 @@ struct KubeConfigImportReviewPanel: View {
                                 }
                                     .textFieldStyle(RuneControlTextFieldStyle())
                                 KubeConfigImportMetadataDraftField(
-                                    "Group",
+                                    language.text(.kubeConfigImportGroup),
                                     value: metadata.group ?? "",
                                     canonicalize: KubeConfigImportMetadataDraft.canonicalText
                                 ) { value in
@@ -274,7 +275,7 @@ struct KubeConfigImportReviewPanel: View {
                             }
                             HStack(spacing: RuneSpacing.tight) {
                                 KubeConfigImportMetadataDraftField(
-                                    "Color key",
+                                    language.text(.kubeConfigImportColorKey),
                                     value: metadata.colorKey ?? "",
                                     canonicalize: KubeConfigImportMetadataDraft.canonicalText
                                 ) { value in
@@ -282,7 +283,7 @@ struct KubeConfigImportReviewPanel: View {
                                 }
                                     .textFieldStyle(RuneControlTextFieldStyle())
                                 KubeConfigImportMetadataDraftField(
-                                    "Icon",
+                                    language.text(.kubeConfigImportIcon),
                                     value: metadata.iconName ?? "",
                                     canonicalize: KubeConfigImportMetadataDraft.canonicalText
                                 ) { value in
@@ -291,7 +292,7 @@ struct KubeConfigImportReviewPanel: View {
                                     .textFieldStyle(RuneControlTextFieldStyle())
                             }
                             KubeConfigImportMetadataDraftField(
-                                "Tags",
+                                language.text(.kubeConfigImportTags),
                                 value: metadata.tags.joined(separator: ", "),
                                 canonicalize: KubeConfigImportMetadataDraft.canonicalTagsText
                             ) { value in
@@ -306,13 +307,13 @@ struct KubeConfigImportReviewPanel: View {
                     }
 
                     if review.contexts.count > 3 {
-                        Text("\(review.contexts.count - 3) more contexts can keep generated metadata during import.")
+                        Text(language.text(.kubeConfigImportMoreContextsKeepMetadata, count: review.contexts.count - 3))
                             .runeText(.micro)
                             .foregroundStyle(.runeSecondary)
                     }
                 }
             } label: {
-                Text("Import metadata")
+                Text(language.text(.kubeConfigImportMetadata))
                     .runeText(.microEmphasis)
             }
         }
@@ -323,7 +324,7 @@ struct KubeConfigImportReviewPanel: View {
         if !review.issues.isEmpty {
             VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                 ForEach(Array(review.issues.prefix(3).enumerated()), id: \.offset) { _, issue in
-                    Label(issue.message, systemImage: issueIcon(issue))
+                    Label(issue.localizedMessage(language), systemImage: issueIcon(issue))
                         .runeText(.micro)
                         .foregroundStyle(issueColor(issue))
                         .lineLimit(2)
@@ -336,20 +337,20 @@ struct KubeConfigImportReviewPanel: View {
     private var duplicateNameGuidance: some View {
         if !review.duplicateHandlingChoices.isEmpty {
             VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-                Text("Duplicate handling requires an explicit choice before saving:")
+                Text(language.text(.kubeConfigImportDuplicateChoiceRequired))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 RuneTabBar(
-                    "Duplicate handling",
+                    language.text(.kubeConfigImportDuplicateHandling),
                     selection: $duplicateHandlingChoice,
                     tabs: review.duplicateHandlingChoices
-                ) { choice in choice.title }
+                ) { choice in choice.localizedTitle(language) }
 
                 ForEach(review.duplicateHandlingChoices, id: \.rawValue) { choice in
                     Label {
-                        Text("\(choice.title): \(choice.detail)")
+                        Text(language.text(.duplicateChoiceWithDetail, ["choice": choice.localizedTitle(language), "detail": choice.localizedDetail(language)]))
                             .runeText(.micro)
                             .foregroundStyle(choice == duplicateHandlingChoice ? .primary : .secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -362,14 +363,14 @@ struct KubeConfigImportReviewPanel: View {
     }
 
     private var fullReviewDisclosure: some View {
-        RuneDisclosureSection("Full review") {
+        RuneDisclosureSection(language.text(.kubeConfigImportFullReview)) {
             VStack(alignment: .leading, spacing: RuneSpacing.inset) {
                 reviewContextsSection
                 reviewIssuesSection
                 reviewRedactedPreviewSection
             }
         } label: {
-            Text("Full review")
+            Text(language.text(.kubeConfigImportFullReview))
                 .runeText(.microEmphasis)
         }
     }
@@ -379,7 +380,7 @@ struct KubeConfigImportReviewPanel: View {
             Button {
                 onRunAuthDoctor()
             } label: {
-                Label("Run Auth Doctor", systemImage: "stethoscope")
+                Label(language.text(.menuRunAuthDoctor), systemImage: "stethoscope")
             }
             .buttonStyle(RuneToolbarButtonStyle())
             .controlSize(.small)
@@ -389,12 +390,12 @@ struct KubeConfigImportReviewPanel: View {
     @ViewBuilder
     private var reviewContextsSection: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-            Text("Contexts (\(review.contexts.count))")
+            Text(language.text(.kubeConfigImportContextsHeading, count: review.contexts.count))
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
 
             if review.contexts.isEmpty {
-                Text("No contexts found.")
+                Text(language.text(.kubeConfigImportNoContextsFound))
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
             } else {
@@ -423,19 +424,19 @@ struct KubeConfigImportReviewPanel: View {
     @ViewBuilder
     private var reviewIssuesSection: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-            Text("Issues (\(review.issues.count))")
+            Text(language.text(.kubeConfigImportIssuesHeading, count: review.issues.count))
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
 
             if review.issues.isEmpty {
-                Label("No issues found.", systemImage: "checkmark.circle.fill")
+                Label(language.text(.kubeConfigImportNoIssues), systemImage: "checkmark.circle.fill")
                     .runeText(.micro)
                     .foregroundStyle(RuneSemanticColorRole.success.color(in: runeThemePalette))
             } else {
                 reviewDetailViewport(maxHeight: 120) {
                     VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                         ForEach(Array(review.issues.enumerated()), id: \.offset) { _, issue in
-                            Label(issue.message, systemImage: issueIcon(issue))
+                            Label(issue.localizedMessage(language), systemImage: issueIcon(issue))
                                 .runeText(.micro)
                                 .foregroundStyle(issueColor(issue))
                                 .lineLimit(3)
@@ -450,12 +451,12 @@ struct KubeConfigImportReviewPanel: View {
     @ViewBuilder
     private var reviewRedactedPreviewSection: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.tight) {
-            Text("Redacted kubeconfig")
+            Text(language.text(.kubeConfigImportRedactedKubeconfig))
                 .runeText(.microEmphasis)
                 .foregroundStyle(.runeSecondary)
 
             reviewDetailViewport(maxHeight: 180) {
-                Text(review.redactedPreview.isEmpty ? "No redacted preview is available." : review.redactedPreview)
+                Text(review.redactedPreview.isEmpty ? language.text(.kubeConfigImportNoRedactedPreview) : review.redactedPreview)
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(.runeSecondary)
                     .textSelection(.enabled)
@@ -483,7 +484,7 @@ struct KubeConfigImportReviewPanel: View {
         [
             context.providerHint,
             context.authType,
-            context.namespace.map { "namespace \($0)" },
+            context.namespace.map { language.text(.kubeConfigImportContextNamespace, ["namespace": $0]) },
             context.serverHost
         ]
         .compactMap { $0 }

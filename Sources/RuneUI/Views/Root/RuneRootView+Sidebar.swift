@@ -7,7 +7,7 @@ import SwiftUI
 extension RuneRootView {
     var sidebar: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.md) {
-            TextField("Search contexts", text: Binding(get: {
+            TextField(appString(.sidebarSearchContexts), text: Binding(get: {
                 viewModel.state.contextSearchQuery
             }, set: { newValue in
                 viewModel.setContextSearchQuery(newValue)
@@ -16,7 +16,7 @@ extension RuneRootView {
             .focused($textInputFocus, equals: .contextSearch)
 
             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                RuneGroupLabel("Sections", isEmphasized: keyboardPaneFocus == .sidebarSections)
+                RuneGroupLabel(appString(.sidebarSections), isEmphasized: keyboardPaneFocus == .sidebarSections)
                     .padding(.horizontal, RuneSpacing.xs)
 
                 VStack(alignment: .leading, spacing: RuneSpacing.hairline) {
@@ -27,7 +27,7 @@ extension RuneRootView {
             }
 
             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
-                RuneGroupLabel("Contexts", isEmphasized: keyboardPaneFocus == .sidebarContexts) {
+                RuneGroupLabel(appString(.contexts), isEmphasized: keyboardPaneFocus == .sidebarContexts) {
                     addClusterButton
                 }
                 .padding(.leading, RuneSpacing.xs)
@@ -37,19 +37,19 @@ extension RuneRootView {
                         if !hasAvailableKubernetesContexts {
                             RuneContentStateView(
                                 .empty(
-                                    title: "No contexts yet",
-                                    message: "Connect from Overview or use Add Cluster above."
+                                    title: appString(.sidebarNoContextsYet),
+                                    message: appString(.sidebarNoContextsYetMessage)
                                 ),
                                 variant: .inline
                             )
                         } else if viewModel.visibleContexts.isEmpty {
                             RuneContentStateView(
                                 .filteredEmpty(
-                                    title: "No matching contexts",
-                                    message: "Clear the search to show all loaded contexts."
+                                    title: appString(.sidebarNoMatchingContexts),
+                                    message: appString(.sidebarNoMatchingContextsMessage)
                                 ),
                                 variant: .inline,
-                                action: RuneContentStateAction("Clear", systemImage: "xmark.circle") {
+                                action: RuneContentStateAction(appString(.clear), systemImage: "xmark.circle") {
                                     viewModel.setContextSearchQuery("")
                                 }
                             )
@@ -80,6 +80,16 @@ extension RuneRootView {
         }
     }
 
+    var showsAddClusterTitle: Bool {
+        let groupFont = NSFont.systemFont(ofSize: configuredAppFontSize + RuneTextRole.groupLabel.relativeSize, weight: .semibold)
+        let buttonFont = NSFont.systemFont(ofSize: configuredAppFontSize + RuneTextRole.caption.relativeSize, weight: .medium)
+        let groupWidth = (appString(.contexts).uppercased() as NSString).size(withAttributes: [.font: groupFont]).width
+        let titleWidth = (appString(.addCluster) as NSString).size(withAttributes: [.font: buttonFont]).width
+        // Sidebar insets, the label's padding, the gap, and the button's icon and padding.
+        let chrome = RuneSpacing.md * 2 + RuneSpacing.xs * 4 + 16
+        return groupWidth + titleWidth + chrome <= RuneUILayoutMetrics.splitSidebarMinWidth
+    }
+
     var sidebarFooter: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.xs) {
             Divider()
@@ -88,8 +98,10 @@ extension RuneRootView {
             }, set: { value in
                 viewModel.setReadOnlyMode(value)
             })) {
-                Label("Read-only mode", systemImage: viewModel.state.isReadOnlyMode ? "lock.fill" : "lock.open")
+                Label(appString(.readOnlyMode), systemImage: viewModel.state.isReadOnlyMode ? "lock.fill" : "lock.open")
                     .runeText(.bodyEmphasis)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .toggleStyle(.switch)
             .controlSize(.small)
@@ -114,7 +126,7 @@ extension RuneRootView {
                 Text("⌘" + String(section.commandShortcut))
                     .runeInterfaceFont(relativeSize: -2, design: .monospaced)
                     .foregroundStyle(.runeTertiary)
-                    .accessibilityLabel("Command " + String(section.commandShortcut))
+                    .accessibilityLabel(interfaceLanguage.text(.sidebarCommandShortcut, ["key": String(section.commandShortcut)]))
             }
             .padding(.horizontal, RuneSpacing.xs)
             .frame(minHeight: RuneControlHeight.regular)
@@ -128,14 +140,24 @@ extension RuneRootView {
         Button {
             addClusterPopoverPresented.toggle()
         } label: {
-            Label("Add Cluster", systemImage: "plus")
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, RuneSpacing.xs)
-                .textCase(nil)
+            // A title too long to sit beside the group label in the narrowest
+            // sidebar shows the icon alone, at every width, so the row never
+            // changes as the window resizes. The title stays in the help and
+            // for VoiceOver.
+            if showsAddClusterTitle {
+                Label(appString(.addCluster), systemImage: "plus")
+                    .labelStyle(.titleAndIcon)
+                    .padding(.horizontal, RuneSpacing.xs)
+                    .textCase(nil)
+            } else {
+                Image(systemName: "plus")
+                    .padding(.horizontal, RuneSpacing.xs)
+            }
         }
+        .accessibilityLabel(appString(.addCluster))
         .accessibilityIdentifier("rune.add-cluster.button")
         .buttonStyle(RuneCompactButtonStyle(role: .secondary))
-        .help("Add cluster or kubeconfig")
+        .help(appString(.addClusterHelp))
         .popover(isPresented: $addClusterPopoverPresented, arrowEdge: .trailing) {
             addClusterPopover
         }

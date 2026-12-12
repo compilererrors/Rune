@@ -6,6 +6,7 @@ struct WorkloadReplicaScaleControlsView: View {
     let canMutate: Bool
     @Binding var replicas: Int
     let action: () -> Void
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         RuneAdaptiveFormRow {
@@ -23,12 +24,12 @@ struct WorkloadReplicaScaleControlsView: View {
             .fixedSize()
             Group {
                 if isDirty && canMutate {
-                    Button("Scale") {
+                    Button(language.text(.scale)) {
                         action()
                     }
                     .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
                 } else {
-                    Button("Scale") {
+                    Button(language.text(.scale)) {
                         action()
                     }
                     .buttonStyle(RuneToolbarButtonStyle())

@@ -154,10 +154,11 @@ struct TerminalSessionControlRow: View {
     var showsClear = true
     /// Off where Connect sits on the terminal surface itself (Pod Shell).
     var showsPrimaryAction = true
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         TerminalPodControlLayout(
-            accessibilityLabel: "\(title) controls",
+            accessibilityLabel: language.text(.terminalControlsAccessibility, ["title": title]),
             title: title,
             systemImage: systemImage
         ) { width in
@@ -195,7 +196,7 @@ struct TerminalSessionControlRow: View {
             if showsClear {
             Button(action: onClear) {
                 TerminalActionButtonLabel(
-                    "Clear",
+                    language.text(.terminalClearOutputShort),
                     systemImage: "xmark.circle",
                     density: .compact
                 )
@@ -203,7 +204,7 @@ struct TerminalSessionControlRow: View {
             .buttonStyle(RuneToolbarButtonStyle())
             .terminalActionControl(.compact)
             .disabled(isClearDisabled)
-            .help("Clear active terminal output")
+            .help(language.text(.terminalClearActiveOutputHelp))
             .keyboardShortcut("k", modifiers: [.command])
             .accessibilityIdentifier("terminal-session-clear")
             }

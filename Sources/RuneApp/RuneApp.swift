@@ -5,12 +5,17 @@ import RuneUI
 import SwiftUI
 
 private enum RuneWindowLifecycle {
-    static let openMainWindowCommandTitle = "Show Rune Window"
+    /// The menu item's title in every language, so the lookup still finds it
+    /// when the menu was built before a language change.
+    static var openMainWindowCommandTitles: Set<String> {
+        Set(RuneLanguage.allCases.map { $0.text(.menuShowRuneWindow) })
+    }
     static let initialWindowGraceAttempts = 40
     static let maximumOpenAttempts = 60
 }
 
 private struct RuneMainWindowCommands: Commands {
+    let openMainWindowTitle: String
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -18,7 +23,7 @@ private struct RuneMainWindowCommands: Commands {
         // one view model and mirror the others, so this brings the window
         // forward and opens it only when there is none.
         CommandGroup(replacing: .newItem) {
-            Button(RuneWindowLifecycle.openMainWindowCommandTitle) {
+            Button(openMainWindowTitle) {
                 if !RuneMainWindow.presentIfPresent() {
                     openWindow(id: RuneApplicationIdentifiers.mainWindowScene)
                 }
@@ -193,7 +198,7 @@ private final class RuneAppDelegate: NSObject, NSApplicationDelegate {
                 if presentMainWindowIfPresent() { return }
                 if !didRequestWindow,
                    let item = menuItem(
-                       titled: RuneWindowLifecycle.openMainWindowCommandTitle,
+                       titledAnyOf: RuneWindowLifecycle.openMainWindowCommandTitles,
                        in: NSApp.mainMenu
                    ), let action = item.action,
                    NSApp.sendAction(action, to: item.target, from: item) {
@@ -220,11 +225,11 @@ private final class RuneAppDelegate: NSObject, NSApplicationDelegate {
         RuneMainWindow.perform(action)
     }
 
-    private func menuItem(titled title: String, in menu: NSMenu?) -> NSMenuItem? {
+    private func menuItem(titledAnyOf titles: Set<String>, in menu: NSMenu?) -> NSMenuItem? {
         guard let menu else { return nil }
         for item in menu.items {
-            if item.title == title { return item }
-            if let match = menuItem(titled: title, in: item.submenu) { return match }
+            if titles.contains(item.title) { return item }
+            if let match = menuItem(titledAnyOf: titles, in: item.submenu) { return match }
         }
         return nil
     }
@@ -235,6 +240,12 @@ struct RuneApplication: App {
 
     @NSApplicationDelegateAdaptor(RuneAppDelegate.self) private var appDelegate
     @StateObject private var viewModel: RuneAppViewModel
+    // Read so the menu bar is rebuilt when the interface language changes.
+    @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw = RuneSettingsKeys.interfaceLanguageDefault
+
+    private var language: RuneLanguage {
+        RuneLanguage.resolved(interfaceLanguageRaw)
+    }
 
     init() {
         RuneSettingsKeys.registerDefaults()
@@ -266,55 +277,55 @@ struct RuneApplication: App {
             RunePreferencesView()
         }
         .commands {
-            RuneMainWindowCommands()
+            RuneMainWindowCommands(openMainWindowTitle: language.text(.menuShowRuneWindow))
 
             // Not "Rune": the application menu already has that name, and a
             // second menu with it sat between View and Window.
-            CommandMenu("Cluster") {
-                Button("Import Kubeconfig...") {
+            CommandMenu(language.text(.menuCluster)) {
+                Button(language.text(.menuImportKubeconfig)) {
                     viewModel.importKubeConfig()
                 }
 
-                Button("Paste Kubeconfig") {
+                Button(language.text(.menuPasteKubeconfig)) {
                     viewModel.importKubeConfigFromPasteboard()
                 }
 
                 Divider()
 
-                Button("Command Palette") {
+                Button(language.text(.commandPalette)) {
                     viewModel.presentCommandPalette()
                 }
                 .keyboardShortcut("k", modifiers: .command)
 
-                Button("Reload") {
+                Button(language.text(.reload)) {
                     viewModel.refreshCurrentView(debounced: false)
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
                 Divider()
 
-                Button("Run Auth Doctor") {
+                Button(language.text(.menuRunAuthDoctor)) {
                     viewModel.runAuthDoctor()
                 }
 
-                Button("Load Demo Cluster") {
+                Button(language.text(.menuLoadDemoCluster)) {
                     viewModel.loadDemoCluster()
                 }
 
-                Button("Reset Demo Cluster") {
+                Button(language.text(.menuResetDemoCluster)) {
                     viewModel.resetDemoCluster()
                 }
 
                 Divider()
 
-                Button(viewModel.state.isReadOnlyMode ? "Disable Read-only Mode" : "Enable Read-only Mode") {
+                Button(language.text(viewModel.state.isReadOnlyMode ? .menuDisableReadOnlyMode : .menuEnableReadOnlyMode)) {
                     viewModel.setReadOnlyMode(!viewModel.state.isReadOnlyMode)
                 }
             }
 
-            CommandMenu("Sections") {
+            CommandMenu(language.text(.sidebarSections)) {
                 ForEach(RuneSection.allCases) { section in
-                    Button(section.title) {
+                    Button(section.displayTitle(in: language)) {
                         viewModel.setSection(section)
                     }
                     .keyboardShortcut(KeyEquivalent(section.commandShortcut), modifiers: .command)
@@ -324,13 +335,13 @@ struct RuneApplication: App {
             // These belong in the system's View menu; a `CommandMenu` named
             // "View" would add a second one beside it.
             CommandGroup(before: .toolbar) {
-                Button("Back") {
+                Button(language.text(.back)) {
                     viewModel.navigateBack()
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
                 .disabled(!viewModel.canNavigateBack)
 
-                Button("Forward") {
+                Button(language.text(.forward)) {
                     viewModel.navigateForward()
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
@@ -338,12 +349,12 @@ struct RuneApplication: App {
 
                 Divider()
 
-                Button(viewModel.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") {
+                Button(language.text(viewModel.isSidebarVisible ? .menuHideSidebar : .menuShowSidebar)) {
                     viewModel.toggleSidebarVisibility()
                 }
                 .keyboardShortcut("b", modifiers: .command)
 
-                Button(viewModel.isDetailPaneVisible ? "Hide Inspector" : "Show Inspector") {
+                Button(language.text(viewModel.isDetailPaneVisible ? .menuHideInspector : .menuShowInspector)) {
                     viewModel.toggleDetailPaneVisibility()
                 }
                 .keyboardShortcut("b", modifiers: [.command, .shift])

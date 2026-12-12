@@ -2,12 +2,21 @@ import SwiftUI
 import RuneCore
 
 enum TerminalStatusStyling {
-    static func title(_ status: PodTerminalSessionStatus) -> String {
+    static func title(_ status: PodTerminalSessionStatus, language: RuneLanguage = .current) -> String {
         switch status {
-        case .connecting: return "Connecting"
-        case .connected: return "Connected"
-        case .disconnected: return "Disconnected"
-        case .failed: return "Failed"
+        case .connecting: return language.text(.terminalStatusConnecting)
+        case .connected: return language.text(.terminalStatusConnected)
+        case .disconnected: return language.text(.terminalStatusDisconnected)
+        case .failed: return language.text(.terminalStatusFailed)
+        }
+    }
+
+    static func title(_ status: PortForwardStatus, language: RuneLanguage = .current) -> String {
+        switch status {
+        case .starting: return language.text(.portForwardStatusStarting)
+        case .active: return language.text(.portForwardStatusActive)
+        case .stopped: return language.text(.portForwardStatusStopped)
+        case .failed: return language.text(.portForwardStatusFailed)
         }
     }
 

@@ -18,15 +18,15 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         case rancher
         case openShift
 
-        var hint: String {
+        func hint(_ language: RuneLanguage) -> String {
             switch self {
-            case .eks: return "EKS auth hints detected."
-            case .gke: return "GKE auth hints detected."
-            case .aks: return "AKS/kubelogin auth hints detected."
-            case .oidc: return "OIDC-style token hints detected."
-            case .doks: return "DOKS auth hints detected."
-            case .rancher: return "Rancher auth hints detected."
-            case .openShift: return "OpenShift auth hints detected."
+            case .eks: return language.text(.authDoctorHintEKS)
+            case .gke: return language.text(.authDoctorHintGKE)
+            case .aks: return language.text(.authDoctorHintAKS)
+            case .oidc: return language.text(.authDoctorHintOIDC)
+            case .doks: return language.text(.authDoctorHintDOKS)
+            case .rancher: return language.text(.authDoctorHintRancher)
+            case .openShift: return language.text(.authDoctorHintOpenShift)
             }
         }
     }
@@ -107,7 +107,8 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
 
         let scope = inspectionScope(projections: projections, activeContextName: activeContextName)
         let providers = detectedProviders(in: scope)
-        let providerHints = ProviderKind.allCases.filter(providers.contains).map(\.hint)
+        let language = RuneLanguage.current
+        let providerHints = ProviderKind.allCases.filter(providers.contains).map { $0.hint(language) }
         let execEntries = scope.users.compactMap(\.exec)
         let usesExecAuth = !execEntries.isEmpty
         let canRunExternalCommands = externalCommandsAllowed()
@@ -117,39 +118,39 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
 
         checks.append(RuneHealthCheck(
             id: "kubeconfig-files",
-            title: "Kubeconfig files",
+            title: language.text(.authDoctorKubeconfigFiles),
             status: unreadableCount == 0 ? .passed : .warning,
             message: unreadableCount == 0
-                ? "\(sources.count) kubeconfig source(s) were readable for local auth hints."
-                : "\(unreadableCount) kubeconfig source(s) could not be inspected for local auth hints. Live API checks still verify the active context."
+                ? language.text(.authDoctorKubeconfigSourcesReadable, count: sources.count)
+                : language.text(.authDoctorKubeconfigSourcesUnreadable, count: unreadableCount)
         ))
 
         checks.append(RuneHealthCheck(
             id: "auth-provider-profile",
-            title: "Auth provider profile",
+            title: language.text(.authDoctorAuthProviderProfile),
             status: .passed,
             message: providerHints.isEmpty
-                ? "Generic kubeconfig profile. No cloud, OIDC, local, or vendor-specific hint was detected for the selected context."
+                ? language.text(.authDoctorGenericKubeconfigProfile)
                 : providerHints.joined(separator: " ")
         ))
 
         if usesExecAuth {
             checks.append(RuneHealthCheck(
                 id: "exec-auth-profile",
-                title: "Exec auth profile",
+                title: language.text(.authDoctorExecAuthProfile),
                 status: canRunExternalCommands || nativeSubstitutionAvailable ? .passed : .warning,
                 message: nativeSubstitutionAvailable
-                    ? "The selected ExecConfig has a supported in-process authentication replacement. Native profile and live API checks verify it without launching the configured command."
+                    ? language.text(.authDoctorExecNativeReplacement)
                     : canRunExternalCommands
-                    ? "The selected kubeconfig context uses exec auth. Rune verifies the configured plugin through live Kubernetes API checks without exporting command arguments or environment values."
+                    ? language.text(.authDoctorExecAuthVerifiedLive)
                     : RuneExternalCommandPolicy.disabledMessage
             ))
             if nativeSubstitutionAvailable {
                 checks.append(RuneHealthCheck(
                     id: "exec-auth-tools",
-                    title: "Exec auth tools",
+                    title: language.text(.authDoctorExecAuthTools),
                     status: .passed,
-                    message: "No external auth executable is required for the selected native authentication profile."
+                    message: language.text(.authDoctorNoExternalAuthExecutable)
                 ))
             } else {
                 checks.append(contentsOf: execConfigurationChecks(execEntries))
@@ -173,18 +174,18 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if scope.clusters.contains(where: \.hasProxyURL) {
             checks.append(RuneHealthCheck(
                 id: "proxy-profile",
-                title: "Proxy profile",
+                title: language.text(.authDoctorProxyProfile),
                 status: .passed,
-                message: "Proxy configuration was detected. Rune connects to the cluster through its kubeconfig proxy-url (http, https or socks5), as kubectl does."
+                message: language.text(.authDoctorProxyDetected)
             ))
         }
 
         if scope.clusters.contains(where: \.hasCustomCA) {
             checks.append(RuneHealthCheck(
                 id: "custom-ca-profile",
-                title: "Custom CA profile",
+                title: language.text(.authDoctorCustomCAProfile),
                 status: .passed,
-                message: "Custom certificate authority configuration was detected. API transport checks verify server trust for the selected context."
+                message: language.text(.authDoctorCustomCADetected)
             ))
         }
 
@@ -249,6 +250,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
     private func execConfigurationChecks(
         _ entries: [AuthDoctorKubeconfigProjection.User.Exec]
     ) -> [RuneHealthCheck] {
+        let language = RuneLanguage.current
         var checks: [RuneHealthCheck] = []
         let alwaysCount = entries.filter {
             $0.interactiveMode?.caseInsensitiveCompare("Always") == .orderedSame
@@ -256,9 +258,9 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if alwaysCount > 0 {
             checks.append(RuneHealthCheck(
                 id: "exec-auth-interactive-mode",
-                title: "Exec auth interactivity",
+                title: language.text(.authDoctorExecAuthInteractivity),
                 status: .failed,
-                message: "The selected exec auth configuration requires interactive stdin. Rune's non-interactive credential runner cannot satisfy interactiveMode Always."
+                message: language.text(.authDoctorExecAuthRequiresInteractive)
             ))
         }
 
@@ -269,9 +271,9 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if missingV1InteractiveMode {
             checks.append(RuneHealthCheck(
                 id: "exec-auth-v1-interactive-mode",
-                title: "Exec auth v1 configuration",
+                title: language.text(.authDoctorExecAuthV1Configuration),
                 status: .failed,
-                message: "A client.authentication.k8s.io/v1 exec entry is missing interactiveMode, which is required by the Kubernetes ExecConfig v1 contract."
+                message: language.text(.authDoctorExecAuthV1MissingInteractiveMode)
             ))
         }
 
@@ -283,9 +285,9 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if hasInvalidMode {
             checks.append(RuneHealthCheck(
                 id: "exec-auth-invalid-interactive-mode",
-                title: "Exec auth interactivity",
+                title: language.text(.authDoctorExecAuthInteractivity),
                 status: .failed,
-                message: "An exec auth entry has an unsupported interactiveMode. Kubernetes accepts Never, IfAvailable, or Always."
+                message: language.text(.authDoctorExecAuthInvalidInteractiveMode)
             ))
         }
         return checks
@@ -295,12 +297,13 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         _ entries: [AuthDoctorKubeconfigProjection.User.Exec],
         externalCommandsAllowed: Bool
     ) -> RuneHealthCheck {
+        let language = RuneLanguage.current
         guard externalCommandsAllowed else {
             return RuneHealthCheck(
                 id: "exec-auth-tools",
-                title: "Exec auth tools",
+                title: language.text(.authDoctorExecAuthTools),
                 status: .warning,
-                message: "Kubeconfig exec auth commands are present, but this Rune build cannot run external auth plugins."
+                message: language.text(.authDoctorExecAuthCommandsBlocked)
             )
         }
 
@@ -316,21 +319,21 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
 
         var messages: [String] = []
         if !missing.isEmpty {
-            messages.append("Missing exec auth tool(s): \(missing.joined(separator: ", ")). Install the plugin or fix its kubeconfig command.")
+            messages.append(language.text(.authDoctorMissingExecAuthTools, ["tools": missing.joined(separator: ", ")]))
         }
         if !notExecutable.isEmpty {
-            messages.append("Exec auth tool(s) found but not executable: \(notExecutable.joined(separator: ", ")). Check the file's execute permission.")
+            messages.append(language.text(.authDoctorExecAuthToolsNotExecutable, ["tools": notExecutable.joined(separator: ", ")]))
         }
         if !hints.isEmpty {
-            messages.append("Plugin guidance: \(hints.prefix(2).joined(separator: " "))")
+            messages.append(language.text(.authDoctorPluginGuidance, ["hints": hints.prefix(2).joined(separator: " ")]))
         }
         if messages.isEmpty {
-            messages.append("All kubeconfig exec auth commands were found on PATH. Each selected command is executable.")
+            messages.append(language.text(.authDoctorExecAuthToolsFound))
         }
 
         return RuneHealthCheck(
             id: "exec-auth-tools",
-            title: "Exec auth tools",
+            title: language.text(.authDoctorExecAuthTools),
             status: missing.isEmpty && notExecutable.isEmpty ? .passed : .warning,
             message: messages.joined(separator: " ")
         )
@@ -340,12 +343,13 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         _ entries: [AuthDoctorKubeconfigProjection.User.Exec],
         externalCommandsAllowed: Bool
     ) -> RuneHealthCheck {
+        let language = RuneLanguage.current
         guard externalCommandsAllowed else {
             return RuneHealthCheck(
                 id: "cloud-login-tools",
-                title: "Cloud login tools",
+                title: language.text(.authDoctorCloudLoginTools),
                 status: .warning,
-                message: "Cloud provider CLI tools are detected in the selected kubeconfig context, but this Rune build cannot run external provider commands."
+                message: language.text(.authDoctorCloudToolsBlocked)
             )
         }
 
@@ -356,17 +360,17 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         let notExecutable = assessments.filter { $0.state == .notExecutable }.map(\.name).uniqued().sorted()
         var messages: [String] = []
         if !missing.isEmpty {
-            messages.append("Missing \(missing.joined(separator: ", ")) on PATH.")
+            messages.append(language.text(.authDoctorMissingOnPath, ["tools": missing.joined(separator: ", ")]))
         }
         if !notExecutable.isEmpty {
-            messages.append("Found but not executable: \(notExecutable.joined(separator: ", ")).")
+            messages.append(language.text(.authDoctorFoundNotExecutable, ["tools": notExecutable.joined(separator: ", ")]))
         }
         if messages.isEmpty {
-            messages.append("Detected cloud provider CLI tools are available on PATH. Each detected tool is executable.")
+            messages.append(language.text(.authDoctorCloudToolsFound))
         }
         return RuneHealthCheck(
             id: "cloud-login-tools",
-            title: "Cloud login tools",
+            title: language.text(.authDoctorCloudLoginTools),
             status: missing.isEmpty && notExecutable.isEmpty ? .passed : .warning,
             message: messages.joined(separator: " ")
         )
@@ -377,6 +381,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         users: [AuthDoctorKubeconfigProjection.User],
         externalCommandsAllowed: Bool
     ) -> [RuneHealthCheck] {
+        let language = RuneLanguage.current
         let execEntries = users.compactMap(\.exec)
         var checks: [RuneHealthCheck] = []
 
@@ -384,15 +389,15 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
             let hasRoleHint = execEntries.contains(where: \.hasEKSRoleArgument)
             let message: String
             if !externalCommandsAllowed, !execEntries.isEmpty {
-                message = "EKS exec auth hints were detected, but this Rune build cannot run external AWS auth commands."
+                message = language.text(.authDoctorEKSCommandsBlocked)
             } else if hasRoleHint {
-                message = "EKS role assumption was detected without exporting the role ARN. Rune validates the resulting credentials through live API checks."
+                message = language.text(.authDoctorEKSRoleDetected)
             } else {
-                message = "EKS auth was detected without an explicit role assumption hint. If access fails, confirm the AWS profile or role selection outside Rune."
+                message = language.text(.authDoctorEKSNoRoleHint)
             }
             checks.append(RuneHealthCheck(
                 id: "eks-role-profile",
-                title: "EKS role profile",
+                title: language.text(.authDoctorEKSRoleProfile),
                 status: hasRoleHint && (externalCommandsAllowed || execEntries.isEmpty) ? .passed : .warning,
                 message: message
             ))
@@ -401,7 +406,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if providers.contains(.gke) {
             checks.append(providerToolCheck(
                 id: "gke-auth-plugin-profile",
-                title: "GKE auth plugin",
+                title: language.text(.authDoctorGKEAuthPlugin),
                 providerName: "GKE",
                 command: "gke-gcloud-auth-plugin",
                 configuredEntries: execEntries,
@@ -412,7 +417,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if providers.contains(.aks) {
             checks.append(providerToolCheck(
                 id: "aks-kubelogin-profile",
-                title: "AKS kubelogin",
+                title: language.text(.authDoctorAKSKubelogin),
                 providerName: "AKS",
                 command: "kubelogin",
                 configuredEntries: execEntries,
@@ -423,7 +428,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if providers.contains(.doks) {
             checks.append(providerToolCheck(
                 id: "doks-doctl-profile",
-                title: "DOKS doctl",
+                title: language.text(.authDoctorDOKSDoctl),
                 providerName: "DOKS",
                 command: "doctl",
                 configuredEntries: execEntries,
@@ -434,7 +439,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if providers.contains(.rancher) {
             checks.append(providerToolCheck(
                 id: "rancher-cli-profile",
-                title: "Rancher CLI",
+                title: language.text(.authDoctorRancherCLI),
                 providerName: "Rancher",
                 command: "rancher",
                 configuredEntries: execEntries,
@@ -445,7 +450,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         if providers.contains(.openShift) {
             checks.append(providerToolCheck(
                 id: "openshift-cli-profile",
-                title: "OpenShift CLI",
+                title: language.text(.authDoctorOpenShiftCLI),
                 providerName: "OpenShift",
                 command: "oc",
                 configuredEntries: execEntries,
@@ -467,12 +472,13 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         configuredEntries: [AuthDoctorKubeconfigProjection.User.Exec],
         externalCommandsAllowed: Bool
     ) -> RuneHealthCheck {
+        let language = RuneLanguage.current
         guard externalCommandsAllowed else {
             return RuneHealthCheck(
                 id: id,
                 title: title,
                 status: .warning,
-                message: "\(providerName) auth hints were detected, but this Rune build cannot run external provider auth commands."
+                message: language.text(.authDoctorProviderCommandsBlocked, ["provider": providerName])
             )
         }
         let configuredEntry = configuredEntries.first { safeCommandName($0.command) == command }
@@ -482,11 +488,11 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         let message: String
         switch state {
         case .available:
-            message = "\(providerName) \(command) was found on PATH and is executable. Rune validates generated credentials through live API checks."
+            message = language.text(.authDoctorProviderToolAvailable, ["provider": providerName, "command": command])
         case .missing:
-            message = "\(providerName) auth hints were detected, but `\(command)` was not found on PATH."
+            message = language.text(.authDoctorProviderToolMissing, ["provider": providerName, "command": command])
         case .notExecutable:
-            message = "\(providerName) `\(command)` was found on PATH but is not executable."
+            message = language.text(.authDoctorProviderToolNotExecutable, ["provider": providerName, "command": command])
         }
         return RuneHealthCheck(
             id: id,
@@ -497,6 +503,7 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
     }
 
     private func oidcLifecycleCheck(users: [AuthDoctorKubeconfigProjection.User]) -> RuneHealthCheck {
+        let language = RuneLanguage.current
         let expiryValues = users.compactMap(\.authExpiry)
         if expiryValues.contains(where: { value in
             guard let date = Self.parseDate(value) else { return false }
@@ -504,26 +511,26 @@ public struct AuthDoctorKubeconfigInspector: Sendable {
         }) {
             return RuneHealthCheck(
                 id: "oidc-token-profile",
-                title: "OIDC token profile",
+                title: language.text(.authDoctorOIDCTokenProfile),
                 status: .warning,
-                message: "OIDC-style auth appears expired. Refresh provider login before retrying the Kubernetes API."
+                message: language.text(.authDoctorOIDCExpired)
             )
         }
         if !expiryValues.isEmpty, expiryValues.contains(where: { Self.parseDate($0) == nil }) {
             return RuneHealthCheck(
                 id: "oidc-token-profile",
-                title: "OIDC token profile",
+                title: language.text(.authDoctorOIDCTokenProfile),
                 status: .warning,
-                message: "OIDC-style auth includes an expiry timestamp Rune could not parse. Refresh login if live API checks fail."
+                message: language.text(.authDoctorOIDCUnparsableExpiry)
             )
         }
         return RuneHealthCheck(
             id: "oidc-token-profile",
-            title: "OIDC token profile",
+            title: language.text(.authDoctorOIDCTokenProfile),
             status: .passed,
             message: expiryValues.isEmpty
-                ? "OIDC-style auth was detected. No local expiry timestamp was exported; live API checks validate whether the token is still accepted."
-                : "OIDC-style auth includes a future expiry timestamp. Rune does not export the token or timestamp value."
+                ? language.text(.authDoctorOIDCNoExpiry)
+                : language.text(.authDoctorOIDCFutureExpiry)
         )
     }
 
