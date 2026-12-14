@@ -12,12 +12,14 @@ extension RuneAppViewModel {
     }
 
     /// Opening a pod's Logs tab joins the fetch that selecting the pod
-    /// already started, instead of cancelling it and asking again.
+    /// already started, instead of cancelling it and asking again, and
+    /// leaves a followed pod log open.
     public func showLogsForSelection() {
         if state.selectedWorkloadKind == .pod, logsReloadTask != nil,
            displayedLogScope?.resource == currentResourceDetailScope() {
             return
         }
+        if isFollowingSelectedPodLog() { return }
         startLogsReloadForSelection()
     }
 

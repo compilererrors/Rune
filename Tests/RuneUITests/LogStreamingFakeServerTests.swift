@@ -87,6 +87,29 @@ final class LogStreamingFakeServerTests: XCTestCase {
         harness.viewModel.isLogTailModeEnabled = false
     }
 
+    /// Opening the Logs tab or a change to the pod on the server leaves an
+    /// open read alone: reading the log again would cut it back to its window.
+    func testOpeningTheLogsTabOrAPodChangeLeavesAFollowedLogOpen() async throws {
+        let harness = try await Harness(podName: podName, containers: "lens", fixture: longerLogs)
+        defer { harness.close() }
+        harness.viewModel.isLogTailModeEnabled = true
+        try await waitUntil("one open read") {
+            harness.server.requestLines().contains { $0.contains("follow=true") }
+        }
+        harness.server.appendLogLine("before the tab opens", namespace: namespace, pod: podName)
+        try await waitUntil("the first followed line") { harness.state.podLogs.contains("before the tab opens") }
+        let reads = harness.logReads(of: podName)
+
+        harness.viewModel.showLogsForSelection()
+        harness.viewModel.reloadLogsAfterResourceChange()
+        harness.server.appendLogLine("after the tab opens", namespace: namespace, pod: podName)
+        try await waitUntil("the next followed line") { harness.state.podLogs.contains("after the tab opens") }
+
+        XCTAssertEqual(harness.logReads(of: podName), reads, "\(harness.server.requestLines())")
+        XCTAssertEqual(occurrences(of: "before the tab opens", in: harness.state.podLogs), 1)
+        harness.viewModel.isLogTailModeEnabled = false
+    }
+
     /// Each container's new lines are followed and carry the container's name.
     func testEveryContainerOfAFollowedPodIsFollowed() async throws {
         let harness = try await Harness(podName: twoContainerPodName, containers: "gate, metrics", fixture: longerLogs)
