@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Ga naar treffer met nummer",
   "logsHideInsights": "Verberg loginzichten",
   "logsShowInsights": "Toon loginzichten",
+  "logsRegularExpression": "Reguliere expressie",
+  "logsLineFilter": "Regelfilter",
+  "logsLineFilterHelp": "Markeer treffers, of toon of verberg de regels die overeenkomen",
+  "logsHighlightMatches": "Markeer treffers",
+  "logsShowMatchingLines": "Toon alleen overeenkomende regels",
+  "logsHideMatchingLines": "Verberg overeenkomende regels",
+  "logsPatternInvalidShort": "Ongeldig",
+  "logsPatternInvalid": "De reguliere expressie is ongeldig.",
+  "logsPatternUnsafe": "Deze reguliere expressie kan het zoeken in een lange log laten vastlopen. Vermijd geneste of overlappende herhalingen, terugverwijzingen en lookarounds.",
+  "logsPatternTooLong": "De reguliere expressie is te lang.",
+  "logsLevels": "Niveaus",
+  "logsLevelsHelp": "Toon of verberg regels per niveau",
+  "logsLevelErrors": "Fouten",
+  "logsLevelWarnings": "Waarschuwingen",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Debug",
+  "logsLevelOther": "Regels zonder niveau",
+  "logsShowAllLevels": "Toon alle niveaus",
+  "logsTintLinesByLevel": "Kleur regels per niveau",
+  "logsAllLevelsShown": "Alle niveaus zichtbaar",
+  "logsSomeLevelsHidden": "Sommige niveaus verborgen",
+  "logsShowAllLines": "Toon alle regels",
+  "logsNoLinesShownTitle": "Geen regels om te tonen",
+  "logsAllLinesHiddenMessage": "De zoekopdracht en de niveaufilters verbergen alle regels.",
   "logsIncludePreviousContainer": "Neem vorige container mee",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ga",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} treffer",
     "other": "{count} treffers"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} regel verborgen",
+    "other": "{count} regels verborgen"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} verborgen",
+    "other": "{count} verborgen"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} treffer in {total} regels in totaal.",

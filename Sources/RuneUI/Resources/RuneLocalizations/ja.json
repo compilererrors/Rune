@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "指定した番号の一致箇所に移動",
   "logsHideInsights": "ログの分析を隠す",
   "logsShowInsights": "ログの分析を表示",
+  "logsRegularExpression": "正規表現",
+  "logsLineFilter": "行フィルタ",
+  "logsLineFilterHelp": "一致箇所をハイライト、または一致する行を表示/非表示",
+  "logsHighlightMatches": "一致箇所をハイライト",
+  "logsShowMatchingLines": "一致する行のみ表示",
+  "logsHideMatchingLines": "一致する行を非表示",
+  "logsPatternInvalidShort": "無効",
+  "logsPatternInvalid": "正規表現が無効です。",
+  "logsPatternUnsafe": "この正規表現は長いログの検索を止めてしまうおそれがあります。入れ子や重なり合う繰り返し、後方参照、先読み・後読みは避けてください。",
+  "logsPatternTooLong": "正規表現が長すぎます。",
+  "logsLevels": "レベル",
+  "logsLevelsHelp": "レベル別に行を表示/非表示",
+  "logsLevelErrors": "エラー",
+  "logsLevelWarnings": "警告",
+  "logsLevelInfo": "情報",
+  "logsLevelDebug": "デバッグ",
+  "logsLevelOther": "レベルのない行",
+  "logsShowAllLevels": "すべてのレベルを表示",
+  "logsTintLinesByLevel": "レベル別に行を色分け",
+  "logsAllLevelsShown": "すべてのレベルを表示中",
+  "logsSomeLevelsHidden": "一部のレベルを非表示中",
+  "logsShowAllLines": "すべての行を表示",
+  "logsNoLinesShownTitle": "表示する行がありません",
+  "logsAllLinesHiddenMessage": "検索とレベルフィルタによってすべての行が非表示になっています。",
   "logsIncludePreviousContainer": "前回のコンテナを含める",
   "logsInsightsTitleWithSummary": "{title}、{summary}",
   "logsJumpGo": "移動",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "{count} 件一致"
+  },
+  "logsHiddenLinesNote": {
+    "other": "{count} 行を非表示"
+  },
+  "logsHiddenMatchCount": {
+    "other": "{count} 件を非表示"
   },
   "logsMatchesInTotalLines": {
     "other": "全 {total} 行中 {count} 件一致。"

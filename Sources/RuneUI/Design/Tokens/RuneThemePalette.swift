@@ -996,14 +996,15 @@ private struct RuneAppearanceThemeModifier: ViewModifier {
     private var largeTextColors: RuneLargeTextColors {
         if let palette = theme.palette {
             return RuneLargeTextColors(foreground: palette.foreground, secondary: palette.secondaryText,
-                                       accent: palette.accent, warning: palette.warning)
+                                       accent: palette.accent, warning: palette.warning, danger: palette.danger)
         }
         var environment = EnvironmentValues()
         environment.colorScheme = colorScheme
         return RuneLargeTextColors(foreground: RuneTextStyle.primary.resolve(in: environment),
                                    secondary: RuneTextStyle.secondary.resolve(in: environment),
                                    accent: RuneTextStyle.accent.resolve(in: environment),
-                                   warning: RuneTextStyle.warning.resolve(in: environment))
+                                   warning: RuneTextStyle.warning.resolve(in: environment),
+                                   danger: RuneTextStyle.danger.resolve(in: environment))
     }
 
     func body(content: Content) -> some View {

@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Đi tới kết quả số",
   "logsHideInsights": "Ẩn phân tích nhật ký",
   "logsShowInsights": "Hiện phân tích nhật ký",
+  "logsRegularExpression": "Biểu thức chính quy",
+  "logsLineFilter": "Bộ lọc dòng",
+  "logsLineFilterHelp": "Tô sáng kết quả, hoặc hiện hay ẩn các dòng khớp",
+  "logsHighlightMatches": "Tô sáng kết quả",
+  "logsShowMatchingLines": "Chỉ hiện các dòng khớp",
+  "logsHideMatchingLines": "Ẩn các dòng khớp",
+  "logsPatternInvalidShort": "Không hợp lệ",
+  "logsPatternInvalid": "Biểu thức chính quy không hợp lệ.",
+  "logsPatternUnsafe": "Biểu thức chính quy này có thể làm tìm kiếm bị treo trên một nhật ký dài. Hãy tránh lặp lồng nhau hoặc chồng lấn, tham chiếu ngược và lookaround.",
+  "logsPatternTooLong": "Biểu thức chính quy quá dài.",
+  "logsLevels": "Mức",
+  "logsLevelsHelp": "Hiện hoặc ẩn dòng theo mức",
+  "logsLevelErrors": "Lỗi",
+  "logsLevelWarnings": "Cảnh báo",
+  "logsLevelInfo": "Thông tin",
+  "logsLevelDebug": "Gỡ lỗi",
+  "logsLevelOther": "Dòng không có mức",
+  "logsShowAllLevels": "Hiện mọi mức",
+  "logsTintLinesByLevel": "Tô màu dòng theo mức",
+  "logsAllLevelsShown": "Đang hiện mọi mức",
+  "logsSomeLevelsHidden": "Một số mức đang ẩn",
+  "logsShowAllLines": "Hiện mọi dòng",
+  "logsNoLinesShownTitle": "Không có dòng nào để hiện",
+  "logsAllLinesHiddenMessage": "Tìm kiếm và bộ lọc mức đang ẩn mọi dòng.",
   "logsIncludePreviousContainer": "Gồm container trước đó",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Đi",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "{count} kết quả"
+  },
+  "logsHiddenLinesNote": {
+    "other": "Đã ẩn {count} dòng"
+  },
+  "logsHiddenMatchCount": {
+    "other": "Đã ẩn {count}"
   },
   "logsMatchesInTotalLines": {
     "other": "{count} kết quả trong tổng số {total} dòng."

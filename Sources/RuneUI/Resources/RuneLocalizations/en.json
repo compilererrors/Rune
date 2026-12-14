@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Go to match number",
   "logsHideInsights": "Hide log insights",
   "logsShowInsights": "Show Log Insights",
+  "logsRegularExpression": "Regular expression",
+  "logsLineFilter": "Line filter",
+  "logsLineFilterHelp": "Highlight matches, or show or hide the lines that match",
+  "logsHighlightMatches": "Highlight Matches",
+  "logsShowMatchingLines": "Show Only Matching Lines",
+  "logsHideMatchingLines": "Hide Matching Lines",
+  "logsPatternInvalidShort": "Invalid",
+  "logsPatternInvalid": "The regular expression is invalid.",
+  "logsPatternUnsafe": "This regular expression could stall search on a long log. Avoid nested or overlapping repeats, back-references and look-arounds.",
+  "logsPatternTooLong": "The regular expression is too long.",
+  "logsLevels": "Levels",
+  "logsLevelsHelp": "Show or hide lines by level",
+  "logsLevelErrors": "Errors",
+  "logsLevelWarnings": "Warnings",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Debug",
+  "logsLevelOther": "Lines Without a Level",
+  "logsShowAllLevels": "Show All Levels",
+  "logsTintLinesByLevel": "Tint Lines by Level",
+  "logsAllLevelsShown": "All levels shown",
+  "logsSomeLevelsHidden": "Some levels hidden",
+  "logsShowAllLines": "Show All Lines",
+  "logsNoLinesShownTitle": "No lines to show",
+  "logsAllLinesHiddenMessage": "The search and level filters hide every line.",
   "logsIncludePreviousContainer": "Include Previous Container",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Go",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} match",
     "other": "{count} matches"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} line hidden",
+    "other": "{count} lines hidden"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} hidden",
+    "other": "{count} hidden"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} match in {total} total lines.",

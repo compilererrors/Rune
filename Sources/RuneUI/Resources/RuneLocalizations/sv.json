@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Gå till träff nummer",
   "logsHideInsights": "Dölj logginsikter",
   "logsShowInsights": "Visa logginsikter",
+  "logsRegularExpression": "Reguljärt uttryck",
+  "logsLineFilter": "Radfilter",
+  "logsLineFilterHelp": "Markera träffar, eller visa eller dölj raderna som matchar",
+  "logsHighlightMatches": "Markera träffar",
+  "logsShowMatchingLines": "Visa bara matchande rader",
+  "logsHideMatchingLines": "Dölj matchande rader",
+  "logsPatternInvalidShort": "Ogiltigt",
+  "logsPatternInvalid": "Det reguljära uttrycket är ogiltigt.",
+  "logsPatternUnsafe": "Det här reguljära uttrycket kan få sökningen att stanna upp i en lång logg. Undvik nästlade eller överlappande upprepningar, bakåtreferenser och lookaround-uttryck.",
+  "logsPatternTooLong": "Det reguljära uttrycket är för långt.",
+  "logsLevels": "Nivåer",
+  "logsLevelsHelp": "Visa eller dölj rader efter nivå",
+  "logsLevelErrors": "Fel",
+  "logsLevelWarnings": "Varningar",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Felsökning",
+  "logsLevelOther": "Rader utan nivå",
+  "logsShowAllLevels": "Visa alla nivåer",
+  "logsTintLinesByLevel": "Färgmarkera rader efter nivå",
+  "logsAllLevelsShown": "Alla nivåer visas",
+  "logsSomeLevelsHidden": "Vissa nivåer är dolda",
+  "logsShowAllLines": "Visa alla rader",
+  "logsNoLinesShownTitle": "Inga rader att visa",
+  "logsAllLinesHiddenMessage": "Sökningen och nivåfiltren döljer alla rader.",
   "logsIncludePreviousContainer": "Inkludera föregående container",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Gå",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} träff",
     "other": "{count} träffar"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} rad dold",
+    "other": "{count} rader dolda"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} dold",
+    "other": "{count} dolda"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} träff på totalt {total} rader.",

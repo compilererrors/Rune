@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Pergi ke nomor kecocokan",
   "logsHideInsights": "Sembunyikan wawasan log",
   "logsShowInsights": "Tampilkan wawasan log",
+  "logsRegularExpression": "Ekspresi reguler",
+  "logsLineFilter": "Filter baris",
+  "logsLineFilterHelp": "Sorot kecocokan, atau tampilkan atau sembunyikan baris yang cocok",
+  "logsHighlightMatches": "Sorot kecocokan",
+  "logsShowMatchingLines": "Tampilkan hanya baris yang cocok",
+  "logsHideMatchingLines": "Sembunyikan baris yang cocok",
+  "logsPatternInvalidShort": "Tidak valid",
+  "logsPatternInvalid": "Ekspresi reguler tidak valid.",
+  "logsPatternUnsafe": "Ekspresi reguler ini dapat membuat pencarian macet pada log yang panjang. Hindari pengulangan bersarang atau tumpang tindih, referensi balik, dan lookaround.",
+  "logsPatternTooLong": "Ekspresi reguler terlalu panjang.",
+  "logsLevels": "Level",
+  "logsLevelsHelp": "Tampilkan atau sembunyikan baris menurut level",
+  "logsLevelErrors": "Kesalahan",
+  "logsLevelWarnings": "Peringatan",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Debug",
+  "logsLevelOther": "Baris tanpa level",
+  "logsShowAllLevels": "Tampilkan semua level",
+  "logsTintLinesByLevel": "Warnai baris menurut level",
+  "logsAllLevelsShown": "Semua level ditampilkan",
+  "logsSomeLevelsHidden": "Beberapa level disembunyikan",
+  "logsShowAllLines": "Tampilkan semua baris",
+  "logsNoLinesShownTitle": "Tidak ada baris untuk ditampilkan",
+  "logsAllLinesHiddenMessage": "Pencarian dan filter level menyembunyikan semua baris.",
   "logsIncludePreviousContainer": "Sertakan kontainer sebelumnya",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Buka",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "{count} kecocokan"
+  },
+  "logsHiddenLinesNote": {
+    "other": "{count} baris disembunyikan"
+  },
+  "logsHiddenMatchCount": {
+    "other": "{count} disembunyikan"
   },
   "logsMatchesInTotalLines": {
     "other": "{count} kecocokan dalam total {total} baris."

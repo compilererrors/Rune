@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import struct RuneSharedCore.RuneLargeTextIndex
+import struct RuneSharedCore.RuneLogLevelSet
 import RuneCore
 import SwiftUI
 
@@ -320,6 +321,10 @@ struct ResourceLogsToolbar: View {
     /// Shows or hides the insights line under the log; nil when the log has
     /// no insights to show.
     var showsInsights: Binding<Bool>? = nil
+    /// The levels whose lines show, and whether lines are tinted by level;
+    /// nil where the log has no level controls.
+    var shownLevels: Binding<RuneLogLevelSet>? = nil
+    var tintsLogLevels: Binding<Bool>? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
@@ -458,6 +463,9 @@ struct ResourceLogsToolbar: View {
 
     private var fileMenus: some View {
         HStack(alignment: .center, spacing: RuneUILayoutMetrics.inspectorToolbarControlSpacing) {
+            if let shownLevels, let tintsLogLevels {
+                ResourceLogLevelsMenu(shownLevels: shownLevels, tintsLines: tintsLogLevels)
+            }
             RuneTextSizeControl()
             saveMenu
             moreMenu
@@ -1709,6 +1717,14 @@ private struct ResourceLogsInspectorPaneCore: View {
     @RuneSetting(RuneSettingsKeys.logsShowInsights) private var showsInsightsSetting = true
     @State private var searchQuery = ""
     @State private var searchMatchCase = false
+    @State private var searchUsesRegex = false
+    /// Whether the query only marks matches, or shows or hides their lines.
+    @State private var lineFilterMode: ResourceLogLineFilterMode = .highlight
+    @State private var shownLevels: RuneLogLevelSet = .all
+    /// The source line of the selected match while a filter change is
+    /// computed, so the same match stays selected.
+    @State private var filterAnchorSourceLine: Int?
+    @RuneSetting(RuneSettingsKeys.logsTintLevels) private var tintsLogLevels = true
     @State private var selectedSearchMatchIndex = 0
     @State private var searchNavigationSequence = 0
     @State private var searchFocusRequestID = 0
@@ -1725,8 +1741,7 @@ private struct ResourceLogsInspectorPaneCore: View {
     var body: some View {
         let activeSearchResult = searchResult.isSearchNavigableSnapshot(
             for: logText,
-            query: searchQuery,
-            matchCase: searchMatchCase
+            options: searchOptions
         ) ? searchResult : nil
         let renderSearchResult = searchResult.isRenderableSnapshot(for: logText)
             ? searchResult
@@ -1740,9 +1755,10 @@ private struct ResourceLogsInspectorPaneCore: View {
         // two-row header attached to its top edge (source and range; follow,
         // reload, search, save, more), any tabs that switch the log on that
         // edge, the output, and insights as a slim line at the bottom.
+        let hiddenLineCount = renderSearchResult?.hiddenLineCount ?? 0
         RuneDocumentFrame(
             showsTabs: surfaceTabs != nil,
-            showsStatus: showsInsightsLine
+            showsStatus: showsInsightsLine || renderSearchResult?.hidesLines == true
         ) {
             ResourceLogsToolbar(
                 selectedLogPreset: $selectedLogPreset,
@@ -1760,7 +1776,7 @@ private struct ResourceLogsInspectorPaneCore: View {
                 containerOptions: source.containerOptions,
                 sourceSummaryTitle: source.sourcePanelTitle,
                 sourceSummaryValues: source.sourcePanelValues,
-                visibleLogText: logText,
+                visibleLogText: renderSearchResult.map { $0.hidesLines ? $0.shownDocumentText : logText } ?? logText,
                 onReload: actions.onReload,
                 onSave: actions.onSave,
                 onSaveToExportFolder: actions.onSaveToExportFolder,
@@ -1775,11 +1791,21 @@ private struct ResourceLogsInspectorPaneCore: View {
                 onSaveAllPodsZipToExportFolder: actions.onSaveAllPodsZipToExportFolder,
                 onSaveAllPodsZipAndOpen: actions.onSaveAllPodsZipAndOpen,
                 onCopySelection: actions.onCopySelection,
-                onCopyAll: actions.onCopyAll,
+                onCopyAll: {
+                    // What is shown: the kept lines while a filter hides some.
+                    if let renderSearchResult, renderSearchResult.hidesLines {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(renderSearchResult.displayedText, forType: .string)
+                    } else {
+                        actions.onCopyAll()
+                    }
+                },
                 onToggleStreamPause: actions.onToggleStreamPause,
                 interfaceLanguageRaw: interfaceLanguageRaw,
                 searchField: AnyView(logSearchBar(activeSearchResult: activeSearchResult)),
-                showsInsights: hasInsights ? $showsInsightsSetting : nil
+                showsInsights: hasInsights ? $showsInsightsSetting : nil,
+                shownLevels: $shownLevels,
+                tintsLogLevels: $tintsLogLevels
             )
             .id(interfaceLanguageRaw)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1802,24 +1828,23 @@ private struct ResourceLogsInspectorPaneCore: View {
                 noMatchesMessage: source.noMatchesMessage,
                 readOnlyResetID: readOnlyResetID,
                 onReload: actions.onReload,
-                presentationStyle: presentationStyle
+                presentationStyle: presentationStyle,
+                tintsLogLevels: tintsLogLevels
             )
             .frame(maxWidth: .infinity, alignment: .leading)
         } status: {
             HStack(alignment: .firstTextBaseline, spacing: RuneSpacing.xs) {
-                ResourceStructuredLogSummaryPanel(
-                    summary: structuredLogSummary,
-                    onSearchFieldSample: { field, value in
-                        applyLogSearchQuery(ResourceStructuredLogFieldSearch.query(field: field, value: value))
-                    },
-                    onSearchDuplicate: { duplicate in
-                        applyLogSearchQuery(duplicate.fingerprint)
-                    },
-                    presentationStyle: .terminalCompact
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
-                RuneIconButton(t(.logsHideInsights), systemImage: "xmark") {
-                    showsInsightsSetting = false
+                if renderSearchResult?.hidesLines == true {
+                    ResourceLogsHiddenLinesNote(hiddenLineCount: hiddenLineCount) {
+                        lineFilterMode = .highlight
+                        shownLevels = .all
+                    }
+                    .layoutPriority(1)
+                }
+                if showsInsightsLine {
+                    insightsLine
+                } else {
+                    Spacer(minLength: 0)
                 }
             }
         }
@@ -1834,13 +1859,16 @@ private struct ResourceLogsInspectorPaneCore: View {
             )
         }
         .onChange(of: searchMatchCase) { _, _ in
-            selectedSearchMatchIndex = 0
-            isInitialSearchNavigationPending =
-                !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            scheduleSearch(
-                for: logText,
-                debounceNanoseconds: ResourceLogsLayoutMetrics.querySearchDebounceNanoseconds
-            )
+            restartSearchFromFirstMatch()
+        }
+        .onChange(of: searchUsesRegex) { _, _ in
+            restartSearchFromFirstMatch()
+        }
+        .onChange(of: lineFilterMode) { _, _ in
+            refilterKeepingSelectedMatch()
+        }
+        .onChange(of: shownLevels) { _, _ in
+            refilterKeepingSelectedMatch()
         }
         .onChange(of: logText) { _, newText in
             scheduleSearch(
@@ -1869,6 +1897,57 @@ private struct ResourceLogsInspectorPaneCore: View {
         }
     }
 
+    private var searchOptions: ResourceLogSearchOptions {
+        ResourceLogSearchOptions(
+            query: searchQuery,
+            matchCase: searchMatchCase,
+            usesRegex: searchUsesRegex,
+            lineFilter: lineFilterMode,
+            shownLevels: shownLevels
+        )
+    }
+
+    private var insightsLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: RuneSpacing.xs) {
+            ResourceStructuredLogSummaryPanel(
+                summary: structuredLogSummary,
+                onSearchFieldSample: { field, value in
+                    applyLogSearchQuery(ResourceStructuredLogFieldSearch.query(field: field, value: value))
+                },
+                onSearchDuplicate: { duplicate in
+                    applyLogSearchQuery(duplicate.fingerprint)
+                },
+                presentationStyle: .terminalCompact
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            RuneIconButton(t(.logsHideInsights), systemImage: "xmark") {
+                showsInsightsSetting = false
+            }
+        }
+    }
+
+    /// Match case or regex changed: the matches are new, so start at the first.
+    private func restartSearchFromFirstMatch() {
+        selectedSearchMatchIndex = 0
+        isInitialSearchNavigationPending =
+            !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        scheduleSearch(
+            for: logText,
+            debounceNanoseconds: ResourceLogsLayoutMetrics.querySearchDebounceNanoseconds
+        )
+    }
+
+    /// Lines were shown or hidden: keep the selected match, or the nearest
+    /// one, selected and in view.
+    private func refilterKeepingSelectedMatch() {
+        if searchResult.isRenderableSnapshot(for: logText) {
+            filterAnchorSourceLine = searchResult.sourceLineNumber(ofMatch: selectedSearchMatchIndex)
+        }
+        isInitialSearchNavigationPending =
+            !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        scheduleSearch(for: logText, debounceNanoseconds: 0)
+    }
+
     private var showsInsightsLine: Bool {
         showsInsightsSetting && hasInsights
     }
@@ -1882,6 +1961,8 @@ private struct ResourceLogsInspectorPaneCore: View {
         ResourceLogsSearchBar(
             query: $searchQuery,
             matchCase: $searchMatchCase,
+            usesRegex: $searchUsesRegex,
+            lineFilter: $lineFilterMode,
             selectedMatchIndex: $selectedSearchMatchIndex,
             focusRequestID: searchFocusRequestID,
             searchSummary: activeSearchResult,
@@ -1925,10 +2006,9 @@ private struct ResourceLogsInspectorPaneCore: View {
 
     private func scheduleSearch(for text: String, debounceNanoseconds: UInt64) {
         searchTask?.cancel()
-        let requestedQuery = searchQuery
-        let requestedMatchCase = searchMatchCase
+        let requestedOptions = searchOptions
         let lifecycleGeneration = searchLifecycleGeneration
-        let reusableTextIndex = searchResult.originalText == text ? searchResult.textIndex : nil
+        let reusableTextIndex = searchResult.originalText == text ? searchResult.fullTextIndex : nil
         let task = Task { @MainActor in
             if debounceNanoseconds > 0 {
                 try? await Task.sleep(nanoseconds: debounceNanoseconds)
@@ -1947,20 +2027,23 @@ private struct ResourceLogsInspectorPaneCore: View {
                     try ResourceLogSearchResult.makeForInspector(
                         text: text,
                         textIndex: reusableTextIndex,
-                        query: requestedQuery,
-                        matchCase: requestedMatchCase,
+                        options: requestedOptions,
                         cancellationCheck: { try Task.checkCancellation() }
                     )
                 }
             ) else { return }
 
             guard searchLifecycleGeneration == lifecycleGeneration,
-                  searchQuery == requestedQuery,
-                  searchMatchCase == requestedMatchCase else {
+                  searchOptions == requestedOptions else {
                 return
             }
             searchResult = result
-            selectedSearchMatchIndex = result.clampedMatchIndex(selectedSearchMatchIndex)
+            if let anchor = filterAnchorSourceLine {
+                filterAnchorSourceLine = nil
+                selectedSearchMatchIndex = result.matchIndex(nearSourceLine: anchor) ?? 0
+            } else {
+                selectedSearchMatchIndex = result.clampedMatchIndex(selectedSearchMatchIndex)
+            }
             if isInitialSearchNavigationPending {
                 isInitialSearchNavigationPending = false
                 searchNavigationSequence &+= 1
@@ -2170,6 +2253,8 @@ struct ResourceLogsOutputSurface: View {
     let readOnlyResetID: String
     let onReload: () -> Void
     let presentationStyle: ResourceLogsPresentationStyle
+    var tintsLogLevels = false
+    @Environment(\.runeLanguage) private var language
 
     var body: some View {
         InspectorTextSurface(
@@ -2196,7 +2281,14 @@ struct ResourceLogsOutputSurface: View {
                         if let error {
                             ResourceLogsFailedReadNotice(message: error, onReload: onReload)
                         }
-                        document
+                        if let renderSearchResult, renderSearchResult.hidesLines, renderSearchResult.shownLineCount == 0 {
+                            ResourceLogsEmptyPlaceholder(
+                                title: language.text(.logsNoLinesShownTitle),
+                                message: language.text(.logsAllLinesHiddenMessage)
+                            )
+                        } else {
+                            document
+                        }
                     }
                 }
             }
@@ -2208,8 +2300,11 @@ struct ResourceLogsOutputSurface: View {
         let outputResetID = "\(readOnlyResetID):logs"
         let usesLargeTextSurface =
             ResourceLogsDeferredRenderingPolicy.shouldDeferOutputMount(for: logText)
+        // While a filter hides lines, the document is the kept lines; the
+        // search ranges are counted in them.
+        let documentText = renderSearchResult.map { $0.hidesLines ? $0.shownDocumentText : logText } ?? logText
         return InspectorReadOnlyTextView(
-            text: logText,
+            text: documentText,
             resetID: outputResetID,
             resetScrollOnExternalChange: false,
             contentStyle: .ansiLogs,
@@ -2227,8 +2322,37 @@ struct ResourceLogsOutputSurface: View {
             searchMatchCase: navigationSearchResult?.matchCase ?? false,
             selectedSearchMatchIndex: selectedSearchMatchIndex,
             searchMatchRanges: navigationSearchResult?.matchRanges ?? [],
-            searchNavigationRevision: searchNavigationSequence
+            searchNavigationRevision: searchNavigationSequence,
+            tintsLogLevels: tintsLogLevels
         )
+    }
+}
+
+/// The status line's note while a filter hides lines: how many, and a way
+/// to show them all again.
+struct ResourceLogsHiddenLinesNote: View {
+    let hiddenLineCount: Int
+    let onShowAll: () -> Void
+    @Environment(\.runeLanguage) private var language
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: RuneSpacing.xs) {
+            Label {
+                Text(language.text(.logsHiddenLinesNote, count: hiddenLineCount))
+                    .monospacedDigit()
+            } icon: {
+                Image(systemName: "line.3.horizontal.decrease")
+            }
+            .runeText(.caption)
+            .foregroundStyle(.runeSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            Button(language.text(.logsShowAllLines), action: onShowAll)
+                .buttonStyle(RuneCompactButtonStyle())
+                .fixedSize()
+                .accessibilityIdentifier("log-show-all-lines")
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -2249,6 +2373,9 @@ enum ResourceLogsDeferredRenderingPolicy {
 struct ResourceLogsSearchBar: View {
     @Binding var query: String
     @Binding var matchCase: Bool
+    var usesRegex: Binding<Bool> = .constant(false)
+    /// Whether the query marks matches, or shows or hides their lines.
+    var lineFilter: Binding<ResourceLogLineFilterMode> = .constant(.highlight)
     @Binding var selectedMatchIndex: Int
     let focusRequestID: Int
     let searchSummary: ResourceLogSearchResult?
@@ -2325,6 +2452,9 @@ struct ResourceLogsSearchBar: View {
         .onChange(of: matchCase) { _, _ in
             isJumpPopoverPresented = false
         }
+        .onChange(of: usesRegex.wrappedValue) { _, _ in
+            isJumpPopoverPresented = false
+        }
         .transaction { transaction in
             transaction.animation = nil
         }
@@ -2341,15 +2471,22 @@ struct ResourceLogsSearchBar: View {
             status: matchStatusText,
             statusLabel: matchStatusAccessibilityLabel,
             statusColor: matchStatusColor,
-            matchCaseHelp: matchCaseHelp
+            matchCaseHelp: matchCaseHelp,
+            usesRegex: usesRegex.wrappedValue,
+            lineFilter: lineFilter.wrappedValue,
+            statusHelp: patternProblemText ?? hiddenMatchCount.map { language.text(.logsHiddenMatchCount, count: $0) },
+            compactStatus: hiddenMatchCount.map { $0.formatted(.number.locale(language.numberLocale)) }
         ) { action in
             switch action {
             case .clear: query = ""
             case .matchCase: matchCase.toggle()
+            case .regex: usesRegex.wrappedValue.toggle()
             case .previous: selectPreviousMatch()
             case .next: selectNextMatch()
             case .jump:
                 if let searchSummary { prepareJumpPopover(for: searchSummary) }
+            case .highlightMatches, .showMatchingLines, .hideMatchingLines:
+                if let mode = action.lineFilter { lineFilter.wrappedValue = mode }
             }
         }
         .frame(minWidth: ResourceLogSearchAccessories.compactWidth,
@@ -2394,9 +2531,32 @@ struct ResourceLogsSearchBar: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Why the regular expression cannot be used, once the search says so.
+    private var patternProblemText: String? {
+        switch searchSummary?.patternProblem {
+        case .invalid: language.text(.logsPatternInvalid)
+        case .unsafe: language.text(.logsPatternUnsafe)
+        case .tooLong: language.text(.logsPatternTooLong)
+        case nil: nil
+        }
+    }
+
+    /// Matching lines are hidden: the count says how many went.
+    private var hiddenMatchCount: Int? {
+        guard let searchSummary, searchSummary.lineFilter == .hideMatching,
+              searchSummary.patternProblem == nil else { return nil }
+        return searchSummary.matchedSourceLineCount
+    }
+
     private var matchStatusText: String {
         guard !normalizedQuery.isEmpty else { return "\u{00a0}" }
         guard let searchSummary else { return "…" }
+        if searchSummary.patternProblem != nil {
+            return language.text(.logsPatternInvalidShort)
+        }
+        if let hiddenMatchCount {
+            return language.text(.logsHiddenMatchCount, count: hiddenMatchCount)
+        }
         guard searchSummary.hasMatches else {
             return RuneLocalizedStrings.shared.string(.noResults, language: language)
         }
@@ -2411,6 +2571,12 @@ struct ResourceLogsSearchBar: View {
         guard let searchSummary else {
             return runeThemePalette?.mutedText ?? Color.secondary.opacity(0.72)
         }
+        if searchSummary.patternProblem != nil {
+            return RuneSemanticColorRole.danger.color(in: runeThemePalette)
+        }
+        if hiddenMatchCount != nil {
+            return runeThemePalette?.secondaryText ?? Color.secondary
+        }
         if !searchSummary.hasMatches {
             return RuneSemanticColorRole.danger.color(in: runeThemePalette)
         }
@@ -2420,6 +2586,8 @@ struct ResourceLogsSearchBar: View {
     private var matchStatusAccessibilityLabel: String {
         guard !normalizedQuery.isEmpty else { return language.text(.logsSearchMatchPosition) }
         guard let searchSummary else { return language.text(.logsSearchingLogs) }
+        if let patternProblemText { return patternProblemText }
+        if let hiddenMatchCount { return language.text(.logsHiddenMatchCount, count: hiddenMatchCount) }
         guard searchSummary.hasMatches else { return language.text(.logsNoSearchResults) }
         return language.text(.logsSearchMatchAccessibility, [
             "position": searchSummary.matchPositionText(selectedIndex: selectedMatchIndex, language: language)
@@ -2479,254 +2647,6 @@ struct ResourceLogsSearchBar: View {
         isJumpPopoverPresented = false
     }
 
-}
-
-struct ResourceLogSearchResult: Equatable, Sendable {
-    let originalText: String
-    let displayedText: String
-    let query: String
-    let matchCase: Bool
-    let totalLineCount: Int
-    let matchingLineCount: Int
-    let matchRanges: [NSRange]
-    let textIndex: RuneLargeTextIndex
-
-    var matchLineNumbers: [Int] {
-        matchRanges.map { textIndex.lineNumber(containingUTF16Location: $0.location) }
-    }
-
-    var isFiltering: Bool {
-        !query.isEmpty
-    }
-
-    var scrollIdentityToken: String {
-        "logs"
-    }
-
-    var badgeText: String {
-        RuneLanguage.current.text(.logsMatchCount, count: matchingLineCount)
-    }
-
-    var hasMatches: Bool {
-        !matchRanges.isEmpty
-    }
-
-    func isCurrent(text: String, query: String, matchCase: Bool) -> Bool {
-        originalText == text
-            && self.query == query.trimmingCharacters(in: .whitespacesAndNewlines)
-            && self.matchCase == matchCase
-    }
-
-    func isRenderableSnapshot(for text: String) -> Bool {
-        originalText == text
-            || (!originalText.isEmpty && text.hasPrefix(originalText))
-    }
-
-    func isSearchNavigableSnapshot(
-        for text: String,
-        query: String,
-        matchCase: Bool
-    ) -> Bool {
-        isRenderableSnapshot(for: text)
-            && self.query == query.trimmingCharacters(in: .whitespacesAndNewlines)
-            && self.matchCase == matchCase
-    }
-
-    func matchPositionText(selectedIndex: Int, language: RuneLanguage = .english) -> String {
-        let index = hasMatches ? clampedMatchIndex(selectedIndex) + 1 : 0
-        return RuneLocalizedStrings.shared.string(
-            .matchPosition,
-            language: language,
-            arguments: [
-                "index": index.formatted(.number.locale(language.numberLocale)),
-                "total": matchRanges.count.formatted(.number.locale(language.numberLocale))
-            ]
-        )
-    }
-
-    var summaryText: String {
-        let language = RuneLanguage.current
-        if matchingLineCount == 0 {
-            return language.text(.logsNoMatchesInTotalLines, count: totalLineCount)
-        }
-        return language.text(.logsMatchesInTotalLines, count: matchingLineCount, [
-            "total": totalLineCount.formatted(.number.locale(language.numberLocale))
-        ])
-    }
-
-    static func make(text: String, query: String) -> ResourceLogSearchResult {
-        make(text: text, query: query, matchCase: false)
-    }
-
-    static func make(text: String, query: String, matchCase: Bool) -> ResourceLogSearchResult {
-        let textIndex = RuneLargeTextIndex(text: text)
-        return make(textIndex: textIndex, query: query, matchCase: matchCase)
-    }
-
-    static func make(
-        textIndex: RuneLargeTextIndex,
-        query: String,
-        matchCase: Bool
-    ) -> ResourceLogSearchResult {
-        make(
-            textIndex: textIndex,
-            query: query,
-            matchCase: matchCase,
-            cancellationCheck: {}
-        )
-    }
-
-    static func make(
-        textIndex: RuneLargeTextIndex,
-        query: String,
-        matchCase: Bool,
-        cancellationCheck: () throws -> Void
-    ) rethrows -> ResourceLogSearchResult {
-        try make(
-            originalText: textIndex.text,
-            textIndex: textIndex,
-            query: query,
-            matchCase: matchCase,
-            cancellationCheck: cancellationCheck
-        )
-    }
-
-    private static func make(
-        originalText: String,
-        textIndex: RuneLargeTextIndex,
-        query: String,
-        matchCase: Bool,
-        cancellationCheck: () throws -> Void
-    ) rethrows -> ResourceLogSearchResult {
-        try cancellationCheck()
-        let displayedText = textIndex.text
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !trimmedQuery.isEmpty else {
-            return ResourceLogSearchResult(
-                originalText: originalText,
-                displayedText: displayedText,
-                query: "",
-                matchCase: matchCase,
-                totalLineCount: textIndex.lineCount,
-                matchingLineCount: textIndex.lineCount,
-                matchRanges: [],
-                textIndex: textIndex
-            )
-        }
-
-        let options: NSString.CompareOptions = matchCase ? [] : [.caseInsensitive, .diacriticInsensitive]
-        let matchRanges = try textIndex.searchRanges(
-            query: trimmedQuery,
-            options: options,
-            cancellationCheck: cancellationCheck
-        )
-        try cancellationCheck()
-
-        return ResourceLogSearchResult(
-            originalText: originalText,
-            displayedText: displayedText,
-            query: trimmedQuery,
-            matchCase: matchCase,
-            totalLineCount: textIndex.lineCount,
-            matchingLineCount: matchRanges.count,
-            matchRanges: matchRanges,
-            textIndex: textIndex
-        )
-    }
-
-    func clampedMatchIndex(_ index: Int) -> Int {
-        guard !matchRanges.isEmpty else { return 0 }
-        return min(max(index, 0), matchRanges.count - 1)
-    }
-
-    func nextMatchIndex(from index: Int) -> Int {
-        guard !matchRanges.isEmpty else { return 0 }
-        return (clampedMatchIndex(index) + 1) % matchRanges.count
-    }
-
-    func previousMatchIndex(from index: Int) -> Int {
-        guard !matchRanges.isEmpty else { return 0 }
-        return (clampedMatchIndex(index) - 1 + matchRanges.count) % matchRanges.count
-    }
-
-    func matchLineNumber(selectedIndex: Int) -> Int? {
-        guard !matchRanges.isEmpty else { return nil }
-        let range = matchRanges[clampedMatchIndex(selectedIndex)]
-        return textIndex.lineNumber(containingUTF16Location: range.location)
-    }
-
-    func navigationRequest(selectedIndex: Int, sequence: Int) -> YAMLTextNavigationRequest? {
-        guard !matchRanges.isEmpty else { return nil }
-        let range = matchRanges[clampedMatchIndex(selectedIndex)]
-        return YAMLTextNavigationRequest(
-            issueID: "resource-log-search:\(query):\(selectedIndex)",
-            sequence: sequence,
-            range: YAMLValidationRange(location: range.location, length: range.length),
-            line: nil,
-            column: nil
-        )
-    }
-
-    func largeTextNavigationRevision(selectedIndex: Int, sequence: Int) -> Int? {
-        return sequence &* 1_000_003 &+ clampedMatchIndex(selectedIndex)
-    }
-
-    static func makeForInspector(
-        text: String,
-        textIndex: RuneLargeTextIndex? = nil,
-        query: String,
-        matchCase: Bool = false
-    ) -> ResourceLogSearchResult {
-        makeForInspector(
-            text: text,
-            textIndex: textIndex,
-            query: query,
-            matchCase: matchCase,
-            cancellationCheck: {}
-        )
-    }
-
-    static func makeForInspector(
-        text: String,
-        textIndex: RuneLargeTextIndex? = nil,
-        query: String,
-        matchCase: Bool = false,
-        cancellationCheck: () throws -> Void
-    ) rethrows -> ResourceLogSearchResult {
-        try cancellationCheck()
-        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let textIndex, textIndex.text == text {
-            return try make(
-                originalText: text,
-                textIndex: textIndex,
-                query: trimmedQuery,
-                matchCase: matchCase,
-                cancellationCheck: cancellationCheck
-            )
-        }
-        let displayedText = ResourceLogANSIFormatter.plainText(from: text)
-        if let textIndex, textIndex.text == displayedText {
-            return try make(
-                originalText: text,
-                textIndex: textIndex,
-                query: trimmedQuery,
-                matchCase: matchCase,
-                cancellationCheck: cancellationCheck
-            )
-        }
-        let textIndex = try RuneLargeTextIndex(
-            text: displayedText,
-            cancellationCheck: cancellationCheck
-        )
-        return try make(
-            originalText: text,
-            textIndex: textIndex,
-            query: trimmedQuery,
-            matchCase: matchCase,
-            cancellationCheck: cancellationCheck
-        )
-    }
 }
 
 private struct ResourceLogsLoadingPlaceholder: View {
@@ -2791,5 +2711,52 @@ private struct ResourceLogsEmptyPlaceholder: View {
             .empty(title: title, message: message),
             variant: .centered
         )
+    }
+}
+
+/// Shows or hides lines by the level they report, and turns the level tints
+/// on or off. The symbol fills while some level is hidden.
+struct ResourceLogLevelsMenu: View {
+    @Binding var shownLevels: RuneLogLevelSet
+    @Binding var tintsLines: Bool
+    @Environment(\.runeLanguage) private var language
+
+    static let levels: [(RuneLogLevelSet, RuneLocalizedStringKey)] = [
+        (.error, .logsLevelErrors),
+        (.warning, .logsLevelWarnings),
+        (.info, .logsLevelInfo),
+        (.debug, .logsLevelDebug),
+        (.unleveled, .logsLevelOther)
+    ]
+
+    var body: some View {
+        RuneToolbarMenu {
+            ForEach(Self.levels, id: \.0.rawValue) { level, key in
+                Toggle(language.text(key), isOn: Binding(
+                    get: { shownLevels.contains(level) },
+                    set: { isOn in
+                        if isOn { shownLevels.insert(level) } else { shownLevels.remove(level) }
+                    }
+                ))
+            }
+            Divider()
+            Button(language.text(.logsShowAllLevels)) {
+                shownLevels = .all
+            }
+            .disabled(shownLevels == .all)
+            Divider()
+            Toggle(language.text(.logsTintLinesByLevel), isOn: $tintsLines)
+        } label: {
+            Label(
+                language.text(.logsLevels),
+                systemImage: shownLevels == .all
+                    ? "line.3.horizontal.decrease.circle"
+                    : "line.3.horizontal.decrease.circle.fill"
+            )
+        }
+        .help(language.text(.logsLevelsHelp))
+        .accessibilityLabel(language.text(.logsLevels))
+        .accessibilityValue(shownLevels == .all ? language.text(.logsAllLevelsShown) : language.text(.logsSomeLevelsHidden))
+        .accessibilityIdentifier("log-levels-menu")
     }
 }

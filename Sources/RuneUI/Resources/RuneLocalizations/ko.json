@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "일치 항목 번호로 이동",
   "logsHideInsights": "로그 인사이트 숨기기",
   "logsShowInsights": "로그 인사이트 보기",
+  "logsRegularExpression": "정규 표현식",
+  "logsLineFilter": "줄 필터",
+  "logsLineFilterHelp": "일치 항목을 강조하거나 일치하는 줄을 보기 또는 숨기기",
+  "logsHighlightMatches": "일치 항목 강조",
+  "logsShowMatchingLines": "일치하는 줄만 보기",
+  "logsHideMatchingLines": "일치하는 줄 숨기기",
+  "logsPatternInvalidShort": "유효하지 않음",
+  "logsPatternInvalid": "정규 표현식이 유효하지 않습니다.",
+  "logsPatternUnsafe": "이 정규 표현식은 긴 로그에서 검색을 멈추게 할 수 있습니다. 중첩되거나 겹치는 반복, 역참조, 전후방 탐색은 피하십시오.",
+  "logsPatternTooLong": "정규 표현식이 너무 깁니다.",
+  "logsLevels": "수준",
+  "logsLevelsHelp": "수준별로 줄 보기 또는 숨기기",
+  "logsLevelErrors": "오류",
+  "logsLevelWarnings": "경고",
+  "logsLevelInfo": "정보",
+  "logsLevelDebug": "디버그",
+  "logsLevelOther": "수준이 없는 줄",
+  "logsShowAllLevels": "모든 수준 보기",
+  "logsTintLinesByLevel": "수준별로 줄 색칠하기",
+  "logsAllLevelsShown": "모든 수준 표시됨",
+  "logsSomeLevelsHidden": "일부 수준 숨겨짐",
+  "logsShowAllLines": "모든 줄 보기",
+  "logsNoLinesShownTitle": "표시할 줄이 없음",
+  "logsAllLinesHiddenMessage": "검색과 수준 필터가 모든 줄을 숨기고 있습니다.",
   "logsIncludePreviousContainer": "이전 컨테이너 포함",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "이동",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "일치 항목 {count}개"
+  },
+  "logsHiddenLinesNote": {
+    "other": "{count}줄 숨겨짐"
+  },
+  "logsHiddenMatchCount": {
+    "other": "{count}개 숨겨짐"
   },
   "logsMatchesInTotalLines": {
     "other": "전체 {total}줄에서 일치 항목 {count}개."

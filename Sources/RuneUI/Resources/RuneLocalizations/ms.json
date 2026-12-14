@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Pergi ke nombor padanan",
   "logsHideInsights": "Sembunyikan cerapan log",
   "logsShowInsights": "Tunjukkan cerapan log",
+  "logsRegularExpression": "Ungkapan nalar",
+  "logsLineFilter": "Penapis baris",
+  "logsLineFilterHelp": "Serlahkan padanan, atau tunjukkan atau sembunyikan baris yang sepadan",
+  "logsHighlightMatches": "Serlahkan padanan",
+  "logsShowMatchingLines": "Tunjukkan baris yang sepadan sahaja",
+  "logsHideMatchingLines": "Sembunyikan baris yang sepadan",
+  "logsPatternInvalidShort": "Tidak sah",
+  "logsPatternInvalid": "Ungkapan nalar tidak sah.",
+  "logsPatternUnsafe": "Ungkapan nalar ini boleh menyebabkan carian tersekat pada log yang panjang. Elakkan ulangan bersarang atau bertindih, rujukan belakang dan lookaround.",
+  "logsPatternTooLong": "Ungkapan nalar terlalu panjang.",
+  "logsLevels": "Tahap",
+  "logsLevelsHelp": "Tunjukkan atau sembunyikan baris mengikut tahap",
+  "logsLevelErrors": "Ralat",
+  "logsLevelWarnings": "Amaran",
+  "logsLevelInfo": "Maklumat",
+  "logsLevelDebug": "Nyahpepijat",
+  "logsLevelOther": "Baris tanpa tahap",
+  "logsShowAllLevels": "Tunjukkan semua tahap",
+  "logsTintLinesByLevel": "Warnakan baris mengikut tahap",
+  "logsAllLevelsShown": "Semua tahap ditunjukkan",
+  "logsSomeLevelsHidden": "Sesetengah tahap disembunyikan",
+  "logsShowAllLines": "Tunjukkan semua baris",
+  "logsNoLinesShownTitle": "Tiada baris untuk ditunjukkan",
+  "logsAllLinesHiddenMessage": "Carian dan penapis tahap menyembunyikan semua baris.",
   "logsIncludePreviousContainer": "Sertakan kontena sebelumnya",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Pergi",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "{count} padanan"
+  },
+  "logsHiddenLinesNote": {
+    "other": "{count} baris disembunyikan"
+  },
+  "logsHiddenMatchCount": {
+    "other": "{count} disembunyikan"
   },
   "logsMatchesInTotalLines": {
     "other": "{count} padanan dalam {total} baris keseluruhan."

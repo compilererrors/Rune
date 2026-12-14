@@ -2064,6 +2064,30 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case logsGoToMatchNumber
     case logsHideInsights
     case logsShowInsights
+    case logsRegularExpression
+    case logsLineFilter
+    case logsLineFilterHelp
+    case logsHighlightMatches
+    case logsShowMatchingLines
+    case logsHideMatchingLines
+    case logsPatternInvalidShort
+    case logsPatternInvalid
+    case logsPatternUnsafe
+    case logsPatternTooLong
+    case logsLevels
+    case logsLevelsHelp
+    case logsLevelErrors
+    case logsLevelWarnings
+    case logsLevelInfo
+    case logsLevelDebug
+    case logsLevelOther
+    case logsShowAllLevels
+    case logsTintLinesByLevel
+    case logsAllLevelsShown
+    case logsSomeLevelsHidden
+    case logsShowAllLines
+    case logsNoLinesShownTitle
+    case logsAllLinesHiddenMessage
     case logsIncludePreviousContainer
     case logsInsightsTitleWithSummary
     case logsJumpGo
@@ -2314,6 +2338,8 @@ public enum RuneLocalizedPluralKey: String, CaseIterable, Sendable {
     case logsDuplicateRepeatCount
     case logsJumpOfTotal
     case logsMatchCount
+    case logsHiddenLinesNote
+    case logsHiddenMatchCount
     case logsMatchesInTotalLines
     case logsNoMatchesInTotalLines
     case logsStructuredLineSummary

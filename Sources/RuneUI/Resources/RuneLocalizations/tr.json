@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Eşleşme numarasına git",
   "logsHideInsights": "Günlük içgörülerini gizle",
   "logsShowInsights": "Günlük içgörülerini göster",
+  "logsRegularExpression": "Normal ifade",
+  "logsLineFilter": "Satır filtresi",
+  "logsLineFilterHelp": "Eşleşmeleri vurgula ya da eşleşen satırları göster veya gizle",
+  "logsHighlightMatches": "Eşleşmeleri vurgula",
+  "logsShowMatchingLines": "Yalnızca eşleşen satırları göster",
+  "logsHideMatchingLines": "Eşleşen satırları gizle",
+  "logsPatternInvalidShort": "Geçersiz",
+  "logsPatternInvalid": "Normal ifade geçersiz.",
+  "logsPatternUnsafe": "Bu normal ifade uzun bir günlükte aramayı kilitleyebilir. İç içe veya çakışan tekrarlardan, geri başvurulardan ve lookaround ifadelerinden kaçının.",
+  "logsPatternTooLong": "Normal ifade çok uzun.",
+  "logsLevels": "Düzeyler",
+  "logsLevelsHelp": "Satırları düzeye göre göster veya gizle",
+  "logsLevelErrors": "Hatalar",
+  "logsLevelWarnings": "Uyarılar",
+  "logsLevelInfo": "Bilgi",
+  "logsLevelDebug": "Hata ayıklama",
+  "logsLevelOther": "Düzeyi olmayan satırlar",
+  "logsShowAllLevels": "Tüm düzeyleri göster",
+  "logsTintLinesByLevel": "Satırları düzeye göre renklendir",
+  "logsAllLevelsShown": "Tüm düzeyler gösteriliyor",
+  "logsSomeLevelsHidden": "Bazı düzeyler gizli",
+  "logsShowAllLines": "Tüm satırları göster",
+  "logsNoLinesShownTitle": "Gösterilecek satır yok",
+  "logsAllLinesHiddenMessage": "Arama ve düzey filtreleri tüm satırları gizliyor.",
   "logsIncludePreviousContainer": "Önceki kapsayıcıyı dahil et",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Git",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} eşleşme",
     "other": "{count} eşleşme"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} satır gizlendi",
+    "other": "{count} satır gizlendi"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} gizli",
+    "other": "{count} gizli"
   },
   "logsMatchesInTotalLines": {
     "one": "Toplam {total} satırda {count} eşleşme.",

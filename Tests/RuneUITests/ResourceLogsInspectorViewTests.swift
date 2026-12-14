@@ -143,7 +143,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         let findControls = try String(contentsOfFile: runeFindBarControlsPath, encoding: .utf8)
         let searchBarSource = try XCTUnwrap(source.slice(
             from: "struct ResourceLogsSearchBar: View",
-            to: "struct ResourceLogSearchResult"
+            to: "private struct ResourceLogsLoadingPlaceholder"
         ))
         let insightsSource = try XCTUnwrap(source.slice(
             from: "struct ResourceStructuredLogSummaryPanel: View",
@@ -300,7 +300,8 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(searchFrame.width, width == 248 ? 100 : 160)
 
             // Both forms live in one view; only the one that fits is shown.
-            let compactMenus = findPopUpButtons(in: host.view).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let visibleMenus = findPopUpButtons(in: host.view).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let compactMenus = visibleMenus.filter { $0.accessibilityIdentifier() == "resource-log-search-compact-controls" }
             if width == 248 {
                 let optionsButton = try XCTUnwrap(compactMenus.only)
                 let optionsFrame = host.view.convert(optionsButton.bounds, from: optionsButton)
@@ -308,6 +309,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
                 XCTAssertLessThanOrEqual(optionsFrame.maxX, width + 0.5)
             } else {
                 XCTAssertTrue(compactMenus.isEmpty, "The wide find row should expose direct Previous/Next actions.")
+                XCTAssertEqual(visibleMenus.map { $0.accessibilityIdentifier() }, ["resource-log-search-line-filter"])
             }
             if let artifactDirectory = ProcessInfo.processInfo.environment["RUNE_UI_TEST_ARTIFACT_DIR"] {
                 let directory = URL(fileURLWithPath: artifactDirectory, isDirectory: true)
@@ -537,7 +539,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
         let searchBarSource = try XCTUnwrap(source.slice(
             from: "struct ResourceLogsSearchBar: View",
-            to: "struct ResourceLogSearchResult"
+            to: "private struct ResourceLogsLoadingPlaceholder"
         ))
 
         XCTAssertTrue(source.contains("@State private var searchFocusRequestID = 0"))
@@ -555,7 +557,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("currentTask.cancel()"))
         XCTAssertTrue(source.contains("_ = await currentTask.result"))
         XCTAssertTrue(source.contains("cancellationCheck: { try Task.checkCancellation() }"))
-        XCTAssertTrue(source.contains("let reusableTextIndex = searchResult.originalText == text ? searchResult.textIndex : nil"))
+        XCTAssertTrue(source.contains("let reusableTextIndex = searchResult.originalText == text ? searchResult.fullTextIndex : nil"))
         XCTAssertTrue(source.contains("struct ResourceLogsExplorePanel"))
         XCTAssertFalse(source.contains("RuneFindBarChrome(\"Log find controls\")"))
         XCTAssertFalse(searchBarSource.contains("ViewThatFits(in: .horizontal)"), "one accessories view picks its own form; a ViewThatFits recreated it on resize")

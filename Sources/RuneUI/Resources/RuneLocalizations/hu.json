@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Ugrás a megadott sorszámú találatra",
   "logsHideInsights": "Naplóelemzések elrejtése",
   "logsShowInsights": "Naplóelemzések megjelenítése",
+  "logsRegularExpression": "Reguláris kifejezés",
+  "logsLineFilter": "Sorszűrő",
+  "logsLineFilterHelp": "Találatok kiemelése, vagy az egyező sorok megjelenítése vagy elrejtése",
+  "logsHighlightMatches": "Találatok kiemelése",
+  "logsShowMatchingLines": "Csak az egyező sorok megjelenítése",
+  "logsHideMatchingLines": "Egyező sorok elrejtése",
+  "logsPatternInvalidShort": "Érvénytelen",
+  "logsPatternInvalid": "A reguláris kifejezés érvénytelen.",
+  "logsPatternUnsafe": "Ez a reguláris kifejezés megakaszthatja a keresést egy hosszú naplóban. Kerülje az egymásba ágyazott vagy átfedő ismétléseket, a visszahivatkozásokat és a lookaround kifejezéseket.",
+  "logsPatternTooLong": "A reguláris kifejezés túl hosszú.",
+  "logsLevels": "Szintek",
+  "logsLevelsHelp": "Sorok megjelenítése vagy elrejtése szint szerint",
+  "logsLevelErrors": "Hibák",
+  "logsLevelWarnings": "Figyelmeztetések",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Hibakeresés",
+  "logsLevelOther": "Szint nélküli sorok",
+  "logsShowAllLevels": "Minden szint megjelenítése",
+  "logsTintLinesByLevel": "Sorok színezése szint szerint",
+  "logsAllLevelsShown": "Minden szint látható",
+  "logsSomeLevelsHidden": "Néhány szint rejtett",
+  "logsShowAllLines": "Minden sor megjelenítése",
+  "logsNoLinesShownTitle": "Nincs megjeleníthető sor",
+  "logsAllLinesHiddenMessage": "A keresés és a szintszűrők minden sort elrejtenek.",
   "logsIncludePreviousContainer": "Előző konténer is",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ugrás",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} találat",
     "other": "{count} találat"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} sor elrejtve",
+    "other": "{count} sor elrejtve"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} elrejtve",
+    "other": "{count} elrejtve"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} találat összesen {total} sorban.",
