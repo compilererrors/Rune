@@ -61,7 +61,7 @@ final class RuneGroupingAndFocusTests: XCTestCase {
         let manifest = try sourceText("Sources/RuneUI/Views/ResourceManifestInspectorLayout.swift")
         XCTAssertTrue(manifest.contains("RuneDocumentFrame(showsStatus: showsStatus)"))
         let logs = try sourceText("Sources/RuneUI/Views/ResourceLogsInspectorView.swift")
-        XCTAssertTrue(logs.contains("RuneDocumentFrame(\n            showsTabs: surfaceTabs != nil,\n            showsStatus: showsInsightsLine\n        ) {"))
+        XCTAssertTrue(logs.contains("RuneDocumentFrame(\n            showsTabs: surfaceTabs != nil,\n            showsStatus: showsInsightsLine || renderSearchResult?.hidesLines == true\n        ) {"))
         let shell = try sourceText("Sources/RuneUI/Views/TerminalShellPanelView.swift")
         XCTAssertTrue(shell.contains("RuneDocumentFrame(role: .terminal)"))
         XCTAssertFalse(shell.contains(".runePanelCard("), "the Pod Shell is not a card around a framed console")
