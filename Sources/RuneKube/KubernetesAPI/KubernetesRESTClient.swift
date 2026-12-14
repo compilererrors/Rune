@@ -520,12 +520,85 @@ final class KubernetesRESTClient: @unchecked Sendable {
         profile: LogQueryProfile = .pod,
         timestamps: Bool = false
     ) async throws -> String {
+        try await rawRequest(
+            environment: environment,
+            contextName: contextName,
+            method: "GET",
+            apiPath: try podLogsAPIPath(
+                namespace: namespace,
+                podName: podName,
+                container: container,
+                filter: filter,
+                previous: previous,
+                profile: profile,
+                timestamps: timestamps
+            ),
+            headers: ["Accept": "*/*"],
+            body: nil,
+            timeout: timeout
+        ).body
+    }
+
+    /// Reads a pod's log and hands it on in the pieces the network delivers.
+    /// With `follow` the read stays open and goes on with each new line.
+    /// `sinceTime` (the kubelet's time of a line, as it wrote it) replaces
+    /// the filter's window: the read starts at that time.
+    func streamPodLogs(
+        environment: [String: String],
+        contextName: String,
+        namespace: String,
+        podName: String,
+        container: String?,
+        filter: LogTimeFilter,
+        previous: Bool,
+        timestamps: Bool,
+        follow: Bool,
+        sinceTime: String?,
+        timeout: TimeInterval,
+        onOpen: @escaping @Sendable () async -> Void,
+        onChunk: @escaping @Sendable (Data) async throws -> Void
+    ) async throws {
+        _ = try await rawRequest(
+            environment: environment,
+            contextName: contextName,
+            method: "GET",
+            apiPath: try podLogsAPIPath(
+                namespace: namespace,
+                podName: podName,
+                container: container,
+                filter: sinceTime == nil ? filter : .all,
+                previous: previous,
+                profile: .pod,
+                timestamps: timestamps,
+                follow: follow,
+                sinceTime: sinceTime
+            ),
+            headers: ["Accept": "*/*"],
+            body: nil,
+            timeout: timeout,
+            streamingBody: RESTStreamingBody(staysOpen: follow, onOpen: onOpen, onChunk: onChunk)
+        )
+    }
+
+    private func podLogsAPIPath(
+        namespace: String,
+        podName: String,
+        container: String?,
+        filter: LogTimeFilter,
+        previous: Bool,
+        profile: LogQueryProfile,
+        timestamps: Bool,
+        follow: Bool = false,
+        sinceTime: String? = nil
+    ) throws -> String {
         let query = filter.resolvedLogQuery(profile: profile)
         var items: [URLQueryItem] = []
         if let sinceSeconds = query.sinceSeconds {
             items.append(URLQueryItem(name: "sinceSeconds", value: String(sinceSeconds)))
         }
-        if let sinceTime = query.sinceTime {
+        if let sinceTime {
+            items.append(URLQueryItem(name: "sinceTime", value: sinceTime))
+        } else if let sinceTime = query.sinceTime {
             items.append(URLQueryItem(name: "sinceTime", value: ISO8601DateFormatter().string(from: sinceTime)))
         }
         if let tailLines = query.tailLines {
@@ -540,6 +613,9 @@ final class KubernetesRESTClient: @unchecked Sendable {
         if timestamps {
             items.append(URLQueryItem(name: "timestamps", value: "true"))
         }
+        if follow {
+            items.append(URLQueryItem(name: "follow", value: "true"))
+        }
 
         var components = URLComponents()
         components.path = try resourcePath(
@@ -550,17 +626,9 @@ final class KubernetesRESTClient: @unchecked Sendable {
             subresource: "log"
         )
         components.queryItems = items.isEmpty ? nil : items
-        let apiPath = components.percentEncodedPath + (components.percentEncodedQuery.map { "?\($0)" } ?? "")
-
-        return try await rawRequest(
-            environment: environment,
-            contextName: contextName,
-            method: "GET",
-            apiPath: apiPath,
-            headers: ["Accept": "*/*"],
-            body: nil,
-            timeout: timeout
-        ).body
+        // "+" in a time zone offset would be read as a space.
+        let encodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return components.percentEncodedPath + (encodedQuery.map { "?\($0)" } ?? "")
     }
 
     func serviceSelector(
@@ -1518,7 +1586,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
         apiPath: String,
         headers: [String: String],
         body: String?,
-        timeout: TimeInterval
+        timeout: TimeInterval,
+        streamingBody: RESTStreamingBody? = nil
     ) async throws -> RESTResponse {
         let rejected: RESTRenewableCredentialRejected
         do {
@@ -1530,7 +1599,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
                 headers: headers,
                 body: body,
                 timeout: timeout,
-                rejectedCredentialFingerprint: nil
+                rejectedCredentialFingerprint: nil,
+                streamingBody: streamingBody
             )
         } catch let error as RESTRenewableCredentialRejected {
             rejected = error
@@ -1546,7 +1616,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
                 headers: headers,
                 body: body,
                 timeout: timeout,
-                rejectedCredentialFingerprint: rejected.fingerprint
+                rejectedCredentialFingerprint: rejected.fingerprint,
+                streamingBody: streamingBody
             )
             authenticationRetryLimiter.recordSuccess(source)
             return response
@@ -1571,7 +1642,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
         headers: [String: String],
         body: String?,
         timeout: TimeInterval,
-        rejectedCredentialFingerprint: Data?
+        rejectedCredentialFingerprint: Data?,
+        streamingBody: RESTStreamingBody? = nil
     ) async throws -> RESTResponse {
         let metricsRequestGeneration = await requestMetricsRecorder?.reserveScopeGeneration()
         let resolved = try await resolvedContext(
@@ -1593,9 +1665,12 @@ final class KubernetesRESTClient: @unchecked Sendable {
             "k8s.request",
             "start method=\(method) context=<redacted-context> path=\(apiPath) server=\(resolved.serverURL.host ?? resolved.serverURL.absoluteString) tls=\(resolved.tlsDescription) auth=\(resolved.authentication.traceDescription) kubeconfigs=\(VerboseKubeTrace.kubeconfigSummary(environment))"
         )
-        let sessionKey = sessionPoolKey(for: resolved)
+        let usesOwnSession = streamingBody?.staysOpen == true
+        let sessionKey = usesOwnSession ? nil : sessionPoolKey(for: resolved)
         let restSession = session(for: resolved, key: sessionKey)
+        let streamToken = usesOwnSession ? sessionPool.registerStream(restSession.session) : nil
         defer {
+            if let streamToken { sessionPool.unregisterStream(streamToken) }
             if sessionKey == nil { restSession.session.invalidateAndCancel() }
         }
 
@@ -1624,7 +1699,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
             request.httpBody = Data(body.utf8)
         }
 
-        if KubernetesRESTRequestCoalescingKey.isCoalescible(method: method, body: body),
+        if streamingBody == nil,
+           KubernetesRESTRequestCoalescingKey.isCoalescible(method: method, body: body),
            let credentialFingerprint {
             let finalRequest = request
             let key = KubernetesRESTRequestCoalescingKey(
@@ -1661,7 +1737,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
             apiPath: apiPath,
             resolved: resolved,
             credentialFingerprint: credentialFingerprint,
-            metricsScope: metricsScope
+            metricsScope: metricsScope,
+            streamingBody: streamingBody
         )
     }
 
@@ -1674,7 +1751,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
         apiPath: String,
         resolved: ResolvedRESTContext,
         credentialFingerprint: Data?,
-        metricsScope: KubernetesRESTRequestMetricsScopeToken?
+        metricsScope: KubernetesRESTRequestMetricsScopeToken?,
+        streamingBody: RESTStreamingBody? = nil
     ) async throws -> RESTResponse {
         var attempt = 1
         var restSession = initialSession
@@ -1687,8 +1765,22 @@ final class KubernetesRESTClient: @unchecked Sendable {
             let attemptStarted = ContinuousClock.now
             let data: Data
             let response: URLResponse
+            // A streamed body that succeeded; one that failed is read whole
+            // like any other, for the server's message.
+            var openedStream: RESTResponseByteStream?
             do {
-                (data, response) = try await restSession.session.data(for: request)
+                if streamingBody != nil {
+                    let stream = RESTResponseByteStream()
+                    response = try await stream.open(request, in: restSession.session)
+                    if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                        openedStream = stream
+                        data = Data()
+                    } else {
+                        data = try await stream.remainingData()
+                    }
+                } else {
+                    (data, response) = try await restSession.session.data(for: request)
+                }
             } catch {
                 if let sessionKey, Self.isConnectionLevelFailure(error) {
                     sessionPool.evict(sessionKey, ifCurrent: restSession.session)
@@ -1831,6 +1923,22 @@ final class KubernetesRESTClient: @unchecked Sendable {
                 throw failure
             }
 
+            if let openedStream, let streamingBody {
+                try await consumeStreamedBody(
+                    openedStream,
+                    into: streamingBody,
+                    restSession: restSession,
+                    method: method,
+                    apiPath: apiPath,
+                    resolved: resolved,
+                    metricsScope: metricsScope,
+                    statusCode: http.statusCode,
+                    attempt: attempt,
+                    started: attemptStarted
+                )
+                return RESTResponse(body: "", contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "")
+            }
+
             await recordRequestMetric(
                 method: method,
                 metricsScope: metricsScope,
@@ -1846,6 +1954,67 @@ final class KubernetesRESTClient: @unchecked Sendable {
                 contentType: http.value(forHTTPHeaderField: "Content-Type") ?? ""
             )
         }
+    }
+
+    /// Hands a successful response's body on as it arrives. Nothing is sent
+    /// again once part of it has been handed on: a failure from here on ends
+    /// the request with the network's own message.
+    private func consumeStreamedBody(
+        _ stream: RESTResponseByteStream,
+        into streamingBody: RESTStreamingBody,
+        restSession: RESTURLSession,
+        method: String,
+        apiPath: String,
+        resolved: ResolvedRESTContext,
+        metricsScope: KubernetesRESTRequestMetricsScopeToken?,
+        statusCode: Int,
+        attempt: Int,
+        started: ContinuousClock.Instant
+    ) async throws {
+        var responseBytes = 0
+        do {
+            await streamingBody.onOpen()
+            for try await chunk in stream.chunks {
+                responseBytes += chunk.count
+                try await streamingBody.onChunk(chunk)
+            }
+            try Task.checkCancellation()
+        } catch {
+            stream.cancel()
+            let cancelled = error is CancellationError || Task.isCancelled
+            await recordRequestMetric(
+                method: method,
+                metricsScope: metricsScope,
+                apiPath: apiPath,
+                statusCode: statusCode,
+                responseBytes: responseBytes,
+                attempt: attempt,
+                outcome: cancelled ? .cancelled : .networkError,
+                cancellationReason: cancelled ? "task-cancelled" : nil,
+                started: started
+            )
+            if cancelled { throw CancellationError() }
+            guard let urlError = error as? URLError else { throw error }
+            if streamingBody.staysOpen, urlError.code == .timedOut {
+                return
+            }
+            let errorMessage = networkErrorMessage(error, resolved: resolved, tlsFailure: restSession.delegate.lastTLSFailure())
+            VerboseKubeTrace.append(
+                "k8s.request",
+                "stream_failed method=\(method) context=<redacted-context> path=\(apiPath) error=\(errorMessage)"
+            )
+            throw RuneError.commandFailed(command: "kubernetes REST \(method) \(apiPath)", message: errorMessage)
+        }
+        await recordRequestMetric(
+            method: method,
+            metricsScope: metricsScope,
+            apiPath: apiPath,
+            statusCode: statusCode,
+            responseBytes: responseBytes,
+            attempt: attempt,
+            outcome: .success,
+            started: started
+        )
     }
 
     private func recordRequestMetric(

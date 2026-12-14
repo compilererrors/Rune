@@ -119,7 +119,7 @@ extension RuneAppViewModel {
                         preservingLiveWatch: true
                     )
                     if scope.kind == .pod || scope.kind == .deployment || scope.kind == .service {
-                        reloadLogsForSelection()
+                        reloadLogsAfterResourceChange()
                     }
                 }
             } catch {

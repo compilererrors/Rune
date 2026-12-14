@@ -29,6 +29,28 @@ struct KubernetesLogTimestamp: Comparable, Sendable {
         return Array(line.utf8.prefix(64)).withUnsafeBufferPointer { parse($0) }
     }
 
+    /// The timestamp at the start of a line given as its UTF-8 bytes.
+    static func leadingTimestamp(bytes: UnsafeBufferPointer<UInt8>) -> Self? {
+        parse(bytes)
+    }
+
+    /// RFC 3339 in UTC with nanoseconds, as the kubelet writes it.
+    var rfc3339: String {
+        var time = time_t(seconds)
+        var parts = tm()
+        gmtime_r(&time, &parts)
+        return String(
+            format: "%04d-%02d-%02dT%02d:%02d:%02d.%09dZ",
+            Int(parts.tm_year) + 1900,
+            Int(parts.tm_mon) + 1,
+            Int(parts.tm_mday),
+            Int(parts.tm_hour),
+            Int(parts.tm_min),
+            Int(parts.tm_sec),
+            nanoseconds
+        )
+    }
+
     private static func parse(_ bytes: UnsafeBufferPointer<UInt8>) -> Self? {
         var start = 0
         while start < bytes.count, bytes[start] == 0x20 || bytes[start] == 0x09 {

@@ -25,7 +25,16 @@ extension RuneAppViewModel {
         if logsReloadTask != nil, displayedLogScope?.resource == currentResourceDetailScope() {
             return
         }
+        if isFollowingSelectedPodLog() { return }
         startLogsReloadForSelection(scopingToSelectedPods: false)
+    }
+
+    /// After the resource changed on the server. A pod log that is followed
+    /// is already up to date, and reading it again would cut it back to its
+    /// window.
+    func reloadLogsAfterResourceChange() {
+        if isFollowingSelectedPodLog() { return }
+        reloadLogsForSelection()
     }
 
     public func toggleLogStreamPause() {
@@ -60,6 +69,8 @@ extension RuneAppViewModel {
     ) {
         tailLogsReloadTask?.cancel()
         tailLogsReloadTask = nil
+        followedPodLog = nil
+        discardPendingPodLogLines()
         logsReloadTask?.cancel()
         logsReloadTask = nil
         scheduledLogsReloadTask?.cancel()
@@ -121,6 +132,13 @@ extension RuneAppViewModel {
             state.setLastLogFetchError(nil)
         }
         if !state.isLoadingLogs { state.isLoadingLogs = true }
+        let read = LogRead(
+            requestID: requestID,
+            namespace: namespace,
+            resource: resource,
+            sources: sources,
+            fingerprint: fingerprint
+        )
 
         logsReloadTask = Task { [weak self] in
             guard let self else { return }
@@ -131,50 +149,61 @@ extension RuneAppViewModel {
                 }
             }
             @MainActor func responseIsCurrent() -> Bool {
-                !Task.isCancelled
-                    && self.isCurrentLogsReloadRequest(requestID)
-                    && self.state.selectedNamespace == namespace
-                    && self.currentResourceDetailScope() == resource
-                    && self.state.kubeConfigSources == sources
-                    && self.kubeConfigSourceFingerprint(for: sources) == fingerprint
+                self.isCurrentLogRead(read)
             }
             do {
                 switch kind {
                 case .pod:
                     guard let pod else { return }
-                    let logs: String
-                    if let container {
-                        logs = try await self.kubeClient.podLogs(
-                            from: sources,
-                            context: context,
-                            namespace: namespace,
-                            podName: pod.name,
-                            container: container,
-                            filter: filter,
-                            previous: previous,
-                            showTimestamps: showTimestamps
-                        )
-                    } else {
-                        logs = try await self.kubeClient.podLogs(
-                            from: sources,
-                            context: context,
-                            namespace: namespace,
-                            podName: pod.name,
-                            containers: pod.logContainerNames,
-                            filter: filter,
-                            previous: previous,
-                            showTimestamps: showTimestamps
+                    let containers = container.map { [$0] } ?? pod.logContainerNames
+                    // Nothing on screen yet: lines show as they arrive.
+                    // Otherwise the read replaces what is shown once it is
+                    // whole, and a read with nothing new changes nothing.
+                    let window = PodLogWindowRead(showsLinesAsTheyCome: self.state.podLogs.isEmpty)
+                    try await self.kubeClient.readPodLogs(
+                        from: sources,
+                        context: context,
+                        namespace: namespace,
+                        podName: pod.name,
+                        containers: containers,
+                        filter: filter,
+                        previous: previous,
+                        showTimestamps: showTimestamps
+                    ) { [weak self] lines in
+                        await self?.receivePodLogWindowLines(
+                            lines,
+                            into: window,
+                            read: read,
+                            contextName: context.name,
+                            podName: pod.name
                         )
                     }
                     guard responseIsCurrent() else { return }
-                    self.commitPodLogFetch(
-                        logs,
-                        contextName: context.name,
-                        namespace: namespace,
-                        podName: pod.name
-                    )
+                    if window.hasShownLines {
+                        self.flushPodLogLines()
+                    } else {
+                        self.commitPodLogFetch(
+                            window.text,
+                            contextName: context.name,
+                            namespace: namespace,
+                            podName: pod.name
+                        )
+                    }
                     self.failedLogTailReadsInARow = 0
-                    self.scheduleNextTailLogsReload()
+                    // A terminated container's earlier logs do not grow;
+                    // following them reads them again now and then.
+                    if !previous {
+                        self.followedPodLog = FollowedPodLog(
+                            read: read,
+                            context: context,
+                            podName: pod.name,
+                            containers: containers,
+                            filter: filter,
+                            showTimestamps: showTimestamps,
+                            position: window.position
+                        )
+                    }
+                    self.scheduleNextTailLogsReload(followingAtOnce: true)
                 case .service:
                     guard let service else { return }
                     let unified = try await self.kubeClient.unifiedLogsForService(
@@ -235,11 +264,8 @@ extension RuneAppViewModel {
                     return
                 }
                 guard responseIsCurrent() else { return }
-                if Self.isLikelyLogFetchFailure(error) {
-                    self.state.setLastLogFetchError(Self.logFetchFailureMessage(for: error))
-                } else {
-                    self.state.setLastLogFetchError(error.localizedDescription)
-                }
+                self.flushPodLogLines()
+                self.showLogReadFailure(error)
                 // A followed log goes on being followed. One failed read used
                 // to end it while the button still said it was following.
                 self.failedLogTailReadsInARow += 1
@@ -248,7 +274,214 @@ extension RuneAppViewModel {
         }
     }
 
+    /// The server's own message stays on screen, whole, until a read works.
+    private func showLogReadFailure(_ error: Error) {
+        if Self.isLikelyLogFetchFailure(error) {
+            state.setLastLogFetchError(Self.logFetchFailureMessage(for: error))
+        } else {
+            state.setLastLogFetchError(error.localizedDescription)
+        }
+    }
+
+    private func receivePodLogWindowLines(
+        _ lines: PodLogLines,
+        into window: PodLogWindowRead,
+        read: LogRead,
+        contextName: String,
+        podName: String
+    ) {
+        guard isCurrentLogRead(read) else { return }
+        window.position.merge(lines.position)
+        if window.showsLinesAsTheyCome {
+            enqueuePodLogLines(
+                lines.text,
+                as: window.hasShownLines ? .moreOfARead : .newRead,
+                contextName: contextName,
+                namespace: read.namespace,
+                podName: podName
+            )
+            window.hasShownLines = true
+        } else {
+            if !window.text.isEmpty { window.text += "\n" }
+            window.text += lines.text
+        }
+    }
+
+    /// Keeps one read of the followed pod log open and shows each line it
+    /// brings. When the server ends the read it is opened again after the
+    /// usual wait; after a failure, after a growing one. Either way it goes
+    /// on from the last line shown.
+    private func startFollowingPodLog() {
+        guard let followed = followedPodLog,
+              isLogTailModeEnabled,
+              !isLogStreamPaused,
+              isCurrentLogRead(followed.read)
+        else { return }
+        tailLogsReloadTask?.cancel()
+        tailLogsReloadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.kubeClient.followPodLogs(
+                    from: followed.read.sources,
+                    context: followed.context,
+                    namespace: followed.read.namespace,
+                    podName: followed.podName,
+                    containers: followed.containers,
+                    filter: followed.filter,
+                    showTimestamps: followed.showTimestamps,
+                    after: followed.position,
+                    onOpen: { [weak self] in
+                        await self?.followedPodLogOpened(followed.read)
+                    },
+                    onLines: { [weak self] lines in
+                        await self?.receiveFollowedPodLogLines(lines, read: followed.read)
+                    }
+                )
+                guard self.isCurrentLogRead(followed.read) else { return }
+                self.flushPodLogLines()
+                self.scheduleNextTailLogsReload()
+            } catch {
+                if error is CancellationError { return }
+                guard self.isCurrentLogRead(followed.read) else { return }
+                self.flushPodLogLines()
+                self.showLogReadFailure(error)
+                self.failedLogTailReadsInARow += 1
+                self.scheduleNextTailLogsReload()
+            }
+        }
+    }
+
+    private func followedPodLogOpened(_ read: LogRead) {
+        guard isCurrentLogRead(read) else { return }
+        state.setLastLogFetchError(nil)
+        failedLogTailReadsInARow = 0
+    }
+
+    private func receiveFollowedPodLogLines(_ lines: PodLogLines, read: LogRead) {
+        guard isCurrentLogRead(read), var followed = followedPodLog, followed.read.requestID == read.requestID else { return }
+        followed.position.merge(lines.position)
+        followedPodLog = followed
+        enqueuePodLogLines(
+            lines.text,
+            as: .followed,
+            contextName: followed.context.name,
+            namespace: read.namespace,
+            podName: followed.podName
+        )
+    }
+
+    /// A pod log too short to follow by one open read is read again whole.
+    private func canFollowPodLog() -> Bool {
+        guard let followed = followedPodLog else { return false }
+        return followed.position.canFollow(containers: followed.containers)
+    }
+
+    /// Whether the selected pod's log is followed, as it is now set to be
+    /// read, by a read that is open or about to open again.
+    func isFollowingSelectedPodLog() -> Bool {
+        guard isLogTailModeEnabled,
+              !isLogStreamPaused,
+              tailLogsReloadTask != nil,
+              let followed = followedPodLog,
+              isCurrentLogRead(followed.read),
+              let pod = state.selectedPod,
+              followed.podName == pod.name,
+              !includePreviousLogs,
+              followed.filter == selectedLogPreset.filter,
+              followed.showTimestamps == UserDefaults.standard.runeLogsShowTimestamps
+        else { return false }
+        let containers = selectedLogContainerName.map { [$0] } ?? pod.logContainerNames
+        return followed.containers == containers
+    }
+
+    /// Lines wait here at most `podLogLinesFlushNanoseconds` before they are
+    /// shown, so a busy log is drawn a few times a second, not per line.
+    private func enqueuePodLogLines(
+        _ text: String,
+        as kind: PendingPodLogLines.Kind,
+        contextName: String,
+        namespace: String,
+        podName: String
+    ) {
+        if var pending = pendingPodLogLines,
+           pending.contextName == contextName, pending.namespace == namespace, pending.podName == podName,
+           pending.kind == kind || (pending.kind == .newRead && kind == .moreOfARead) {
+            pending.text += "\n"
+            pending.text += text
+            pendingPodLogLines = pending
+        } else {
+            flushPodLogLines()
+            pendingPodLogLines = PendingPodLogLines(
+                contextName: contextName,
+                namespace: namespace,
+                podName: podName,
+                text: text,
+                kind: kind
+            )
+        }
+        guard podLogLinesFlushTask == nil else { return }
+        let interval = Duration.nanoseconds(Int64(podLogLinesFlushNanoseconds))
+        let sinceLast = lastPodLogLinesFlush.map { $0.duration(to: .now) } ?? interval
+        guard sinceLast < interval else {
+            flushPodLogLines()
+            return
+        }
+        let wait = interval - sinceLast
+        podLogLinesFlushTask = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let self else { return }
+            self.podLogLinesFlushTask = nil
+            self.flushPodLogLines()
+        }
+    }
+
+    func flushPodLogLines() {
+        podLogLinesFlushTask?.cancel()
+        podLogLinesFlushTask = nil
+        guard let pending = pendingPodLogLines else { return }
+        pendingPodLogLines = nil
+        lastPodLogLinesFlush = .now
+        // Lines of a pod no longer selected are not shown.
+        guard state.selectedContext?.name == pending.contextName,
+              state.selectedNamespace == pending.namespace,
+              state.selectedPod?.name == pending.podName
+        else { return }
+        if pending.kind == .newRead {
+            commitPodLogFetch(
+                pending.text,
+                contextName: pending.contextName,
+                namespace: pending.namespace,
+                podName: pending.podName
+            )
+        } else {
+            state.appendPodLogLines(
+                pending.text,
+                contextName: pending.contextName,
+                namespace: pending.namespace,
+                podName: pending.podName,
+                continuingRead: pending.kind == .moreOfARead
+            )
+        }
+    }
+
+    private func discardPendingPodLogLines() {
+        podLogLinesFlushTask?.cancel()
+        podLogLinesFlushTask = nil
+        pendingPodLogLines = nil
+    }
+
+    private func isCurrentLogRead(_ read: LogRead) -> Bool {
+        !Task.isCancelled
+            && isCurrentLogsReloadRequest(read.requestID)
+            && state.selectedNamespace == read.namespace
+            && currentResourceDetailScope() == read.resource
+            && state.kubeConfigSources == read.sources
+            && kubeConfigSourceFingerprint(for: read.sources) == read.fingerprint
+    }
+
     func cancelPendingLogReload() {
+        discardPendingPodLogLines()
+        followedPodLog = nil
         scheduledLogsReloadTask?.cancel()
         scheduledLogsReloadTask = nil
         logsReloadTask?.cancel()
@@ -283,10 +516,18 @@ extension RuneAppViewModel {
         )
     }
 
-    func scheduleNextTailLogsReload() {
+    /// The next read of a followed log. A pod's log is followed by one open
+    /// read that goes on from its last line; `followingAtOnce` opens it now.
+    /// Otherwise it waits: 3 seconds, and after reads that keep failing 6,
+    /// 12, then 24. Services, deployments and pod logs too short to follow
+    /// that way are then read again whole.
+    func scheduleNextTailLogsReload(followingAtOnce: Bool = false) {
         guard isLogTailModeEnabled, !isLogStreamPaused else { return }
         tailLogsReloadTask?.cancel()
-        // Reads that keep failing are spaced out: 3, 6, 12, then 24 seconds.
+        if followingAtOnce, canFollowPodLog() {
+            startFollowingPodLog()
+            return
+        }
         let wait = tailLogsReloadNanoseconds << UInt64(min(failedLogTailReadsInARow, 3))
         tailLogsReloadTask = Task { [weak self] in
             guard let self else { return }
@@ -296,11 +537,67 @@ extension RuneAppViewModel {
                 return
             }
             guard !Task.isCancelled else { return }
-            self.startLogsReloadForSelection()
+            if self.canFollowPodLog() {
+                self.startFollowingPodLog()
+            } else {
+                self.startLogsReloadForSelection()
+            }
         }
     }
 
     private func isCurrentLogsReloadRequest(_ requestID: UUID) -> Bool {
         latestLogsReloadRequestID == requestID
+    }
+}
+
+/// Which read of which log a response belongs to.
+struct LogRead {
+    let requestID: UUID
+    let namespace: String
+    let resource: ResourceDetailScope
+    let sources: [KubeConfigSource]
+    let fingerprint: KubeConfigSourceFingerprint
+}
+
+/// The pod log that is followed, as it was read, and where it was left.
+struct FollowedPodLog {
+    let read: LogRead
+    let context: KubeContext
+    let podName: String
+    let containers: [String]
+    let filter: LogTimeFilter
+    let showTimestamps: Bool
+    var position: PodLogStreamPosition
+}
+
+/// Lines read and not yet on screen.
+struct PendingPodLogLines {
+    let contextName: String
+    let namespace: String
+    let podName: String
+    var text: String
+    let kind: Kind
+
+    enum Kind {
+        /// The first lines of a read shown as they come: they replace the
+        /// log shown.
+        case newRead
+        /// More of that read, all of it kept.
+        case moreOfARead
+        /// Lines of a followed log.
+        case followed
+    }
+}
+
+@MainActor
+final class PodLogWindowRead {
+    let showsLinesAsTheyCome: Bool
+    /// The whole window, kept when it is shown only once it is whole.
+    var text = ""
+    var hasShownLines = false
+    var position = PodLogStreamPosition()
+
+    init(showsLinesAsTheyCome: Bool) {
+        self.showsLinesAsTheyCome = showsLinesAsTheyCome
     }
 }

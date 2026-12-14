@@ -141,19 +141,21 @@ final class CustomLogSettingsReloadTests: XCTestCase {
         )
         viewModel.selectedLogContainer = "lens"
 
+        // Reads always ask for the kubelet's times, which a followed log goes
+        // on from, and leave them out of the text unless they are shown.
+        let kubeletTime = "2026-04-26T10:00:00.000000123Z"
         try await waitUntil {
-            server.requestLines().contains { $0.contains("/pods/\(pod.name)/log?") }
+            state.podLogs.contains("synthetic REST fake log")
         }
-        XCTAssertFalse(server.requestLines().contains { $0.contains("timestamps=true") })
+        XCTAssertFalse(state.podLogs.contains(kubeletTime))
 
         server.resetRequestLines()
         defaults.set(true, forKey: key)
         NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
 
         try await waitUntil {
-            server.requestLines().contains {
-                $0.contains("/pods/\(pod.name)/log?") && $0.contains("timestamps=true")
-            }
+            server.requestLines().contains { $0.contains("/pods/\(pod.name)/log?") }
+                && state.podLogs.contains(kubeletTime)
         }
         withExtendedLifetime(viewModel) {}
     }

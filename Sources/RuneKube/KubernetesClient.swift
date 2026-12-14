@@ -54,7 +54,7 @@ public struct KubernetesExecCredentialCacheDiagnostic: Sendable, Equatable {
 
 public final class KubernetesClient: ContextListingService, NamespaceListingService, PodListingService, DeploymentListingService, ServiceListingService, EventListingService, GenericResourceListingService, PodLogService, UnifiedServiceLogService, UnifiedDeploymentLogService, ManifestService, ManifestValidationService, ResourceWriteService, HelmReleaseService, @unchecked Sendable {
     private let parser: KubernetesOutputParser
-    private let restClient: KubernetesRESTClient
+    let restClient: KubernetesRESTClient
     private let requestMetricsRecorder: KubernetesRESTRequestMetricsRecorder
     private let commandTimeout: TimeInterval
     private let access: SecurityScopedAccess
@@ -1227,12 +1227,12 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             .joined(separator: "\n")
     }
 
-    private static func normalizedContainerName(_ container: String?) -> String? {
+    static func normalizedContainerName(_ container: String?) -> String? {
         let trimmed = container?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private static func normalizedContainerNames(_ containers: [String]) -> [String] {
+    static func normalizedContainerNames(_ containers: [String]) -> [String] {
         var seen: Set<String> = []
         return containers.compactMap { container in
             guard let normalized = normalizedContainerName(container), seen.insert(normalized).inserted else {
@@ -2393,7 +2393,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         }
     }
 
-    private func kubeconfigEnvironment(from sources: [KubeConfigSource]) throws -> [String: String] {
+    func kubeconfigEnvironment(from sources: [KubeConfigSource]) throws -> [String: String] {
         try ensureSources(sources)
 
         let urls = sources.map(\.url)
@@ -2588,7 +2588,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
 
     /// `logs` was fetched with `timestamps=true`; the kubelet's time orders
     /// the line and is dropped from its text unless `keepTimestamps`.
-    private func taggedLines(
+    func taggedLines(
         from logs: String,
         podName: String,
         containerName: String? = nil,
@@ -2615,7 +2615,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
     /// One pod's containers in the order the kubelet read their lines, or
     /// container by container as fetched when a line has no time (a server
     /// that ignores `timestamps=true`, or a container that failed).
-    private static func orderedByKubeletTime(_ lines: [TaggedLogLine]) -> [TaggedLogLine] {
+    static func orderedByKubeletTime(_ lines: [TaggedLogLine]) -> [TaggedLogLine] {
         guard lines.allSatisfy({ $0.timestamp != nil }) else { return lines }
         return lines.enumerated()
             .sorted { lhs, rhs in
@@ -2658,7 +2658,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         return lhs.text < rhs.text
     }
 
-    private struct TaggedLogLine: Sendable {
+    struct TaggedLogLine: Sendable {
         let podName: String
         let containerName: String?
         let text: String
@@ -2671,7 +2671,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         case failure(podName: String, error: Error)
     }
 
-    private func isMissingPreviousLogsError(_ error: Error) -> Bool {
+    func isMissingPreviousLogsError(_ error: Error) -> Bool {
         let text = String(describing: error).lowercased()
         return text.contains("previous terminated container")
             || text.contains("no previous terminated container")
@@ -2679,7 +2679,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
     }
 
     /// Network-side ceiling for native log fetches. Kept modest so the UI is not blocked for minutes.
-    private func logFetchTimeout(for filter: LogTimeFilter) -> TimeInterval {
+    func logFetchTimeout(for filter: LogTimeFilter) -> TimeInterval {
         switch filter {
         case .all:
             return 45

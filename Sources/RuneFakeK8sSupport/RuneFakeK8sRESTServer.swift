@@ -19,13 +19,15 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
     private let contextName: String
     private let queue: DispatchQueue
     private let requestRecorder: RuneFakeK8sRequestRecorder
+    private let logFeed: RuneFakeK8sLogFeed
 
     private init(
         listener: NWListener,
         port: UInt16,
         fixture: RuneFakeK8sFixture,
         contextName: String,
-        requestRecorder: RuneFakeK8sRequestRecorder
+        requestRecorder: RuneFakeK8sRequestRecorder,
+        logFeed: RuneFakeK8sLogFeed
     ) {
         self.listener = listener
         self.port = port
@@ -33,6 +35,7 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
         self.contextName = contextName
         self.queue = DispatchQueue(label: "rune.fake-k8s.rest-server")
         self.requestRecorder = requestRecorder
+        self.logFeed = logFeed
     }
 
     public static func start(
@@ -54,11 +57,13 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
         _ = host
         let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port) ?? 0)
         let requestRecorder = RuneFakeK8sRequestRecorder()
+        let logFeed = RuneFakeK8sLogFeed()
         let serverBox = ServerBox(
             listener: listener,
             fixture: fixture,
             contextName: contextName,
-            requestRecorder: requestRecorder
+            requestRecorder: requestRecorder,
+            logFeed: logFeed
         )
         listener.newConnectionHandler = { connection in
             serverBox.receive(connection: connection)
@@ -77,7 +82,8 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
                     port: port,
                     fixture: fixture,
                     contextName: contextName,
-                    requestRecorder: requestRecorder
+                    requestRecorder: requestRecorder,
+                    logFeed: logFeed
                 )))
             case let .failed(error):
                 resultBox.resume(.failure(error))
@@ -91,6 +97,21 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
 
     public func stop() {
         listener.cancel()
+        logFeed.endAllStreams()
+    }
+
+    /// Adds a line to a container's log, sent at once to every read that
+    /// follows it. The container is the pod's first when none is named.
+    public func appendLogLine(_ text: String, namespace: String, pod: String, container: String? = nil) {
+        let podFixture = fixture.cluster(named: contextName)?.namespaces
+            .first { $0.name == namespace }?.pods.first { $0.name == pod }
+        guard let container = container ?? podFixture?.containers.first else { return }
+        logFeed.append(namespace: namespace, pod: pod, container: container, text: text)
+    }
+
+    /// Ends every followed log, as an API server does when a stream times out.
+    public func endLogStreams() {
+        logFeed.endAllStreams()
     }
 
     public func requestLines() -> [String] {
@@ -249,17 +270,20 @@ private final class ServerBox: @unchecked Sendable {
     private let fixture: RuneFakeK8sFixture
     private let contextName: String
     private let requestRecorder: RuneFakeK8sRequestRecorder
+    private let logFeed: RuneFakeK8sLogFeed
 
     init(
         listener: NWListener,
         fixture: RuneFakeK8sFixture,
         contextName: String,
-        requestRecorder: RuneFakeK8sRequestRecorder
+        requestRecorder: RuneFakeK8sRequestRecorder,
+        logFeed: RuneFakeK8sLogFeed
     ) {
         self.listener = listener
         self.fixture = fixture
         self.contextName = contextName
         self.requestRecorder = requestRecorder
+        self.logFeed = logFeed
     }
 
     func receive(connection: NWConnection) {
@@ -321,8 +345,18 @@ private final class ServerBox: @unchecked Sendable {
             let response = RuneFakeK8sRouter(
                 fixture: fixture,
                 contextName: contextName,
-                requestRecorder: requestRecorder
+                requestRecorder: requestRecorder,
+                logFeed: logFeed
             ).route(requestLine: requestLine, body: recordedBody)
+            if let followedLog = response.followedLog {
+                logFeed.follow(
+                    key: followedLog.key,
+                    connection: connection,
+                    initialBody: followedLog.initialBody,
+                    render: followedLog.render
+                )
+                return
+            }
             let remainder = Data(requestData[expectedRequestLength...])
             let keepAlive = fixture.keepAliveConnections
             connection.sendHTTP(
@@ -368,6 +402,7 @@ private struct RuneFakeK8sRouter {
     let fixture: RuneFakeK8sFixture
     let contextName: String
     let requestRecorder: RuneFakeK8sRequestRecorder
+    let logFeed: RuneFakeK8sLogFeed
 
     func route(requestLine: String, body: String? = nil) -> RuneFakeK8sHTTPResponse {
         let parts = requestLine.split(separator: " ", maxSplits: 2).map(String.init)
@@ -698,12 +733,12 @@ private struct RuneFakeK8sRouter {
                     object: status(message: "container \(requestedContainer) is not valid for pod \(pod.name)")
                 )
             }
-            return .text(status: 200, body: logLines(
+            return logResponse(
                 for: pod,
                 namespace: namespace.name,
                 container: requestedContainer,
-                timestamps: query["timestamps"] == "true"
-            ))
+                query: query
+            )
         case "services" where pathParts.count == 5:
             return .json(status: 200, object: listObject(
                 apiVersion: "v1",
@@ -1624,18 +1659,68 @@ private struct RuneFakeK8sRouter {
 
     /// With `timestamps`, each line starts with the time the kubelet read
     /// it (RFC 3339 with nanoseconds) and a space, as a real API server sends.
-    private func logLines(
+    /// `sinceTime` is cut to whole seconds, as the API server passes it on to
+    /// the kubelet; `follow=true` keeps the response open and sends each line
+    /// a test adds.
+    private func logResponse(
         for pod: RuneFakeK8sPod,
         namespace: String,
-        container selectedContainer: String? = nil,
-        timestamps: Bool = false
-    ) -> String {
-        // Each container's line has its own second, so lines merged from
-        // several containers have a defined order.
-        return pod.containers.enumerated().filter { selectedContainer == nil || $0.element == selectedContainer }.map { index, container in
-            let line = "2026-04-26T10:00:0\(index)Z \(container) namespace=\(namespace) pod=\(pod.name) synthetic REST fake log"
-            return timestamps ? "2026-04-26T10:00:0\(index).000000123Z \(line)" : line
-        }.joined(separator: "\n") + "\n"
+        container selectedContainer: String?,
+        query: [String: String]
+    ) -> RuneFakeK8sHTTPResponse {
+        let timestamps = query["timestamps"] == "true"
+        let since = query["sinceTime"]
+            .flatMap(RuneFakeK8sLogFeed.nanoseconds)
+            .map { $0 - $0 % 1_000_000_000 }
+        let tailLines = query["tailLines"].flatMap(Int.init)
+        let fixedLines = fixedLogLines(for: pod, namespace: namespace, container: selectedContainer)
+        let feedKey = RuneFakeK8sLogFeed.key(
+            namespace: namespace,
+            pod: pod.name,
+            container: selectedContainer ?? pod.containers.first ?? ""
+        )
+        @Sendable func render(_ line: RuneFakeK8sLogFeed.Line) -> String {
+            timestamps ? "\(RuneFakeK8sLogFeed.timestamp(line.nanoseconds)) \(line.text)" : line.text
+        }
+        let body: @Sendable ([RuneFakeK8sLogFeed.Line]) -> String = { added in
+            var lines = fixedLines + added
+            if let since { lines.removeAll { $0.nanoseconds < since } }
+            if let tailLines { lines = Array(lines.suffix(max(0, tailLines))) }
+            guard !lines.isEmpty else { return query["follow"] == "true" ? "" : "\n" }
+            return lines.map(render).joined(separator: "\n") + "\n"
+        }
+        if query["follow"] == "true" {
+            var response = RuneFakeK8sHTTPResponse.text(status: 200, body: "")
+            response.followedLog = RuneFakeK8sFollowedLog(key: feedKey, initialBody: body, render: render)
+            return response
+        }
+        var response = RuneFakeK8sHTTPResponse.text(status: 200, body: body(logFeed.lines(forKey: feedKey)))
+        response.slowTailNanoseconds = fixture.podLogSlowTailNanoseconds
+        return response
+    }
+
+    /// The fixture's own lines. Each container's line has its own second, so
+    /// lines merged from several containers have a defined order.
+    private func fixedLogLines(
+        for pod: RuneFakeK8sPod,
+        namespace: String,
+        container selectedContainer: String?
+    ) -> [RuneFakeK8sLogFeed.Line] {
+        let extraLineCount = fixture.podLogExtraLineCount[pod.name] ?? 0
+        let bulkStart = RuneFakeK8sLogFeed.nanoseconds("2026-04-26T10:00:30Z")!
+        return pod.containers.enumerated().filter { selectedContainer == nil || $0.element == selectedContainer }.flatMap { index, container in
+            let first = RuneFakeK8sLogFeed.Line(
+                nanoseconds: RuneFakeK8sLogFeed.nanoseconds("2026-04-26T10:00:0\(index).000000123Z")!,
+                text: "2026-04-26T10:00:0\(index)Z \(container) namespace=\(namespace) pod=\(pod.name) synthetic REST fake log"
+            )
+            let bulk = (0..<extraLineCount).map { line in
+                RuneFakeK8sLogFeed.Line(
+                    nanoseconds: bulkStart + Int64(line) * 100_000 + Int64(index),
+                    text: "\(container) bulk line \(line) of \(extraLineCount) request handled status=200 synthetic REST fake log"
+                )
+            }
+            return [first] + bulk
+        }
     }
 
     private func status(message: String) -> [String: Any] {
@@ -1648,10 +1733,19 @@ private struct RuneFakeK8sRouter {
     }
 }
 
+struct RuneFakeK8sFollowedLog: Sendable {
+    let key: String
+    let initialBody: @Sendable ([RuneFakeK8sLogFeed.Line]) -> String
+    let render: @Sendable (RuneFakeK8sLogFeed.Line) -> String
+}
+
 private struct RuneFakeK8sHTTPResponse {
     let status: Int
     let contentType: String
     let body: Data
+    var followedLog: RuneFakeK8sFollowedLog?
+    /// Above zero: the body after its first 64 KiB is sent this much later.
+    var slowTailNanoseconds: UInt64 = 0
 
     static func json(status: Int, object: [String: Any]) -> RuneFakeK8sHTTPResponse {
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -1707,14 +1801,26 @@ private extension NWConnection {
             ""
         ].joined(separator: "\r\n")
         var data = Data(header.utf8)
-        data.append(response.body)
-        send(content: data, completion: .contentProcessed { [weak self] error in
+        let finish: @Sendable (NWError?) -> Void = { [weak self] error in
             if keepAlive, error == nil {
                 onSent()
             } else {
                 self?.cancel()
             }
-        })
+        }
+        let headLength = 64 * 1024
+        guard response.slowTailNanoseconds > 0, response.body.count > headLength else {
+            data.append(response.body)
+            send(content: data, completion: .contentProcessed(finish))
+            return
+        }
+        data.append(response.body.prefix(headLength))
+        let tail = response.body.dropFirst(headLength)
+        send(content: data, completion: .contentProcessed { _ in })
+        let delay = DispatchTimeInterval.nanoseconds(min(Int(response.slowTailNanoseconds), Int(Int32.max)))
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+            self?.send(content: Data(tail), completion: .contentProcessed(finish))
+        }
     }
 
     private func reasonPhrase(_ status: Int) -> String {

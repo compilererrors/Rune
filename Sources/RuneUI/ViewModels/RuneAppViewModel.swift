@@ -108,7 +108,8 @@ public final class RuneAppViewModel: ObservableObject {
                 tailLogsReloadTask?.cancel()
                 tailLogsReloadTask = nil
             } else if isLogTailModeEnabled {
-                scheduleNextTailLogsReload()
+                // A followed pod log goes on at once from where it paused.
+                scheduleNextTailLogsReload(followingAtOnce: true)
             }
         }
     }
@@ -676,7 +677,20 @@ public final class RuneAppViewModel: ObservableObject {
 
     var logsReloadTask: Task<Void, Never>?
 
+    /// The wait before the next read of a followed log, or the open read of
+    /// a followed pod log.
     var tailLogsReloadTask: Task<Void, Never>?
+
+    var followedPodLog: FollowedPodLog?
+
+    var pendingPodLogLines: PendingPodLogLines?
+
+    var podLogLinesFlushTask: Task<Void, Never>?
+
+    var lastPodLogLinesFlush: ContinuousClock.Instant?
+
+    /// The most often lines of a read are drawn: ten times a second.
+    let podLogLinesFlushNanoseconds: UInt64 = 100_000_000
 
     var terminalOutputFlushTask: Task<Void, Never>?
 
@@ -772,7 +786,8 @@ public final class RuneAppViewModel: ObservableObject {
 
     static let maximumCloudKubeConfigImportOutputCharacters = 12_000
 
-    /// How long a followed log waits between reads. Tests shorten it.
+    /// How long a followed log waits between reads, and a followed pod log
+    /// before it is opened again after the server ended it. Tests shorten it.
     var tailLogsReloadNanoseconds: UInt64 = 3_000_000_000
 
     /// Counts the live watches started, so a watch that ends can tell whether

@@ -359,6 +359,14 @@ public final class RuneAppState: ObservableObject {
     /// time in it. A read that continues the snapshot keeps the header.
     private var shownPodLogHeader: ShownLogHeader?
     private var shownUnifiedLogHeader: ShownLogHeader?
+    /// The size of the last whole read on screen; lines a followed log adds
+    /// after it may grow it to twice that, or to the floor below.
+    private var shownPodLogReadBytes = 0
+    /// Followed lines go into the per-resource cache when it is next read,
+    /// not with every batch: the cache is published, and writing it each
+    /// time redrew the window.
+    private var shownPodLogNeedsCaching = false
+    private let minimumFollowedPodLogBytes = 16 * 1024 * 1024
     private var sessionLogCacheBytes = 0
     /// Set when the latest log stream failed (timeout or error). Cleared on successful load or when a new fetch starts.
     @Published public private(set) var lastLogFetchError: String?
@@ -1064,12 +1072,14 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func setPodLogs(_ logs: String) {
+        cacheFollowedPodLogLines()
         podLogs = logs
         assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = Date()
     }
 
     public func showCachedPodLogs(contextName: String, namespace: String, podName: String) {
+        cacheFollowedPodLogLines()
         podLogs = cachedLogs(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
     }
 
@@ -1080,6 +1090,7 @@ public final class RuneAppState: ObservableObject {
         podName: String,
         loadedAt: Date = Date()
     ) {
+        cacheFollowedPodLogLines()
         podLogs = appendSessionLogSegment(
             logs,
             contextName: contextName,
@@ -1102,6 +1113,7 @@ public final class RuneAppState: ObservableObject {
         podName: String,
         loadedAt: Date = Date()
     ) {
+        cacheFollowedPodLogLines()
         let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
         let body = Self.logSegmentBody(logs)
         let headerDate = Self.headerDate(
@@ -1121,12 +1133,74 @@ public final class RuneAppState: ObservableObject {
         )
         let segment = header + body
         shownPodLogHeader = ShownLogHeader(key: key, header: header, loadedAt: headerDate)
+        shownPodLogReadBytes = segment.utf8.count
         storeSessionLogSnapshot(segment, key: key)
         // Keep the active snapshot complete. Only the warm, per-resource cache is bounded;
         // otherwise wide JSON lines can make an "All logs" read look like a ~200-line tail.
         assignIfChanged(\.podLogs, segment)
         assignIfChanged(\.lastLogFetchError, nil)
         lastLogUpdatedAt = loadedAt
+    }
+
+    /// Adds the lines a read brought after those on screen: the shown text
+    /// stays as it is and only grows, so the view formats and lays out just
+    /// the new lines. Without a read of this pod on screen it is a new read.
+    /// More lines of the read on screen (`continuingRead`) are all kept; a
+    /// log followed for long keeps its newest part, at least the size of its
+    /// last whole read.
+    public func appendPodLogLines(
+        _ lines: String,
+        contextName: String,
+        namespace: String,
+        podName: String,
+        continuingRead: Bool = false,
+        loadedAt: Date = Date()
+    ) {
+        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
+        guard let shown = shownPodLogHeader, shown.key == key, podLogs.utf8.starts(with: shown.header.utf8) else {
+            replacePodLogRead(lines, contextName: contextName, namespace: namespace, podName: podName, loadedAt: loadedAt)
+            return
+        }
+        guard !lines.isEmpty else { return }
+        var text = podLogs
+        if text.utf8.count == shown.header.utf8.count + Self.emptyLogSegmentBody.utf8.count,
+           text.hasSuffix(Self.emptyLogSegmentBody) {
+            text = shown.header + lines.trimmingCharacters(in: .newlines)
+        } else {
+            text += "\n"
+            text += lines
+        }
+        if continuingRead {
+            shownPodLogReadBytes = text.utf8.count
+        } else {
+            let limit = max(minimumFollowedPodLogBytes, 2 * shownPodLogReadBytes)
+            if text.utf8.count > limit {
+                text = Self.droppingOldestLines(of: text, header: shown.header, keepingBytes: limit / 2)
+            }
+        }
+        podLogs = text
+        shownPodLogNeedsCaching = true
+        assignIfChanged(\.lastLogFetchError, nil)
+        lastLogUpdatedAt = loadedAt
+    }
+
+    /// The header and the newest lines of `text`, about `keepingBytes` of them.
+    private static func droppingOldestLines(of text: String, header: String, keepingBytes: Int) -> String {
+        let utf8 = text.utf8
+        var start = utf8.index(utf8.endIndex, offsetBy: -min(keepingBytes, utf8.count - header.utf8.count))
+        while start < utf8.endIndex, utf8[start] != 0x0A {
+            start = utf8.index(after: start)
+        }
+        guard start < utf8.endIndex else { return text }
+        return header + "[earlier lines of this followed log dropped]" + String(text[start...])
+    }
+
+    /// Puts followed lines that are on screen into the per-resource cache.
+    private func cacheFollowedPodLogLines() {
+        guard shownPodLogNeedsCaching else { return }
+        shownPodLogNeedsCaching = false
+        guard let shown = shownPodLogHeader, podLogs.utf8.starts(with: shown.header.utf8) else { return }
+        storeSessionLogSnapshot(podLogs, key: shown.key)
     }
 
     public func setUnifiedServiceLogs(_ logs: String, pods: [String]) {
@@ -1211,6 +1285,7 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func cachedLogs(contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String) -> String {
+        cacheFollowedPodLogLines()
         let key = logCacheKey(contextName: contextName, namespace: namespace, kind: kind, resourceName: resourceName)
         guard let logs = sessionLogCache[key] else { return "" }
         touchSessionLogCacheKey(key)
@@ -1224,6 +1299,7 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func clearSessionLogCache() {
+        shownPodLogNeedsCaching = false
         sessionLogCacheKeysMostRecent.removeAll()
         sessionLogCacheBytes = 0
         if !sessionLogCache.isEmpty {
@@ -1629,6 +1705,7 @@ public final class RuneAppState: ObservableObject {
     }
 
     public func clearResourceDetails() {
+        cacheFollowedPodLogLines()
         podLogs = ""
         unifiedServiceLogs = ""
         unifiedServiceLogPods = []
@@ -1805,9 +1882,11 @@ public final class RuneAppState: ObservableObject {
         """
     }
 
+    private static let emptyLogSegmentBody = "[no log lines returned]"
+
     private static func logSegmentBody(_ logs: String) -> String {
         let body = logs.trimmingCharacters(in: .newlines)
-        return body.isEmpty ? "[no log lines returned]" : body
+        return body.isEmpty ? emptyLogSegmentBody : body
     }
 
     /// The time a read's header carries. A followed log is read again every

@@ -17,6 +17,12 @@ public struct RuneFakeK8sFixture: Sendable {
     /// Pod name to the log reads of it that are refused with 403, counted
     /// from 1: a log that can be read, then cannot, then can again.
     public var podLogReadsThatFail: [String: Set<Int>] = [:]
+    /// Pod name to a number of extra lines in each of its containers' logs,
+    /// for a large log.
+    public var podLogExtraLineCount: [String: Int] = [:]
+    /// When set, a log read that is not followed sends its first 64 KiB at
+    /// once and the rest this much later, as a slow kubelet does.
+    public var podLogSlowTailNanoseconds: UInt64 = 0
 
     public init(
         contexts: [RuneFakeK8sCluster] = RuneFakeK8sFixture.defaultContexts,
