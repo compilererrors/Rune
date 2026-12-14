@@ -822,6 +822,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case launchLoadingWorkspaceAccessibility
     case liveStatusUpdates
     case liveStatusUpdatesOnHelp
+    case liveStatusUpdatesPauseHelp
     case liveStatusUpdatesTurnOnHelp
     case manualNamespaceMode
     case manualNamespacesSection
@@ -1413,6 +1414,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case yamlNameMismatch
     case yamlNamespaceMismatch
     case yamlNextProblem
+    case yamlNextProblemShort
     case yamlNoLocalProblems
     case yamlNoneAvailable
     case yamlRefreshFailedTitle
@@ -1908,6 +1910,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case textSizeBiggerHelp
     case textSizeSmaller
     case textSizeSmallerHelp
+    case textSizeDefaultHelp
     case themeAppearanceDark
     case themeAppearanceLight
     case themeAppearanceSystem

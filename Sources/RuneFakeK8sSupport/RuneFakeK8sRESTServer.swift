@@ -1689,7 +1689,9 @@ private struct RuneFakeK8sRouter {
             guard !lines.isEmpty else { return query["follow"] == "true" ? "" : "\n" }
             return lines.map(render).joined(separator: "\n") + "\n"
         }
-        if query["follow"] == "true" {
+        let hasEnded = fixture.podLogEndedContainers[pod.name]?
+            .contains(selectedContainer ?? pod.containers.first ?? "") == true
+        if query["follow"] == "true", !hasEnded {
             var response = RuneFakeK8sHTTPResponse.text(status: 200, body: "")
             response.followedLog = RuneFakeK8sFollowedLog(key: feedKey, initialBody: body, render: render)
             return response

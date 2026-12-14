@@ -15,8 +15,9 @@ final class RuneDocumentFlowKPITests: XCTestCase {
 
     private struct LogHost: View {
         @ObservedObject var model: TextModel
+        var tintsLogLevels = false
         var body: some View {
-            AppKitManifestTextView(text: .constant(model.text), isEditable: false, contentStyle: .ansiLogs)
+            AppKitManifestTextView(text: .constant(model.text), isEditable: false, contentStyle: .ansiLogs, tintsLogLevels: tintsLogLevels)
                 .frame(width: 900, height: 500)
                 .environment(\.runeResolvedTheme, RuneAppearanceTheme.fjord.resolvedTheme)
                 .environment(\.runeThemePalette, RuneAppearanceTheme.fjord.palette)
@@ -60,6 +61,38 @@ final class RuneDocumentFlowKPITests: XCTestCase {
         let median = samples.sorted()[samples.count / 2] * 1000
         print("KPI log follow append ms:", samples.map { Int($0 * 1000) })
         XCTAssertLessThan(median, 50, "appending 50 lines to a 10,000-line log takes \(Int(median)) ms")
+    }
+
+    /// The same with level tints on, as they are unless turned off: finding
+    /// the levels of the new lines must not cost a pass over the whole log.
+    func testLogFollowAppendWithLevelTintsKPI() async throws {
+        func lines(_ range: Range<Int>) -> String {
+            range.map {
+                let level = $0.isMultiple(of: 9) ? "\u{1B}[31mERROR\u{1B}[0m" : $0.isMultiple(of: 5) ? "\u{1B}[33mWARN\u{1B}[0m" : "\u{1B}[32mINFO\u{1B}[0m"
+                return "2026-01-01T10:00:00Z \(level) request \($0) handled in \($0 % 97) ms"
+            }.joined(separator: "\n")
+        }
+        let model = TextModel(lines(0..<10_000))
+        let window = try await mount(LogHost(model: model, tintsLogLevels: true))
+        defer { RuneTestWindow.close(window) }
+        let textView = try XCTUnwrap(firstTextView(in: window) { !$0.isEditable })
+
+        var samples: [Double] = []
+        var next = 10_000
+        for _ in 0..<12 {
+            let marker = "request \(next + 49) handled"
+            let started = ContinuousClock.now
+            model.text += "\n" + lines(next..<(next + 50))
+            next += 50
+            try await waitUntil { textView.string.hasSuffix(marker + " in \((next - 1) % 97) ms") }
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            samples.append(RuneBenchmarkRecord.seconds(started.duration(to: .now)))
+        }
+        RuneBenchmarkRecord.emit("log_follow_append_level_tints", samplesSeconds: samples)
+        let median = samples.sorted()[samples.count / 2] * 1000
+        print("KPI log follow append with level tints ms:", samples.map { Int($0 * 1000) })
+        XCTAssertLessThan(median, 50, "appending 50 lines to a tinted 10,000-line log takes \(Int(median)) ms")
     }
 
     /// Appended lines look exactly as they would after a full reformat:

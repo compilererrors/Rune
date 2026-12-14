@@ -670,11 +670,8 @@ struct YAMLValidationSummaryView: View {
 
     private var validationSummaryHeader: some View {
         HStack(spacing: RuneSpacing.xs) {
-            HStack(spacing: RuneSpacing.tight) {
-                statusLight(color: RuneSemanticColorRole.danger.color(in: runeThemePalette), isActive: errorCount > 0)
-                statusLight(color: RuneSemanticColorRole.warning.color(in: runeThemePalette), isActive: warningCount > 0)
-                statusLight(color: RuneSemanticColorRole.success.color(in: runeThemePalette), isActive: !isValidating && issues.isEmpty)
-            }
+            // One dot in the colour of the worst problem; the title says it.
+            RuneStatusDot(statusColor)
 
             Text(summaryTitle)
                 .runeText(.microEmphasis)
@@ -686,12 +683,9 @@ struct YAMLValidationSummaryView: View {
             Spacer(minLength: 0)
 
             if let modeNote {
-                Text(modeNote)
+                RuneCollapsingLabel(modeNote, systemImage: "info.circle")
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(modeNote)
             }
 
             if let hasUnsavedEdits {
@@ -700,11 +694,14 @@ struct YAMLValidationSummaryView: View {
 
             if !issues.isEmpty {
                 // Jumps through the problems in order, wrapping at the end.
-                RuneIconButton(language.text(.yamlNextProblem), systemImage: "arrow.down.circle") {
+                Button(language.text(.yamlNextProblemShort)) {
                     let issue = issues[nextIssueIndex % issues.count]
                     nextIssueIndex += 1
                     onSelectIssue(issue)
                 }
+                .buttonStyle(RuneCompactButtonStyle())
+                .fixedSize()
+                .help(language.text(.yamlNextProblem))
                 .accessibilityIdentifier("yaml-next-problem")
             }
 
@@ -825,14 +822,11 @@ struct YAMLValidationSummaryView: View {
         }
     }
 
-    private func statusLight(color: Color, isActive: Bool) -> some View {
-        Circle()
-            .fill(color.opacity(isActive ? 0.95 : 0.2))
-            .overlay {
-                Circle()
-                    .strokeBorder(color.opacity(isActive ? 0.35 : 0.16), lineWidth: 1)
-            }
-            .frame(width: 9, height: 9)
+    private var statusColor: Color {
+        if errorCount > 0 { return RuneSemanticColorRole.danger.color(in: runeThemePalette) }
+        if warningCount > 0 { return RuneSemanticColorRole.warning.color(in: runeThemePalette) }
+        if isValidating { return runeThemePalette?.mutedText ?? .secondary }
+        return RuneSemanticColorRole.success.color(in: runeThemePalette)
     }
 }
 

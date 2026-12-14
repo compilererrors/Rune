@@ -13,8 +13,15 @@ actor RuneSingleFlightLatestPendingWorkLane<Output: Sendable> {
     private var drainTask: Task<Void, Never>?
     private var currentWorkTask: Task<Output, Error>?
 
+    /// Runs `operation` after the work now running, in place of any that
+    /// waits. With `replacingRunningWork` the work now running is cancelled
+    /// instead of waited for: its answer is to a question no longer asked,
+    /// such as a search for a query that has since changed. Work for the
+    /// same question on newer text is left to finish, so results keep
+    /// coming while text streams in.
     func submit(
         priority: TaskPriority,
+        replacingRunningWork: Bool = false,
         operation: @escaping @Sendable () throws -> Output
     ) async -> Output? {
         await withCheckedContinuation { continuation in
@@ -27,6 +34,9 @@ actor RuneSingleFlightLatestPendingWorkLane<Output: Sendable> {
                 operation: operation,
                 continuation: continuation
             )
+            if replacingRunningWork {
+                currentWorkTask?.cancel()
+            }
             startDrainIfNeeded()
         }
     }

@@ -299,17 +299,12 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
             XCTAssertLessThanOrEqual(searchFrame.maxX, window.frame.maxX + 0.5)
             XCTAssertGreaterThanOrEqual(searchFrame.width, width == 248 ? 100 : 160)
 
-            // Both forms live in one view; only the one that fits is shown.
+            // The options are one menu on the magnifier; nothing in the
+            // field's trailing end is a menu.
             let visibleMenus = findPopUpButtons(in: host.view).filter { !$0.isHiddenOrHasHiddenAncestor }
-            let compactMenus = visibleMenus.filter { $0.accessibilityIdentifier() == "resource-log-search-compact-controls" }
-            if width == 248 {
-                let optionsButton = try XCTUnwrap(compactMenus.only)
-                let optionsFrame = host.view.convert(optionsButton.bounds, from: optionsButton)
-                XCTAssertGreaterThanOrEqual(optionsFrame.minX, localSearchFrame.maxX - 1)
-                XCTAssertLessThanOrEqual(optionsFrame.maxX, width + 0.5)
-            } else {
-                XCTAssertTrue(compactMenus.isEmpty, "The wide find row should expose direct Previous/Next actions.")
-                XCTAssertEqual(visibleMenus.map { $0.accessibilityIdentifier() }, ["resource-log-search-line-filter"])
+            for menu in visibleMenus {
+                let frame = host.view.convert(menu.bounds, from: menu)
+                XCTAssertLessThanOrEqual(frame.maxX, width + 0.5, "menus stay inside the pane at width \(width)")
             }
             if let artifactDirectory = ProcessInfo.processInfo.environment["RUNE_UI_TEST_ARTIFACT_DIR"] {
                 let directory = URL(fileURLWithPath: artifactDirectory, isDirectory: true)
@@ -557,7 +552,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("currentTask.cancel()"))
         XCTAssertTrue(source.contains("_ = await currentTask.result"))
         XCTAssertTrue(source.contains("cancellationCheck: { try Task.checkCancellation() }"))
-        XCTAssertTrue(source.contains("let reusableTextIndex = searchResult.originalText == text ? searchResult.fullTextIndex : nil"))
+        XCTAssertTrue(source.contains("let reusableTextIndex = RuneTextGrowth.isSame(searchResult.originalText, text) ? searchResult.fullTextIndex : nil"))
         XCTAssertTrue(source.contains("struct ResourceLogsExplorePanel"))
         XCTAssertFalse(source.contains("RuneFindBarChrome(\"Log find controls\")"))
         XCTAssertFalse(searchBarSource.contains("ViewThatFits(in: .horizontal)"), "one accessories view picks its own form; a ViewThatFits recreated it on resize")

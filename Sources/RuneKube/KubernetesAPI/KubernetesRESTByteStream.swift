@@ -42,6 +42,8 @@ final class RESTResponseByteStream: NSObject, URLSessionDataDelegate, @unchecked
                 lock.lock()
                 guard !isCancelled else {
                     lock.unlock()
+                    // Never started; cancelled so the session lets go of it.
+                    task.cancel()
                     continuation.resume(throwing: CancellationError())
                     return
                 }
@@ -55,11 +57,16 @@ final class RESTResponseByteStream: NSObject, URLSessionDataDelegate, @unchecked
         }
     }
 
-    /// The rest of a body that is read whole, such as an error's.
+    /// The rest of a body that is read whole, such as an error's: at most
+    /// `limit` bytes of it, and no waiting for more than that.
     func remainingData(limit: Int = 4 * 1024 * 1024) async throws -> Data {
         var data = Data()
-        for try await chunk in chunks where data.count < limit {
+        for try await chunk in chunks {
             data.append(chunk.prefix(limit - data.count))
+            if data.count >= limit {
+                cancel()
+                break
+            }
         }
         return data
     }
@@ -94,6 +101,7 @@ final class RESTResponseByteStream: NSObject, URLSessionDataDelegate, @unchecked
         lock.lock()
         let waiter = responseWaiter
         responseWaiter = nil
+        self.task = nil
         lock.unlock()
         waiter?.resume(throwing: error ?? URLError(.badServerResponse))
         if let error {

@@ -37,6 +37,20 @@ final class PodLogLineReaderTests: XCTestCase {
         )
     }
 
+    /// An empty line the container wrote is a line, also when it comes
+    /// alone; a line feed with no time before it is nothing.
+    func testAnEmptyLineIsKeptWhereverItComes() {
+        let reader = PodLogLineReader(label: nil, keepTimestamps: false)
+        XCTAssertEqual(
+            reader.read(data("2026-04-26T10:00:00.1Z first\n2026-04-26T10:00:00.2Z \n2026-04-26T10:00:00.3Z third\n")),
+            "first\n\nthird"
+        )
+        XCTAssertEqual(reader.read(data("2026-04-26T10:00:00.4Z \n")), "", "an empty line in a piece of its own")
+        XCTAssertEqual(reader.read(data("2026-04-26T10:00:00.5Z fifth\n")), "fifth")
+        XCTAssertEqual(reader.cursor?.timestamp, stamp("2026-04-26T10:00:00.5Z"))
+        XCTAssertNil(PodLogLineReader(label: nil, keepTimestamps: false).read(data("\n")))
+    }
+
     /// The API server cuts `sinceTime` to the second, so the read that goes
     /// on sends lines already shown, and some may share the last line's time.
     func testAReadThatGoesOnLeavesOutTheLinesAlreadyShown() {
@@ -114,6 +128,104 @@ final class PodLogLineReaderTests: XCTestCase {
             more.map { String($0.dropFirst(31)) }.joined(separator: "\n")
         )
         XCTAssertEqual(next.cursor?.linesAtTimestamp, 41, "the line it was left at and the forty after it")
+    }
+
+    /// A read that goes on gets lines already shown again. When a large
+    /// piece ends among them, the place stays at the last line shown.
+    func testAPieceOfLinesAlreadyShownLeavesThePlaceWhereItIs() {
+        let lines = (0..<60).map {
+            "2026-04-26T10:00:\(String(format: "%02d", $0)).000Z request \($0) handled with some more text"
+        }
+        let first = PodLogLineReader(label: nil, keepTimestamps: false)
+        _ = first.read(data(lines.joined(separator: "\n") + "\n"))
+        let cursor = try! XCTUnwrap(first.cursor)
+        XCTAssertEqual(cursor.timestamp, stamp("2026-04-26T10:00:59.000Z"))
+
+        let next = PodLogLineReader(label: nil, keepTimestamps: false, resumingAfter: cursor)
+        XCTAssertNil(next.read(data(lines[20..<50].joined(separator: "\n") + "\n")))
+        XCTAssertEqual(next.cursor, cursor, "a piece that ends before the last line shown moves nothing")
+        XCTAssertFalse(next.hasHandedOnLines)
+
+        XCTAssertEqual(
+            next.read(data(lines[50...].joined(separator: "\n") + "\n2026-04-26T10:01:00.000Z new\n")),
+            "new"
+        )
+        XCTAssertEqual(next.cursor?.timestamp, stamp("2026-04-26T10:01:00.000Z"))
+        XCTAssertTrue(next.hasHandedOnLines)
+    }
+
+    /// Output with no line feeds at all is handed on in parts instead of
+    /// being kept until memory runs out, and no character is cut in two.
+    func testALineWithNoEndIsHandedOnInParts() {
+        let reader = PodLogLineReader(label: nil, keepTimestamps: false)
+        let piece = Data(String(repeating: "progress ░ ", count: 8_192).utf8)
+        var shown: [UInt8] = []
+        var parts = 0
+        var fed = 0
+        while fed < PodLogLineReader.longestHeldLineBytes * 2 + piece.count {
+            if let text = reader.read(piece) {
+                XCTAssertFalse(text.unicodeScalars.contains("\u{FFFD}"))
+                shown.append(contentsOf: text.utf8)
+                parts += 1
+            }
+            fed += piece.count
+        }
+        XCTAssertGreaterThanOrEqual(parts, 2)
+        shown.append(contentsOf: (reader.finish() ?? "").utf8)
+        XCTAssertEqual(shown.count, fed, "every byte comes out once")
+        XCTAssertTrue(String(decoding: shown.prefix(26), as: UTF8.self).hasPrefix("progress ░ progress"))
+    }
+
+    /// A line handed on in parts is one line to a read that goes on: when
+    /// the server sends it again, all of it is left out, and so are the
+    /// lines already shown after it.
+    func testALineHandedOnInPartsIsLeftOutWholeWhenItComesAgain() {
+        let megabyte = Data(String(repeating: "0123456789abcdef", count: 65_536).utf8)
+        var pieces = [data("2026-04-26T10:00:00.100Z before\n2026-04-26T10:00:00.200Z start ")]
+        pieces += Array(repeating: megabyte, count: 10)
+        pieces.append(data(" end\n2026-04-26T10:00:00.300Z after\n"))
+
+        let first = PodLogLineReader(label: nil, keepTimestamps: false)
+        let shown = pieces.compactMap { first.read($0) }
+        XCTAssertEqual(shown.first, "before")
+        XCTAssertGreaterThanOrEqual(shown.count, 3, "the long line comes in parts")
+        XCTAssertTrue(shown[1].hasPrefix("start 0123456789abcdef"))
+        XCTAssertEqual(shown.last?.hasSuffix("89abcdef end\nafter"), true)
+        XCTAssertEqual(shown.dropFirst().reduce(0) { $0 + $1.utf8.count }, 6 + 10 * megabyte.count + 4 + 6)
+        let cursor = try! XCTUnwrap(first.cursor)
+        XCTAssertEqual(cursor.timestamp, stamp("2026-04-26T10:00:00.300Z"))
+
+        let next = PodLogLineReader(label: nil, keepTimestamps: false, resumingAfter: cursor)
+        for piece in pieces {
+            XCTAssertNil(next.read(piece))
+        }
+        XCTAssertFalse(next.hasHandedOnLines)
+        XCTAssertEqual(next.read(data("2026-04-26T10:00:00.400Z new\n")), "new")
+    }
+
+    /// A line already shown that comes again in a large piece of its own,
+    /// after a piece of older lines, is not counted twice.
+    func testALineThatComesAgainInALargePieceIsCountedOnce() {
+        let filler = String(repeating: "x", count: 600)
+        let last = "2026-04-26T10:00:00.500Z " + String(repeating: "y", count: 1_500)
+        let first = PodLogLineReader(label: nil, keepTimestamps: false)
+        _ = first.read(data("2026-04-26T10:00:00.200Z \(filler)\n2026-04-26T10:00:00.300Z \(filler)\n\(last)\n"))
+        let cursor = try! XCTUnwrap(first.cursor)
+        XCTAssertEqual(cursor.linesAtTimestamp, 1)
+
+        for _ in 0..<3 {
+            let next = PodLogLineReader(label: nil, keepTimestamps: false, resumingAfter: cursor)
+            XCTAssertNil(next.read(data("2026-04-26T10:00:00.200Z \(filler)\n2026-04-26T10:00:00.300Z \(filler)\n")))
+            XCTAssertNil(next.read(data("\(last)\n")))
+            XCTAssertEqual(next.cursor?.timestamp, cursor.timestamp)
+            XCTAssertEqual(next.cursor?.linesAtTimestamp, 1, "the same lines came again: still one line of that time")
+        }
+
+        // Two more lines of that same time, in a large piece with it.
+        let next = PodLogLineReader(label: nil, keepTimestamps: false, resumingAfter: cursor)
+        let more = "2026-04-26T10:00:00.500Z more"
+        XCTAssertEqual(next.read(data("\(last)\n\(more) 1\n\(more) 2\n")), "more 1\nmore 2")
+        XCTAssertEqual(next.cursor?.linesAtTimestamp, 3)
     }
 
     func testTheTimeAFollowedReadAsksForIsTheKubeletsFormat() {

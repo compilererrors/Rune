@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class ResourceLogSearchAccessoriesTests: XCTestCase {
     func testResultUpdatesKeepControlsAndInvokeOnlyTheLatestResourceAction() throws {
-        let view = ResourceLogSearchAccessories.Controls(compact: false)
+        let view = ResourceLogSearchAccessories.Controls()
         var oldActions: [ResourceLogSearchAccessories.Action] = []
         var currentActions: [ResourceLogSearchAccessories.Action] = []
         view.update(from: value { oldActions.append($0) })
@@ -19,46 +19,44 @@ final class ResourceLogSearchAccessoriesTests: XCTestCase {
         XCTAssertEqual(view.statusButton.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, NSColor(Color.secondary))
         XCTAssertFalse(try XCTUnwrap(view.buttons[.next]).isEnabled)
         view.update(from: value { currentActions.append($0) })
-        for action in [ResourceLogSearchAccessories.Action.clear, .matchCase, .previous, .next, .jump] {
+        for action in [ResourceLogSearchAccessories.Action.clear, .previous, .next, .jump] {
             try XCTUnwrap(view.buttons[action]).performClick(nil)
         }
         XCTAssertTrue(oldActions.isEmpty)
-        XCTAssertEqual(currentActions, [.clear, .matchCase, .previous, .next, .jump])
+        XCTAssertEqual(currentActions, [.clear, .previous, .next, .jump])
         view.invalidate()
         try XCTUnwrap(view.buttons[.next]).performClick(nil)
-        XCTAssertEqual(currentActions, [.clear, .matchCase, .previous, .next, .jump])
+        XCTAssertEqual(currentActions, [.clear, .previous, .next, .jump])
     }
 
-    func testCompactMenuTracksPendingResultsAndCaseStateWithoutReplacingTheMenu() throws {
-        let view = ResourceLogSearchAccessories.Controls(compact: true)
+    /// Previous and next are always buttons beside the count; only the
+    /// options live in the field's menu.
+    func testPreviousAndNextAreAlwaysVisibleAndFitTheirWidth() throws {
+        let view = ResourceLogSearchAccessories.Controls()
         var actions: [ResourceLogSearchAccessories.Action] = []
-        view.update(from: value(compact: true, matches: false, matchCase: true, status: "…") { actions.append($0) })
-        let menu = try XCTUnwrap(view.menuButton?.menu)
-        XCTAssertNil(menu.items.first { $0.tag == ResourceLogSearchAccessories.Action.next.rawValue }, "next is a button, not a menu item")
+        view.update(from: value(matches: false, status: "…") { actions.append($0) })
         let next = try XCTUnwrap(view.buttons[.next])
         let previous = try XCTUnwrap(view.buttons[.previous])
-        let matchCase = try XCTUnwrap(menu.items.dropFirst().first { $0.tag == ResourceLogSearchAccessories.Action.matchCase.rawValue })
         XCTAssertFalse(next.isEnabled)
         XCTAssertFalse(previous.isEnabled)
-        XCTAssertEqual(matchCase.state, .on)
         XCTAssertFalse(view.statusButton.isEnabled)
-        view.update(from: value(compact: true) { actions.append($0) })
-        XCTAssertTrue(view.menuButton?.menu === menu)
+        view.update(from: value { actions.append($0) })
         XCTAssertTrue(next.isEnabled)
-        XCTAssertEqual(matchCase.state, .off)
         XCTAssertTrue(view.statusButton.isEnabled)
         next.performClick(nil)
         previous.performClick(nil)
-        NSApp.sendAction(try XCTUnwrap(matchCase.action), to: matchCase.target, from: matchCase)
-        XCTAssertEqual(actions, [.next, .previous, .matchCase])
+        XCTAssertEqual(actions, [.next, .previous])
         for button in [previous, next, view.statusButton] {
-            XCTAssertLessThanOrEqual(button.frame.maxX, ResourceLogSearchAccessories.compactWidth, "fits the compact width")
+            XCTAssertFalse(button.isHidden)
+            XCTAssertLessThanOrEqual(button.frame.maxX, ResourceLogSearchAccessories.width + 0.5)
         }
+        XCTAssertGreaterThan(next.frame.minX, previous.frame.minX)
+        XCTAssertGreaterThan(previous.frame.minX, view.statusButton.frame.minX)
     }
 
-    private func value(compact: Bool = false, matches: Bool = true, matchCase: Bool = false, status: String = "1 of 100", action: @escaping (ResourceLogSearchAccessories.Action) -> Void) -> ResourceLogSearchAccessories {
-        ResourceLogSearchAccessories(hasQuery: true, matchCase: matchCase, hasMatches: matches,
+    private func value(matches: Bool = true, status: String = "1 of 100", action: @escaping (ResourceLogSearchAccessories.Action) -> Void) -> ResourceLogSearchAccessories {
+        ResourceLogSearchAccessories(hasQuery: true, hasMatches: matches,
                                      status: status, statusLabel: "Search match \(status)", statusColor: .secondary,
-                                     matchCaseHelp: "Match case", action: action)
+                                     action: action)
     }
 }

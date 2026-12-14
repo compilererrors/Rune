@@ -309,27 +309,44 @@ struct RuneBulkSelectionBar<Actions: View>: View {
     var body: some View {
         HStack(spacing: RuneSpacing.xs) {
             RuneToolbarButtonGroup(isSelected: selectedCount > 0) {
-                RuneToolbarGroupLabel {
-                    Label {
-                        RuneStableLabel(selectedCountText, reserving: [language.text(.bulkSelectedCount, count: 888)])
-                            .monospacedDigit()
-                    } icon: {
-                        Image(systemName: selectedCount > 0 ? "checkmark.circle.fill" : "circle")
+                // The count is a menu whose items say what they do (Select
+                // Visible, Deselect Visible), so the group has no glyph to
+                // decode. AppKit sizes a menu to its title, so a hidden copy
+                // of the widest count, with room for the chevron, fixes the
+                // group's width as rows are picked.
+                ZStack(alignment: .leading) {
+                    RuneToolbarGroupLabel {
+                        Label {
+                            Text(language.text(.bulkSelectedCount, count: 888)).monospacedDigit()
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill")
+                        }
+                        .labelStyle(.titleAndIcon)
                     }
-                    .labelStyle(.titleAndIcon)
+                    .padding(.trailing, RuneSpacing.lg)
+                    .hidden()
+                    Menu {
+                        Button(language.text(.bulkSelectVisible), action: onToggleVisibleSelection)
+                            .disabled(visibleCount == 0 || allVisibleSelected)
+                        Button(language.text(.bulkDeselectVisible), action: onToggleVisibleSelection)
+                            .disabled(!allVisibleSelected || selectedCount == 0)
+                    } label: {
+                        Label {
+                            Text(selectedCountText).monospacedDigit()
+                        } icon: {
+                            Image(systemName: selectedCount > 0 ? "checkmark.circle.fill" : "checkmark.circle")
+                        }
+                        .labelStyle(.titleAndIcon)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.visible)
+                    .padding(.horizontal, RuneSpacing.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(selectedCountText)
-                RuneToolbarGroupDivider()
-                // An icon segment: the count already says what is selected, and
-                // a fixed-width segment keeps the group compact and stable.
-                Button(action: onToggleVisibleSelection) {
-                    Image(systemName: "checklist")
-                }
-                .buttonStyle(RuneToolbarSegmentButtonStyle())
-                .disabled(visibleCount == 0)
+                .fixedSize(horizontal: true, vertical: false)
                 .help(language.text(allVisibleSelected ? .bulkDeselectAllVisibleHelp : .bulkSelectAllVisibleHelp))
-                .accessibilityLabel(toggleTitle)
+                .accessibilityLabel(selectedCountText)
+                .accessibilityIdentifier("bulk-selection-menu")
                 RuneToolbarGroupDivider()
                 Button(action: onClearSelection) {
                     Image(systemName: "xmark")

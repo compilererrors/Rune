@@ -661,7 +661,8 @@ private final class PlainManifestTextView: NSTextView {
         storage.endEditing()
         separatorLineRanges += addedSeparators
         if tintsLogLevels {
-            levelLineRanges += ResourceLogLevelTintRanges.lines(in: storage.string as NSString, from: offset)
+            // The storage's own string; `storage.string` would copy the whole log.
+            levelLineRanges += ResourceLogLevelTintRanges.lines(in: storage.mutableString, from: offset)
         }
         invalidateDocumentMetrics()
         updateDocumentSize()
@@ -794,7 +795,7 @@ private final class PlainManifestTextView: NSTextView {
             storage.setAttributedString(formatted)
             logOpenSGR = openSGR
             separatorLineRanges = Self.separatorLineRanges(in: storage.string)
-            levelLineRanges = tintsLogLevels ? ResourceLogLevelTintRanges.lines(in: storage.string as NSString, from: 0) : []
+            levelLineRanges = tintsLogLevels ? ResourceLogLevelTintRanges.lines(in: storage.mutableString, from: 0) : []
             for range in separatorLineRanges {
                 // The characters stay for copy and save; the rule is drawn instead.
                 storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
@@ -1549,7 +1550,7 @@ private final class PlainManifestTextView: NSTextView {
         guard tintsLogLevels != tints else { return }
         tintsLogLevels = tints
         levelLineRanges = tints && contentStyle == .ansiLogs
-            ? ResourceLogLevelTintRanges.lines(in: (textStorage?.string ?? "") as NSString, from: 0)
+            ? ResourceLogLevelTintRanges.lines(in: textStorage?.mutableString ?? NSMutableString(), from: 0)
             : []
         needsDisplay = true
     }

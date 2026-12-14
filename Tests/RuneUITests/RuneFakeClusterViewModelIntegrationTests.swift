@@ -437,6 +437,8 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
     /// Going to another kind and back shows the list already in memory
     /// without a reload. The watch must follow to the kind on screen, and
     /// the list is read once more for what changed while nothing watched it.
+    /// The hook that ends the list cooldown exists only in debug builds.
+    #if DEBUG
     func testLiveResourceWatchFollowsAKindSwitchBackToAListAlreadyLoaded() async throws {
         let harness = try await makeHarness()
         defer { harness.cleanup() }
@@ -469,6 +471,7 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         try await waitUntil(timeout: 6) { requests("pods", watch: true) >= 1 }
         try await waitUntil(timeout: 6) { requests("pods", watch: false) >= 1 }
     }
+    #endif
 
     func testLiveResourceWatchStartsOverWhenItsResourceVersionIsGone() async throws {
         // The fake server's watch ends at synthetic-3; continuing from there

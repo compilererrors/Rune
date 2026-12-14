@@ -1147,7 +1147,8 @@ public final class RuneAppState: ObservableObject {
     /// the new lines. Without a read of this pod on screen it is a new read.
     /// More lines of the read on screen (`continuingRead`) are all kept; a
     /// log followed for long keeps its newest part, at least the size of its
-    /// last whole read.
+    /// last whole read. `lines` is one line or more; empty, it is one empty
+    /// line.
     public func appendPodLogLines(
         _ lines: String,
         contextName: String,
@@ -1161,7 +1162,6 @@ public final class RuneAppState: ObservableObject {
             replacePodLogRead(lines, contextName: contextName, namespace: namespace, podName: podName, loadedAt: loadedAt)
             return
         }
-        guard !lines.isEmpty else { return }
         var text = podLogs
         if text.utf8.count == shown.header.utf8.count + Self.emptyLogSegmentBody.utf8.count,
            text.hasSuffix(Self.emptyLogSegmentBody) {

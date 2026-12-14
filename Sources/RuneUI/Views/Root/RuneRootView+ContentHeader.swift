@@ -122,7 +122,9 @@ extension RuneRootView {
                     contextUsageBadge(label: "MEM", value: contextUsageValue(viewModel.state.overviewClusterMemoryPercent))
                 }
 
-                if let freshness = currentResourceListFreshness {
+                // Live is the normal state and needs no chip; the strip only
+                // speaks up while a list is refreshing, stale or failing.
+                if let freshness = currentResourceListFreshness, ResourceListFreshnessPresentation.isWorthShowing(freshness.status) {
                     ResourceListFreshnessBadge(freshness: freshness)
                 }
 

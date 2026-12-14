@@ -49,14 +49,9 @@ struct PodLogLineCursor: Sendable, Equatable {
         (resumeFrom ?? timestamp).rfc3339
     }
 
-    /// The place after the last timestamped line of `bytes`.
+    /// The place after the last timestamped line of `bytes`: its time, and
+    /// how many lines `bytes` ends with that have it.
     static func last(in bytes: UnsafeBufferPointer<UInt8>) -> Self? {
-        scan(bytes)?.cursor
-    }
-
-    /// The place after the last timestamped line of `bytes`, and whether
-    /// every timestamped line of `bytes` has the last one's time.
-    static func scan(_ bytes: UnsafeBufferPointer<UInt8>) -> (cursor: Self, allAtTimestamp: Bool)? {
         var found: KubernetesLogTimestamp?
         var count = 0
         var countDone = false
@@ -84,7 +79,7 @@ struct PodLogLineCursor: Sendable, Equatable {
             guard start > 0, resumeFrom == nil || !countDone else { break }
             lineEnd = start - 1
         }
-        return found.map { (Self(timestamp: $0, linesAtTimestamp: count, resumeFrom: resumeFrom), !countDone) }
+        return found.map { Self(timestamp: $0, linesAtTimestamp: count, resumeFrom: resumeFrom) }
     }
 }
 
@@ -93,6 +88,10 @@ struct PodLogLineCursor: Sendable, Equatable {
 /// waits for its end. Lines are split at line feeds only, as the kubelet
 /// writes them.
 final class PodLogLineReader: @unchecked Sendable {
+    /// The most of a line with no end yet that is kept waiting for it. A
+    /// longer one (output with no line feeds at all) is handed on in parts.
+    static let longestHeldLineBytes = 8 * 1024 * 1024
+
     private let label: String?
     private let keepTimestamps: Bool
     private var pending: [UInt8] = []
@@ -106,8 +105,14 @@ final class PodLogLineReader: @unchecked Sendable {
     private var recentBytes = 0
     /// The lines a read that goes on from a place gets again.
     private var repeated: PodLogLineCursor?
-    /// Lines before the current piece were read by this reader.
-    private var hasReadLines = false
+    /// Lines at the last line's time that the current piece brought again.
+    private var linesLeftOutAtPlaceInPiece = 0
+    /// Set while a line too long to hold is handed on in parts: what comes
+    /// before the next line feed is more of that line, and is left out when
+    /// its start was.
+    private var cutLineIsLeftOut: Bool?
+    /// Whether this reader has handed on any line.
+    private(set) var hasHandedOnLines = false
 
     init(label: String?, keepTimestamps: Bool, resumingAfter cursor: PodLogLineCursor? = nil) {
         self.label = label
@@ -124,27 +129,46 @@ final class PodLogLineReader: @unchecked Sendable {
         }
     }
 
-    /// The new complete lines, joined by line feeds; nil when there are none.
+    /// The new complete lines, joined by line feeds; nil when there are
+    /// none. An empty text is one empty line the container wrote.
     func read(_ data: Data) -> String? {
         guard let lastBreak = data.lastIndex(of: 0x0A) else {
             pending.append(contentsOf: data)
-            return nil
+            guard pending.count >= Self.longestHeldLineBytes else { return nil }
+            // Cut between characters, not inside one.
+            var cut = pending.count
+            while cut > 0, pending[cut - 1] & 0xC0 == 0x80 { cut -= 1 }
+            if cut > 0, pending[cut - 1] >= 0xC0 { cut -= 1 }
+            if cut == 0 { cut = pending.count }
+            let held = Array(pending[cut...])
+            let isStartOfLine = cutLineIsLeftOut == nil
+            let text = pending[..<cut].withUnsafeBufferPointer { lines(in: $0) }
+            // The rest of the line goes the way its start went: a read that
+            // goes on gets a line already shown again, all of it.
+            if isStartOfLine { cutLineIsLeftOut = text == nil }
+            pending = held
+            return text
         }
         var block = pending
         block.append(contentsOf: data[data.startIndex..<lastBreak])
         pending = Array(data[data.index(after: lastBreak)...])
+        defer { cutLineIsLeftOut = nil }
         return block.withUnsafeBufferPointer { lines(in: $0) }
     }
 
     /// A last line the read ended without a line feed.
     func finish() -> String? {
         guard !pending.isEmpty else { return nil }
-        defer { pending = [] }
+        defer {
+            pending = []
+            cutLineIsLeftOut = nil
+        }
         return pending.withUnsafeBufferPointer { lines(in: $0) }
     }
 
     private func lines(in bytes: UnsafeBufferPointer<UInt8>) -> String? {
-        defer { hasReadLines = true }
+        linesLeftOutAtPlaceInPiece = 0
+        var endOfCutLineIsLeftOut = cutLineIsLeftOut
         // A large piece's place is found by one look back from its end;
         // each line's time is read only for small pieces and lines a read
         // that goes on gets again.
@@ -163,7 +187,21 @@ final class PodLogLineReader: @unchecked Sendable {
             }
             var lineEnd = end
             if lineEnd > start, bytes[lineEnd - 1] == 0x0D { lineEnd -= 1 }
-            if let text = shownText(of: UnsafeBufferPointer(rebasing: bytes[start..<lineEnd]), notingPlace: !isLarge) {
+            if let isLeftOut = endOfCutLineIsLeftOut {
+                // More of a line whose start came before: no time to read
+                // and no place to note, only its text or nothing.
+                endOfCutLineIsLeftOut = nil
+                if !isLeftOut, lineEnd > start {
+                    if let label {
+                        output.append(0x5B)
+                        output.append(contentsOf: label.utf8)
+                        output.append(contentsOf: [0x5D, 0x20])
+                    }
+                    output.append(contentsOf: UnsafeBufferPointer(rebasing: bytes[start..<lineEnd]))
+                    lineCount += 1
+                    hasText = true
+                }
+            } else if let text = shownText(of: UnsafeBufferPointer(rebasing: bytes[start..<lineEnd]), notingPlace: !isLarge) {
                 if lineCount > 0 { output.append(0x0A) }
                 if let label {
                     output.append(0x5B)
@@ -172,20 +210,28 @@ final class PodLogLineReader: @unchecked Sendable {
                 }
                 output.append(contentsOf: UnsafeBufferPointer(rebasing: text))
                 lineCount += 1
-                hasText = hasText || !text.isEmpty || label != nil
+                // A line the kubelet sent with its time is a line, also
+                // when the container wrote nothing on it.
+                hasText = hasText || !text.isEmpty || lineEnd > start
             }
             start = end + 1
         }
         guard hasText else { return nil }
+        hasHandedOnLines = true
         return String(decoding: output, as: UTF8.self)
     }
 
     private func notePlace(afterLargePiece bytes: UnsafeBufferPointer<UInt8>) {
-        guard let (scanned, allAtTimestamp) = PodLogLineCursor.scan(bytes) else { return }
-        // The first piece of a read that goes on holds every line it was
-        // left at again; a later one may go on from the piece before.
-        if hasReadLines, allAtTimestamp, lastTimestamp == scanned.timestamp {
-            linesAtLastTimestamp += scanned.linesAtTimestamp
+        guard let scanned = PodLogLineCursor.last(in: bytes) else { return }
+        if let last = lastTimestamp, scanned.timestamp < last {
+            // A read that goes on starts with lines already shown. A piece
+            // that ends among them leaves the place where it is.
+            return
+        }
+        if lastTimestamp == scanned.timestamp {
+            // More lines of the time the place is at: those the piece ends
+            // with, less the ones a read that goes on brought again.
+            linesAtLastTimestamp += scanned.linesAtTimestamp - linesLeftOutAtPlaceInPiece
         } else {
             lastTimestamp = scanned.timestamp
             linesAtLastTimestamp = scanned.linesAtTimestamp
@@ -235,6 +281,7 @@ final class PodLogLineReader: @unchecked Sendable {
                     linesAtTimestamp: skip.linesAtTimestamp - 1,
                     resumeFrom: nil
                 )
+                linesLeftOutAtPlaceInPiece += 1
                 return nil
             }
             repeated = nil
@@ -387,10 +434,14 @@ extension KubernetesClient {
         await onLines(PodLogLines(text: text, position: position))
     }
 
-    /// Keeps reading the pod's log from where `position` left it, every
-    /// container at once, handing on each new line as it comes. A container
-    /// with no place yet is read from the start of `filter`'s window. Ends
-    /// when one container's read ends, which a server does now and then.
+    /// Keeps reading the pod's log from where `position` left it, each
+    /// container by an open read of its own, handing on each new line as it
+    /// comes. A container with no place yet is read from the start of
+    /// `filter`'s window. The server ends a read now and then, and at once
+    /// for a container that is not running; that read alone is opened again
+    /// from its last line, after `reopenAfter` or, while it keeps ending at
+    /// once, up to four times that. The others stay open. Returns only by
+    /// failing or by being cancelled.
     public func followPodLogs(
         from sources: [KubeConfigSource],
         context: KubeContext,
@@ -400,6 +451,7 @@ extension KubernetesClient {
         filter: LogTimeFilter,
         showTimestamps: Bool,
         after position: PodLogStreamPosition,
+        reopenAfter: Duration = .seconds(3),
         onOpen: @escaping @Sendable () async -> Void,
         onLines: @escaping @Sendable (PodLogLines) async -> Void
     ) async throws {
@@ -409,44 +461,93 @@ extension KubernetesClient {
         let startingPlaces = position.cursors
         try await withThrowingTaskGroup(of: Void.self) { group in
             for key in keys {
-                let cursor = startingPlaces[key]
-                let reader = PodLogLineReader(
-                    label: keys.count > 1 ? key : nil,
-                    keepTimestamps: showTimestamps,
-                    resumingAfter: cursor
-                )
-                @Sendable func position() -> PodLogStreamPosition {
-                    var position = PodLogStreamPosition()
-                    position.cursors[key] = reader.cursor
-                    return position
-                }
                 group.addTask {
-                    try await self.restClient.streamPodLogs(
+                    try await self.followContainerLog(
+                        key: key,
+                        label: keys.count > 1 ? key : nil,
+                        after: startingPlaces[key],
                         environment: environment,
-                        contextName: context.name,
+                        context: context,
                         namespace: namespace,
                         podName: podName,
-                        container: key.isEmpty ? nil : key,
                         filter: filter,
-                        previous: false,
-                        timestamps: true,
-                        follow: true,
-                        sinceTime: cursor?.sinceTime,
-                        timeout: Self.followedLogIdleSeconds,
+                        showTimestamps: showTimestamps,
+                        reopenAfter: reopenAfter,
                         onOpen: onOpen,
-                        onChunk: { data in
-                            if let text = reader.read(data) {
-                                await onLines(PodLogLines(text: text, position: position()))
-                            }
-                        }
+                        onLines: onLines
                     )
-                    if let text = reader.finish() {
+                }
+            }
+            // The first read to fail ends them all.
+            while try await group.next() != nil {}
+        }
+    }
+
+    /// A followed read that ends this soon without a new line is of a
+    /// container that is not running.
+    static let followedLogEndsAtOnceWithin: Duration = .seconds(10)
+
+    /// One container's followed log: an open read, opened again from its
+    /// last line each time the server ends it.
+    private func followContainerLog(
+        key: String,
+        label: String?,
+        after startingPlace: PodLogLineCursor?,
+        environment: [String: String],
+        context: KubeContext,
+        namespace: String,
+        podName: String,
+        filter: LogTimeFilter,
+        showTimestamps: Bool,
+        reopenAfter: Duration,
+        onOpen: @escaping @Sendable () async -> Void,
+        onLines: @escaping @Sendable (PodLogLines) async -> Void
+    ) async throws {
+        var cursor = startingPlace
+        var endsAtOnceInARow = 0
+        while true {
+            let reader = PodLogLineReader(label: label, keepTimestamps: showTimestamps, resumingAfter: cursor)
+            @Sendable func position() -> PodLogStreamPosition {
+                var position = PodLogStreamPosition()
+                position.cursors[key] = reader.cursor
+                return position
+            }
+            let opened = ContinuousClock.now
+            try await restClient.streamPodLogs(
+                environment: environment,
+                contextName: context.name,
+                namespace: namespace,
+                podName: podName,
+                container: key.isEmpty ? nil : key,
+                filter: filter,
+                previous: false,
+                timestamps: true,
+                follow: true,
+                sinceTime: cursor?.sinceTime,
+                timeout: Self.followedLogIdleSeconds,
+                onOpen: onOpen,
+                onChunk: { data in
+                    if let text = reader.read(data) {
                         await onLines(PodLogLines(text: text, position: position()))
                     }
                 }
+            )
+            if let text = reader.finish() {
+                await onLines(PodLogLines(text: text, position: position()))
             }
-            try await group.next()
-            group.cancelAll()
+            try Task.checkCancellation()
+            cursor = reader.cursor ?? cursor
+
+            // A container that is not running ends every read at once, so
+            // it is asked less often: after the usual wait, then twice
+            // that, then every four times it (3, 6, and then every 12
+            // seconds), soon enough for one that starts again. A read that
+            // had been open or brought lines is opened again after the
+            // usual wait.
+            let endedAtOnce = !reader.hasHandedOnLines
+                && opened.duration(to: .now) < Self.followedLogEndsAtOnceWithin
+            endsAtOnceInARow = endedAtOnce ? endsAtOnceInARow + 1 : 0
+            try await Task.sleep(for: reopenAfter * (1 << min(max(endsAtOnceInARow - 1, 0), 2)))
         }
     }
 

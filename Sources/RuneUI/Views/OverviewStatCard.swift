@@ -46,9 +46,6 @@ struct OverviewStatCard: View {
                         .foregroundStyle(tint)
                         .frame(height: RuneGlyphSize.track, alignment: .center)
                     Spacer()
-                    Image(systemName: "arrow.up.right.square")
-                        .runeText(.micro)
-                        .foregroundStyle(.runeSecondary)
                 }
 
                 countContent

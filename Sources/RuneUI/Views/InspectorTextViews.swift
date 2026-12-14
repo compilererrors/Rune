@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import struct RuneSharedCore.RuneLargeTextIndex
+import enum RuneSharedCore.RuneTextGrowth
 import struct RuneSharedUI.RuneLargeTextSurface
 import RuneCore
 
@@ -37,8 +38,27 @@ struct InspectorTextSurface<Content: View>: View {
     }
 }
 
+/// A long text handed down through views, compared by its bytes. SwiftUI
+/// compares a view's values with `==` to decide what to redraw, and
+/// `String.==` walks text that is not plain ASCII byte by byte to its first
+/// difference: the whole of a followed log, in every view that holds it,
+/// with every batch of lines. Here texts of different lengths differ at
+/// once, and the same text is the same at once.
+@propertyWrapper
+struct RuneLongText: Equatable {
+    var wrappedValue: String
+
+    init(wrappedValue: String) {
+        self.wrappedValue = wrappedValue
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        RuneTextGrowth.isSame(lhs.wrappedValue, rhs.wrappedValue)
+    }
+}
+
 struct InspectorReadOnlyTextView: View {
-    let text: String
+    @RuneLongText var text: String
     let resetID: String
     var resetScrollOnExternalChange = true
     var contentStyle: AppKitManifestTextView.ContentStyle = .plainText

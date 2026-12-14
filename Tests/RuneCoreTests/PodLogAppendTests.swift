@@ -46,6 +46,16 @@ final class PodLogAppendTests: XCTestCase {
         XCTAssertFalse(state.podLogs.contains("[no log lines returned]"))
     }
 
+    func testAnEmptyLineIsAdded() {
+        let state = RuneAppState()
+        read("line 1", into: state)
+
+        append("", into: state)
+        append("line 3", into: state)
+
+        XCTAssertTrue(state.podLogs.hasSuffix("line 1\n\nline 3"))
+    }
+
     func testLinesForAPodNotOnScreenStartItsOwnRead() {
         let state = RuneAppState()
         read("line 1", into: state)

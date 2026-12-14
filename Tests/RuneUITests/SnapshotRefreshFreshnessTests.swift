@@ -29,6 +29,8 @@ final class SnapshotRefreshFreshnessTests: XCTestCase {
         }
     }
 
+    // The hook that ends the overview cooldown exists only in debug builds.
+    #if DEBUG
     func testRefreshingTheOverviewAsksForPodStatusesAndEventsAgain() async throws {
         let harness = try await makeHarness(section: .overview)
         defer { harness.tearDown() }
@@ -46,6 +48,7 @@ final class SnapshotRefreshFreshnessTests: XCTestCase {
             harness.requested("/namespaces/alpha-zone/pods") && harness.requested("/namespaces/alpha-zone/events")
         }
     }
+    #endif
 
     private struct Harness {
         let server: RuneFakeK8sRESTServer

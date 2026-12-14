@@ -96,6 +96,45 @@ final class ResourceLogLineToolsTests: XCTestCase {
         XCTAssertEqual(failure(RuneLogRegexSafety.compile(String(repeating: "a", count: 2_000), matchCase: false)), .tooLong)
     }
 
+    /// A search that runs out of its time gives no ranges, not some of them.
+    func testRegexSearchGivesUpAtItsDeadline() throws {
+        let index = RuneLargeTextIndex(text: "error one\nerror two\nerror three")
+        let expression = try NSRegularExpression(pattern: "error")
+        XCTAssertNil(index.regularExpressionRanges(expression, until: ContinuousClock.now - .seconds(1), cancellationCheck: {}))
+        XCTAssertEqual(index.regularExpressionRanges(expression, until: ContinuousClock.now + .seconds(60), cancellationCheck: {})?.count, 3)
+        XCTAssertEqual(index.regularExpressionRanges(expression, cancellationCheck: {}).count, 3)
+        XCTAssertEqual(RuneLogRegexSafety.searchTimeBudget(forUTF16Length: 0), .seconds(3))
+        XCTAssertEqual(RuneLogRegexSafety.searchTimeBudget(forUTF16Length: 50_000_000), .seconds(8))
+    }
+
+    /// Texts that grow at the end are compared by their bytes: the same
+    /// answers as `==` and `hasPrefix`, without walking a long log by character.
+    func testGrowingTextsAreComparedByTheirBytes() {
+        let shown = "────────\nheader ö\nline 1"
+        let grown = shown + "\nline 2"
+        XCTAssertTrue(RuneTextGrowth.starts(grown, with: shown))
+        XCTAssertTrue(RuneTextGrowth.starts(shown, with: shown))
+        XCTAssertTrue(RuneTextGrowth.starts(shown, with: ""))
+        XCTAssertFalse(RuneTextGrowth.starts(shown, with: grown))
+        XCTAssertFalse(RuneTextGrowth.starts(grown, with: "────────\nheader o"))
+        XCTAssertTrue(RuneTextGrowth.isSame(shown, String(shown.unicodeScalars)))
+        XCTAssertFalse(RuneTextGrowth.isSame(shown, grown))
+        XCTAssertTrue(RuneTextGrowth.isSame("", ""))
+        // Text bridged from Cocoa has no contiguous UTF-8 to compare in place.
+        let bridged = NSMutableString(string: shown) as String
+        XCTAssertTrue(RuneTextGrowth.starts(grown, with: bridged))
+        XCTAssertTrue(RuneTextGrowth.isSame(bridged, shown))
+
+        let result = ResourceLogSearchResult.makeForInspector(text: shown, query: "line")
+        XCTAssertTrue(result.isRenderableSnapshot(for: shown))
+        XCTAssertTrue(result.isRenderableSnapshot(for: grown))
+        XCTAssertFalse(result.isRenderableSnapshot(for: "another log"))
+        XCTAssertFalse(result.isRenderableSnapshot(for: ""))
+        let empty = ResourceLogSearchResult.makeForInspector(text: "", query: "")
+        XCTAssertTrue(empty.isRenderableSnapshot(for: ""))
+        XCTAssertFalse(empty.isRenderableSnapshot(for: grown))
+    }
+
     private func failure(_ result: Result<NSRegularExpression, RuneLogRegexSafety.Problem>) -> RuneLogRegexSafety.Problem? {
         if case let .failure(problem) = result { return problem }
         return nil
@@ -393,68 +432,46 @@ final class ResourceLogLineToolsTests: XCTestCase {
 
 @MainActor
 final class ResourceLogLineToolsControlsTests: XCTestCase {
-    func testRegularFormHasRegexAndLineFilterNextToMatchCase() throws {
-        let view = ResourceLogSearchAccessories.Controls(compact: false)
-        var actions: [ResourceLogSearchAccessories.Action] = []
-        view.update(from: value(usesRegex: true, lineFilter: .showMatching) { actions.append($0) })
-        let regex = try XCTUnwrap(view.buttons[.regex])
-        let matchCase = try XCTUnwrap(view.buttons[.matchCase])
-        let filter = try XCTUnwrap(view.lineFilterButton)
-        XCTAssertEqual(regex.frame.minX, matchCase.frame.maxX, accuracy: 0.5)
-        XCTAssertEqual(filter.frame.minX, regex.frame.maxX, accuracy: 0.5)
-        XCTAssertEqual(regex.attributedTitle.string, ".*")
-        XCTAssertEqual(regex.accessibilityValue() as? String, RuneLanguage.current.text(.logsToggleOn))
-        let items = filter.itemArray.dropFirst()
-        XCTAssertEqual(items.map(\.state), [.off, .on, .off])
-        for button in view.buttons.values {
-            XCTAssertLessThanOrEqual(button.frame.maxX, ResourceLogSearchAccessories.regularWidth + 0.5)
+    /// Match case, regex, the line filter and levels are named items in
+    /// the field's options menu; the field's trailing end holds no glyphs
+    /// for them.
+    func testSearchOptionsLiveInTheFieldMenu() throws {
+        let source = try String(contentsOfFile: "Sources/RuneUI/Views/ResourceLogsInspectorView.swift", encoding: .utf8)
+        let menu = try XCTUnwrap(source.range(of: "private var optionsMenu: some View {")).upperBound
+        let body = String(source[menu...].prefix(1_600))
+        for key in [".matchCase", ".logsRegularExpression", ".logsHighlightMatches", ".logsShowMatchingLines",
+                    ".logsHideMatchingLines", "ResourceLogLevelsMenuItems"] {
+            XCTAssertTrue(body.contains(key), "\(key) is in the search options menu")
         }
-        regex.performClick(nil)
-        let hide = try XCTUnwrap(items.first { $0.tag == ResourceLogSearchAccessories.Action.hideMatchingLines.rawValue })
-        NSApp.sendAction(try XCTUnwrap(hide.action), to: hide.target, from: hide)
-        XCTAssertEqual(actions, [.regex, .hideMatchingLines])
-        XCTAssertEqual(ResourceLogSearchAccessories.Action.hideMatchingLines.lineFilter, .hideMatching)
-    }
-
-    func testCompactMenuHoldsTheSameOptions() throws {
-        let view = ResourceLogSearchAccessories.Controls(compact: true)
-        view.update(from: value(usesRegex: false, lineFilter: .hideMatching) { _ in })
-        let menu = try XCTUnwrap(view.menuButton?.menu)
-        let tags = menu.items.dropFirst().filter { !$0.isSeparatorItem }.map(\.tag)
-        let expected: [ResourceLogSearchAccessories.Action] = [.clear, .matchCase, .regex, .highlightMatches, .showMatchingLines, .hideMatchingLines]
-        XCTAssertEqual(tags, expected.map(\.rawValue))
-        let hide = try XCTUnwrap(menu.items.first { $0.tag == ResourceLogSearchAccessories.Action.hideMatchingLines.rawValue })
-        XCTAssertEqual(hide.state, .on)
-        XCTAssertTrue(hide.isEnabled)
+        XCTAssertEqual(Set([ResourceLogSearchAccessories.Action.clear, .previous, .next, .jump]),
+                       Set(ResourceLogSearchAccessories.Controls().buttons.keys).union([.jump]))
     }
 
     func testStatusExplainsAnUnusablePattern() throws {
-        let view = ResourceLogSearchAccessories.Controls(compact: false)
+        let view = ResourceLogSearchAccessories.Controls()
         let help = RuneLanguage.current.text(.logsPatternUnsafe)
         view.update(from: ResourceLogSearchAccessories(
-            hasQuery: true, matchCase: false, hasMatches: false,
+            hasQuery: true, hasMatches: false,
             status: RuneLanguage.current.text(.logsPatternInvalidShort), statusLabel: help, statusColor: .red,
-            matchCaseHelp: "Match case", usesRegex: true, statusHelp: help, action: { _ in }
+            statusHelp: help, action: { _ in }
         ))
         XCTAssertEqual(view.statusButton.toolTip, help)
-        view.update(from: value(usesRegex: true, lineFilter: .highlight) { _ in })
+        view.update(from: ResourceLogSearchAccessories(
+            hasQuery: true, hasMatches: true, status: "1 of 2", statusLabel: "1 of 2", statusColor: .secondary, action: { _ in }
+        ))
         XCTAssertEqual(view.statusButton.toolTip, RuneLanguage.current.text(.logsGoToMatchNumber))
     }
 
-    func testCompactFormShowsTheShortStatus() {
+    func testHiddenCountShowsTheShortStatus() {
         let hidden = ResourceLogSearchAccessories(
-            hasQuery: true, matchCase: false, hasMatches: false,
+            hasQuery: true, hasMatches: false,
             status: "1,400 hidden", statusLabel: "1,400 hidden", statusColor: .secondary,
-            matchCaseHelp: "Match case", lineFilter: .hideMatching, statusHelp: "1,400 hidden",
-            compactStatus: "1,400", action: { _ in }
+            statusHelp: "1,400 hidden", compactStatus: "1,400", action: { _ in }
         )
-        let compact = ResourceLogSearchAccessories.Controls(compact: true)
-        compact.update(from: hidden)
-        XCTAssertEqual(compact.statusButton.title, "1,400")
-        XCTAssertEqual(compact.statusButton.toolTip, "1,400 hidden")
-        let regular = ResourceLogSearchAccessories.Controls(compact: false)
-        regular.update(from: hidden)
-        XCTAssertEqual(regular.statusButton.title, "1,400 hidden")
+        let view = ResourceLogSearchAccessories.Controls()
+        view.update(from: hidden)
+        XCTAssertEqual(view.statusButton.title, "1,400")
+        XCTAssertEqual(view.statusButton.toolTip, "1,400 hidden")
     }
 
     func testLogPaneWithLevelControlsMounts() {
@@ -492,17 +509,5 @@ final class ResourceLogLineToolsControlsTests: XCTestCase {
         XCTAssertEqual(RuneLanguage.swedish.text(.logsHiddenLinesNote, count: 2), "2 rader dolda")
         XCTAssertEqual(RuneLanguage.russian.text(.logsHiddenLinesNote, count: 5), "Скрыто 5 строк")
         XCTAssertEqual(RuneLanguage.english.text(.logsHiddenMatchCount, count: 3), "3 hidden")
-    }
-
-    private func value(
-        usesRegex: Bool,
-        lineFilter: ResourceLogLineFilterMode,
-        action: @escaping (ResourceLogSearchAccessories.Action) -> Void
-    ) -> ResourceLogSearchAccessories {
-        ResourceLogSearchAccessories(
-            hasQuery: true, matchCase: false, hasMatches: true,
-            status: "1 of 3", statusLabel: "Search match 1 of 3", statusColor: .secondary,
-            matchCaseHelp: "Match case", usesRegex: usesRegex, lineFilter: lineFilter, action: action
-        )
     }
 }

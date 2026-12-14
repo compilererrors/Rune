@@ -23,6 +23,9 @@ public struct RuneFakeK8sFixture: Sendable {
     /// When set, a log read that is not followed sends its first 64 KiB at
     /// once and the rest this much later, as a slow kubelet does.
     public var podLogSlowTailNanoseconds: UInt64 = 0
+    /// Pod name to its containers that are not running: a followed read of
+    /// one sends its lines and ends, as the kubelet ends it.
+    public var podLogEndedContainers: [String: Set<String>] = [:]
 
     public init(
         contexts: [RuneFakeK8sCluster] = RuneFakeK8sFixture.defaultContexts,

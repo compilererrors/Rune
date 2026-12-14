@@ -99,23 +99,9 @@ extension RuneRootView {
                 }
             }
 
+            // The sidebar opens sections and the toolbar reloads; the
+            // inspector keeps only what is its own.
             inspectorActionButtonRow {
-                Button(appString(.openWorkloads)) {
-                    viewModel.setSection(.workloads)
-                }
-
-                Button(appString(.openEvents)) {
-                    viewModel.setSection(.events)
-                }
-
-                Button(appString(.openHelm)) {
-                    viewModel.setSection(.helm)
-                }
-
-                Button(appString(.reload)) {
-                    viewModel.refreshCurrentView(debounced: false)
-                }
-
                 if !simpleMode {
                     RuneToolbarMenu {
                         Button(appString(.saveBundle)) {

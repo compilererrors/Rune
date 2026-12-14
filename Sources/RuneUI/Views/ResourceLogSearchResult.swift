@@ -63,6 +63,37 @@ struct ResourceLogSearchResult: Equatable, Sendable {
     /// Lines in the whole log with a match, shown or not; counted while a
     /// line filter is on.
     var matchedSourceLineCount = 0
+    /// Matches on every line of the log, in `sourceIndex` coordinates: the
+    /// same as `matchRanges` while no line is hidden.
+    var sourceMatchRanges: [NSRange] = []
+    /// While levels are filtered: the level an indented line after the last
+    /// one would take.
+    var levelCarry: RuneLogLineLevel? = nil
+
+    /// The pane holds a result as state and hands it to its views, and
+    /// SwiftUI compares it with every batch of new lines: what is cheap
+    /// first, and the texts by their bytes.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.totalLineCount == rhs.totalLineCount
+            && lhs.matchingLineCount == rhs.matchingLineCount
+            && lhs.matchedSourceLineCount == rhs.matchedSourceLineCount
+            && lhs.matchCase == rhs.matchCase
+            && lhs.usesRegex == rhs.usesRegex
+            && lhs.lineFilter == rhs.lineFilter
+            && lhs.shownLevels == rhs.shownLevels
+            && lhs.patternProblem == rhs.patternProblem
+            && lhs.query == rhs.query
+            && RuneTextGrowth.isSame(lhs.originalText, rhs.originalText)
+            && RuneTextGrowth.isSame(lhs.displayedText, rhs.displayedText)
+            && lhs.levelCarry == rhs.levelCarry
+            && lhs.matchRanges == rhs.matchRanges
+            && lhs.sourceMatchRanges == rhs.sourceMatchRanges
+            && lhs.sourceLineNumbers == rhs.sourceLineNumbers
+            && (lhs.documentText == nil) == (rhs.documentText == nil)
+            && RuneTextGrowth.isSame(lhs.documentText ?? "", rhs.documentText ?? "")
+            && lhs.textIndex == rhs.textIndex
+            && lhs.sourceIndex == rhs.sourceIndex
+    }
 
     var options: ResourceLogSearchOptions {
         ResourceLogSearchOptions(
@@ -121,12 +152,14 @@ struct ResourceLogSearchResult: Equatable, Sendable {
     }
 
     func isCurrent(text: String, options: ResourceLogSearchOptions) -> Bool {
-        originalText == text && self.options == options.normalized
+        RuneTextGrowth.isSame(originalText, text) && self.options == options.normalized
     }
 
+    /// Whether this result is of `text` or of its start, as it is while
+    /// lines are added to a followed log. Asked on the main thread with
+    /// every batch of lines, so the bytes are compared in one call.
     func isRenderableSnapshot(for text: String) -> Bool {
-        originalText == text
-            || (!originalText.isEmpty && text.hasPrefix(originalText))
+        originalText.isEmpty ? text.isEmpty : RuneTextGrowth.starts(text, with: originalText)
     }
 
     func isSearchNavigableSnapshot(for text: String, query: String, matchCase: Bool) -> Bool {
@@ -291,35 +324,48 @@ struct ResourceLogSearchResult: Equatable, Sendable {
     static func makeForInspector(
         text: String,
         textIndex: RuneLargeTextIndex? = nil,
+        previous: ResourceLogSearchResult? = nil,
         options: ResourceLogSearchOptions
     ) -> ResourceLogSearchResult {
-        makeForInspector(text: text, textIndex: textIndex, options: options, cancellationCheck: {})
+        makeForInspector(text: text, textIndex: textIndex, previous: previous, options: options, cancellationCheck: {})
     }
 
     /// The result for `text` under `options`. `textIndex`, the index of an
-    /// earlier result for the same text, is reused.
+    /// earlier result for the same text, is reused. `previous`, an earlier
+    /// result under the same options for a log that has since got more
+    /// lines, is carried over and only the new lines are read.
     static func makeForInspector(
         text: String,
         textIndex: RuneLargeTextIndex? = nil,
+        previous: ResourceLogSearchResult? = nil,
         options: ResourceLogSearchOptions,
         cancellationCheck: () throws -> Void
     ) rethrows -> ResourceLogSearchResult {
         try cancellationCheck()
-        if let textIndex, textIndex.text == text {
+        if let textIndex, RuneTextGrowth.isSame(textIndex.text, text) {
             return try make(originalText: text, sourceIndex: textIndex, options: options, cancellationCheck: cancellationCheck)
         }
+        if let previous,
+           let extended = try previous.extended(to: text, options: options, cancellationCheck: cancellationCheck) {
+            return extended
+        }
         let displayedText = ResourceLogANSIFormatter.plainText(from: text)
-        if let textIndex, textIndex.text == displayedText {
+        if let textIndex, RuneTextGrowth.isSame(textIndex.text, displayedText) {
             return try make(originalText: text, sourceIndex: textIndex, options: options, cancellationCheck: cancellationCheck)
         }
         let sourceIndex = try RuneLargeTextIndex(text: displayedText, cancellationCheck: cancellationCheck)
         return try make(originalText: text, sourceIndex: sourceIndex, options: options, cancellationCheck: cancellationCheck)
     }
 
+    /// The result for a log, or with `earlier` for the lines a log got
+    /// after those of `earlier`: an indented line at their start takes the
+    /// level the earlier lines left, and a pattern that was no use on those
+    /// is not tried on these.
     private static func make(
         originalText: String,
         sourceIndex: RuneLargeTextIndex,
         options: ResourceLogSearchOptions,
+        after earlier: ResourceLogSearchResult? = nil,
         cancellationCheck: () throws -> Void
     ) rethrows -> ResourceLogSearchResult {
         try cancellationCheck()
@@ -330,10 +376,18 @@ struct ResourceLogSearchResult: Equatable, Sendable {
         var sourceRanges: [NSRange] = []
         var patternProblem: RuneLogRegexSafety.Problem?
         if !query.isEmpty {
-            if options.usesRegex {
+            if let problem = earlier?.patternProblem {
+                patternProblem = problem
+            } else if options.usesRegex {
                 switch RuneLogRegexSafety.compile(query, matchCase: options.matchCase) {
                 case let .success(expression):
-                    sourceRanges = try sourceIndex.regularExpressionRanges(expression, cancellationCheck: cancellationCheck)
+                    let deadline = ContinuousClock.now + RuneLogRegexSafety.searchTimeBudget(forUTF16Length: sourceIndex.utf16Length)
+                    if let ranges = try sourceIndex.regularExpressionRanges(expression, until: deadline, cancellationCheck: cancellationCheck) {
+                        sourceRanges = ranges
+                    } else {
+                        // Allowed, and still too slow for this log.
+                        patternProblem = .unsafe
+                    }
                 case let .failure(problem):
                     patternProblem = problem
                 }
@@ -364,13 +418,16 @@ struct ResourceLogSearchResult: Equatable, Sendable {
                 textIndex: sourceIndex,
                 sourceIndex: sourceIndex,
                 patternProblem: patternProblem,
-                matchedSourceLineCount: matchedLines.count
+                matchedSourceLineCount: matchedLines.count,
+                sourceMatchRanges: sourceRanges
             )
         }
 
-        let levels = filtersByLevel
-            ? try lineLevels(in: sourceIndex, cancellationCheck: cancellationCheck)
-            : []
+        var levels: [RuneLogLineLevel?] = []
+        var levelCarry: RuneLogLineLevel?
+        if filtersByLevel {
+            (levels, levelCarry) = try lineLevels(in: sourceIndex, after: earlier?.levelCarry, cancellationCheck: cancellationCheck)
+        }
         var matchedPosition = 0
         let selection = try sourceIndex.selectingLines(cancellationCheck: cancellationCheck) { lineNumber in
             if filtersByQuery {
@@ -388,7 +445,8 @@ struct ResourceLogSearchResult: Equatable, Sendable {
         try cancellationCheck()
         let keptEveryLine = selection.sourceLineNumbers.count == sourceIndex.lineCount
         let shownRanges = selection.mapping(sourceRanges, from: sourceIndex)
-        let documentText = keptEveryLine ? nil : try keptOriginalLines(
+        // Lines after earlier ones are not a document of their own.
+        let documentText = keptEveryLine || earlier != nil ? nil : try keptOriginalLines(
             originalText,
             sourceIndex: sourceIndex,
             selection: selection,
@@ -411,8 +469,144 @@ struct ResourceLogSearchResult: Equatable, Sendable {
             sourceLineNumbers: keptEveryLine ? nil : selection.sourceLineNumbers,
             documentText: documentText,
             patternProblem: patternProblem,
-            matchedSourceLineCount: matchedLines.count
+            matchedSourceLineCount: matchedLines.count,
+            sourceMatchRanges: sourceRanges,
+            levelCarry: levelCarry
         )
+    }
+
+    // MARK: Adding lines
+
+    /// This result with the lines `text` has after `originalText`, without
+    /// reading the old lines again; nil when the result has to be made
+    /// anew. A followed log gets lines at its end ten times a second: only
+    /// those are searched, given a level and filtered, and what was found
+    /// in the lines before is carried over. The result is the same as one
+    /// made for all of `text`.
+    func extended(
+        to text: String,
+        options: ResourceLogSearchOptions,
+        cancellationCheck: () throws -> Void
+    ) rethrows -> ResourceLogSearchResult? {
+        guard let oldSource = sourceIndex, oldSource.lineCount > 0,
+              self.options == options.normalized,
+              // A match stays on its line unless the query holds a line break.
+              !query.contains(where: \.isNewline),
+              let added = Self.linesAdded(after: originalText, in: text),
+              oldSource.text.utf8.last != 0x0D
+        else { return nil }
+
+        let addedPlainText = ResourceLogANSIFormatter.plainText(from: added)
+        let addedSource = try RuneLargeTextIndex(text: addedPlainText, cancellationCheck: cancellationCheck)
+        guard addedSource.lineCount > 0 else { return nil }
+        let tail = try Self.make(
+            originalText: added,
+            sourceIndex: addedSource,
+            options: options,
+            after: self,
+            cancellationCheck: cancellationCheck
+        )
+
+        // Every line showed so far and one of the new ones is hidden: the
+        // shown text turns into a selection, made anew that once.
+        if sourceLineNumbers == nil, tail.sourceLineNumbers != nil { return nil }
+
+        // A log with no colour codes is its own plain text.
+        let plainText = RuneTextGrowth.isSame(oldSource.text, originalText) && RuneTextGrowth.isSame(addedPlainText, added)
+            ? text
+            : oldSource.text + "\n" + addedPlainText
+        let source = oldSource.appending(addedSource, as: plainText)
+        let sourceRanges = sourceMatchRanges + Self.moved(tail.sourceMatchRanges, by: oldSource.utf16Length + 1)
+
+        guard let shownLines = sourceLineNumbers else {
+            Self.prepareUTF16Offsets(of: plainText)
+            return ResourceLogSearchResult(
+                originalText: text,
+                displayedText: plainText,
+                query: query,
+                matchCase: matchCase,
+                usesRegex: usesRegex,
+                lineFilter: lineFilter,
+                shownLevels: shownLevels,
+                totalLineCount: source.lineCount,
+                matchingLineCount: query.isEmpty ? source.lineCount : sourceRanges.count,
+                matchRanges: sourceRanges,
+                textIndex: source,
+                sourceIndex: source,
+                patternProblem: patternProblem,
+                matchedSourceLineCount: matchedSourceLineCount + tail.matchedSourceLineCount,
+                sourceMatchRanges: sourceRanges,
+                levelCarry: tail.levelCarry
+            )
+        }
+
+        // The shown lines are joined by line feeds. New lines that all show
+        // are joined as they came, which is the same only if line feeds are
+        // all that breaks them.
+        if tail.sourceLineNumbers == nil, !Self.breaksLinesOnlyAtLineFeeds(addedPlainText) { return nil }
+        let shown = RuneLargeTextLineSelection(index: textIndex, sourceLineNumbers: shownLines).appending(
+            RuneLargeTextLineSelection(
+                index: tail.textIndex,
+                sourceLineNumbers: tail.sourceLineNumbers ?? Array(1...addedSource.lineCount)
+            ),
+            lineOffset: oldSource.lineCount
+        )
+        let shownRanges = matchRanges + Self.moved(tail.matchRanges, by: shownLines.isEmpty ? 0 : textIndex.utf16Length + 1)
+        let documentText = try Self.keptOriginalLines(text, sourceIndex: source, selection: shown, cancellationCheck: cancellationCheck)
+        try cancellationCheck()
+        Self.prepareUTF16Offsets(of: shown.index.text)
+        return ResourceLogSearchResult(
+            originalText: text,
+            displayedText: shown.index.text,
+            query: query,
+            matchCase: matchCase,
+            usesRegex: usesRegex,
+            lineFilter: lineFilter,
+            shownLevels: shownLevels,
+            totalLineCount: source.lineCount,
+            matchingLineCount: query.isEmpty ? shown.index.lineCount : shownRanges.count,
+            matchRanges: shownRanges,
+            textIndex: shown.index,
+            sourceIndex: source,
+            sourceLineNumbers: shown.sourceLineNumbers,
+            documentText: documentText,
+            patternProblem: patternProblem,
+            matchedSourceLineCount: matchedSourceLineCount + tail.matchedSourceLineCount,
+            sourceMatchRanges: sourceRanges,
+            levelCarry: tail.levelCarry
+        )
+    }
+
+    /// What `text` holds after `shown` and a line feed: whole lines after
+    /// the lines of `shown`, which that leaves as they were. Nil when `text`
+    /// is not `shown` with lines after it.
+    private static func linesAdded(after shown: String, in text: String) -> String? {
+        let shownCount = shown.utf8.count
+        guard shownCount > 0, text.utf8.count > shownCount + 1, RuneTextGrowth.starts(text, with: shown) else {
+            return nil
+        }
+        let utf8 = text.utf8
+        let lineFeed = utf8.index(utf8.startIndex, offsetBy: shownCount)
+        // After a carriage return the line feed ends the same line break.
+        guard utf8[lineFeed] == 0x0A, shown.utf8.last != 0x0D else { return nil }
+        return String(text[utf8.index(after: lineFeed)...])
+    }
+
+    private static func moved(_ ranges: [NSRange], by offset: Int) -> [NSRange] {
+        ranges.map { NSRange(location: $0.location + offset, length: $0.length) }
+    }
+
+    private static func breaksLinesOnlyAtLineFeeds(_ text: String) -> Bool {
+        !text.unicodeScalars.contains { $0 == "\r" || $0 == "\u{85}" || $0 == "\u{2028}" || $0 == "\u{2029}" }
+    }
+
+    /// A view takes lines out of the shown text by UTF-16 offsets, and the
+    /// first such read of a new string that is not plain ASCII walks all of
+    /// it. That walk is done here, where the result is made, not on the
+    /// main thread when the lines are first shown.
+    private static func prepareUTF16Offsets(of text: String) {
+        let utf16Text = text as NSString
+        if utf16Text.length > 0 { _ = utf16Text.character(at: utf16Text.length - 1) }
     }
 
     /// The distinct lines the sorted `ranges` start on.
@@ -433,10 +627,20 @@ struct ResourceLogSearchResult: Equatable, Sendable {
         in index: RuneLargeTextIndex,
         cancellationCheck: () throws -> Void
     ) rethrows -> [RuneLogLineLevel?] {
+        try lineLevels(in: index, after: nil, cancellationCheck: cancellationCheck).levels
+    }
+
+    /// The same for lines that follow others: `earlier` is the level those
+    /// left for an indented line, and `carry` what these leave in turn.
+    static func lineLevels(
+        in index: RuneLargeTextIndex,
+        after earlier: RuneLogLineLevel?,
+        cancellationCheck: () throws -> Void
+    ) rethrows -> (levels: [RuneLogLineLevel?], carry: RuneLogLineLevel?) {
         let text = index.text as NSString
         var levels: [RuneLogLineLevel?] = []
         levels.reserveCapacity(index.lineCount)
-        var previous: RuneLogLineLevel?
+        var previous = earlier
         for lineNumber in 1...max(1, index.lineCount) where lineNumber <= index.lineCount {
             if lineNumber.isMultiple(of: 4_096) { try cancellationCheck() }
             let range = index.contentRange(ofLine: lineNumber)
@@ -449,7 +653,7 @@ struct ResourceLogSearchResult: Equatable, Sendable {
                 levels.append(nil)
             }
         }
-        return levels
+        return (levels, previous)
     }
 
     /// The kept lines of the log with their ANSI codes, for the text view
@@ -460,7 +664,7 @@ struct ResourceLogSearchResult: Equatable, Sendable {
         selection: RuneLargeTextLineSelection,
         cancellationCheck: () throws -> Void
     ) rethrows -> String? {
-        guard originalText != sourceIndex.text,
+        guard !RuneTextGrowth.isSame(originalText, sourceIndex.text),
               !ResourceLogsDeferredRenderingPolicy.shouldDeferOutputMount(for: originalText) else {
             return nil
         }

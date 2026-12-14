@@ -348,7 +348,7 @@ final class RuneLocalizationTests: XCTestCase {
         XCTAssertTrue(source.contains("Label(t(.saveLogs), systemImage: \"square.and.arrow.down\")"))
         XCTAssertTrue(source.contains("toolbarIconLabel(t(.previous), systemImage: \"clock.arrow.circlepath\""))
         XCTAssertTrue(source.contains("placeholder: t(.searchLogs)"))
-        XCTAssertTrue(source.contains("RuneIconButton(findHelp, systemImage: \"magnifyingglass\")"))
+        XCTAssertTrue(source.contains("RuneFieldOptionsMenu(title: language.text(.logsSearchOptions)"))
     }
 
     func testRootAndManifestChromeReadInterfaceLanguageFromSettings() throws {
@@ -363,7 +363,7 @@ final class RuneLocalizationTests: XCTestCase {
         XCTAssertTrue(rootSource.contains("viewModel.state.selectedSection.localizedTitle(appString)"))
         XCTAssertTrue(rootSource.contains("kind.localizedTitle(appString)"))
         XCTAssertTrue(rootSource.contains("$0.localizedTitle(appString)"))
-        XCTAssertTrue(rootSource.contains("Button(appString(.applyYAML))"))
+        XCTAssertTrue(rootSource.contains("Button(appString(.restartRollout))"))
 
         XCTAssertTrue(yamlSource.contains("@RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw"))
         XCTAssertTrue(yamlSource.contains("modeNote: isInlineEditing ? t(.yamlEditsStayLocal) : nil"))

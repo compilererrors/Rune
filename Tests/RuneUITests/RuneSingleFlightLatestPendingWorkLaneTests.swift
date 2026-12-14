@@ -52,6 +52,32 @@ final class RuneSingleFlightLatestPendingWorkLaneTests: XCTestCase {
         XCTAssertEqual(latestPublished?.text, "batch-40")
     }
 
+    /// A search for a query that has since changed is stopped, not waited for.
+    func testAReplacingSubmissionCancelsTheWorkThatIsRunning() async throws {
+        let lane = RuneSingleFlightLatestPendingWorkLane<SyntheticRenderSnapshot>()
+        let gate = SyntheticWorkGate()
+        let slow = Task {
+            await lane.submit(priority: .userInitiated) { () throws -> SyntheticRenderSnapshot in
+                gate.signalStarted()
+                // Checks for cancellation as a search does between lines.
+                while true {
+                    try Task.checkCancellation()
+                    Thread.sleep(forTimeInterval: 0.002)
+                }
+            }
+        }
+        XCTAssertTrue(gate.waitUntilStarted(timeout: 1))
+
+        let asked = ContinuousClock.now
+        let replacement = await lane.submit(priority: .userInitiated, replacingRunningWork: true) {
+            SyntheticRenderSnapshot(sequence: 1, text: "the new question")
+        }
+        XCTAssertEqual(replacement?.sequence, 1)
+        XCTAssertLessThan(asked.duration(to: .now), .seconds(1))
+        let abandoned = await slow.value
+        XCTAssertNil(abandoned, "the replaced work publishes nothing")
+    }
+
     func testAppendSnapshotsAreRenderableButReplacementSnapshotsAreNot() {
         let terminal = TerminalTranscriptRenderModel(
             text: "needle-1\n",

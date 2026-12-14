@@ -25,6 +25,14 @@ struct ResourceListFreshnessBadge: View {
 }
 
 enum ResourceListFreshnessPresentation {
+    /// Live and idle are quiet; only states that need attention show.
+    static func isWorthShowing(_ status: RuneSnapshotFreshnessStatus) -> Bool {
+        switch status {
+        case .live, .idle: false
+        case .refreshing, .reconnecting, .stale, .failed: true
+        }
+    }
+
     static func text(for status: RuneSnapshotFreshnessStatus, language: RuneLanguage = .current) -> String {
         switch status {
         case .idle: return language.text(.freshnessNoData)

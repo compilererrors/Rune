@@ -1115,7 +1115,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
 
         XCTAssertTrue(source.contains("actions: {\n                        serviceInspectorActions"))
         XCTAssertTrue(serviceActions.contains("Button(appString(.delete), role: .destructive)"))
-        XCTAssertTrue(serviceActions.contains("Button(appString(.applyYAML))"))
+        XCTAssertFalse(serviceActions.contains("Button(appString(.applyYAML))"), "Apply YAML lives in the YAML tab's bar")
         XCTAssertTrue(serviceActions.contains("Button(appString(.exportEllipsis))"))
     }
 

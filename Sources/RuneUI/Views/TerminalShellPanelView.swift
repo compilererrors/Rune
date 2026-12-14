@@ -329,7 +329,6 @@ struct TerminalShellPanelView: View {
         HStack(alignment: .center, spacing: RuneSpacing.inset) {
             titleBlock
             Spacer(minLength: 0)
-            RuneTextSizeControl()
             exportMenu
         }
     }
@@ -370,6 +369,8 @@ struct TerminalShellPanelView: View {
             .keyboardShortcut("k", modifiers: [.command])
             .disabled(session?.transcript.isEmpty ?? true)
             .accessibilityIdentifier("terminal-session-clear")
+
+            RuneTextSizeMenu()
 
             Divider()
 

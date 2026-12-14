@@ -135,6 +135,50 @@ final class LogStreamingFakeServerTests: XCTestCase {
         harness.viewModel.isLogTailModeEnabled = false
     }
 
+    /// A container that is not running (an init container, one that
+    /// crashed) ends its followed read at once. The other containers keep
+    /// their own open reads and go on showing lines as they come.
+    func testAContainerThatIsNotRunningLeavesTheOthersFollowedKPI() async throws {
+        var fixture = longerLogs
+        fixture.podLogEndedContainers = [twoContainerPodName: ["metrics"]]
+        let harness = try await Harness(podName: twoContainerPodName, containers: "gate, metrics", fixture: fixture)
+        defer { harness.close() }
+        harness.viewModel.selectedLogContainer = ""
+        harness.viewModel.isLogTailModeEnabled = true
+        try await waitUntil("the first read") {
+            harness.state.podLogs.contains("[gate]") && harness.state.podLogs.contains("[metrics]")
+        }
+        func followedReads(of container: String) -> Int {
+            harness.server.requestLines().filter { $0.contains("follow=true") && $0.contains("container=\(container)") }.count
+        }
+        try await waitUntil("both containers' followed reads") {
+            followedReads(of: "gate") >= 1 && followedReads(of: "metrics") >= 1
+        }
+        // The read of the container that is not running has ended by now.
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        var samples: [Double] = []
+        for index in 0..<6 {
+            let line = "gate line \(index) after the other container ended"
+            let started = ContinuousClock.now
+            harness.server.appendLogLine(line, namespace: namespace, pod: twoContainerPodName, container: "gate")
+            try await waitUntil("followed line \(index)") { harness.state.podLogs.contains("[gate] \(line)") }
+            samples.append(RuneBenchmarkRecord.seconds(started.duration(to: .now)))
+        }
+        RuneBenchmarkRecord.emit("log_follow_beside_ended_container_line_latency", samplesSeconds: samples)
+        let median = samples.sorted()[samples.count / 2] * 1_000
+        print("KPI followed line beside an ended container ms:", samples.map { Int($0 * 1_000) })
+        XCTAssertLessThan(median, 250, "a new line takes \(Int(median)) ms to show while another container is not running")
+        XCTAssertEqual(followedReads(of: "gate"), 1, "the running container keeps its one open read: \(harness.server.requestLines())")
+        XCTAssertLessThanOrEqual(followedReads(of: "metrics"), 2, "the container that is not running is asked again only after a wait")
+        for index in 0..<6 {
+            XCTAssertEqual(occurrences(of: "gate line \(index) after", in: harness.state.podLogs), 1)
+        }
+        XCTAssertEqual(occurrences(of: "metrics bulk line 19 of 20", in: harness.state.podLogs), 1)
+        XCTAssertNil(harness.state.lastLogFetchError)
+        harness.viewModel.isLogTailModeEnabled = false
+    }
+
     /// URLSession holds back the first 512 bytes of a plain-text body, so a
     /// log shorter than that is read again now and then, and followed by one
     /// open read once it has grown.

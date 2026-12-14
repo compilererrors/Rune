@@ -324,12 +324,6 @@ extension RuneRootView {
 
     @ViewBuilder
     var serviceInspectorActions: some View {
-        Button(appString(.applyYAML)) {
-            viewModel.requestApplySelectedResourceYAML()
-        }
-        .buttonStyle(RuneToolbarButtonStyle())
-        .disabled(!viewModel.canApplyClusterMutations)
-
         Button(appString(.exportEllipsis)) {
             viewModel.saveCurrentResourceYAML()
         }
@@ -473,7 +467,7 @@ extension RuneRootView {
                                 genericResourceManifestTab = .yaml
                                 yamlManifestIsEditing = resolvedManifestInlineEditorImplementation.supportsInlineEditing
                             }
-                            .buttonStyle(RuneToolbarButtonStyle(isProminent: true))
+                            .buttonStyle(RuneToolbarButtonStyle())
                             .disabled(!viewModel.canApplyClusterMutations)
                             .help(appString(.editConfigMapYAMLHelp))
                         }

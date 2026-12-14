@@ -182,8 +182,11 @@ struct TerminalPodSelectorControl: View {
         )
     }
 
+    /// The pod name alone: its state and the shell's sit in the row's
+    /// detail and on the tab, so the closed picker never truncates the name
+    /// to repeat them.
     private func podTitle(_ pod: PodSummary) -> String {
-        podDetail(pod).map { "\(pod.name)  \($0)" } ?? pod.name
+        pod.name
     }
 
     private func podDetail(_ pod: PodSummary) -> String? {

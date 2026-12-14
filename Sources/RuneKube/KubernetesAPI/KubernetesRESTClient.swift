@@ -1982,6 +1982,9 @@ final class KubernetesRESTClient: @unchecked Sendable {
         } catch {
             stream.cancel()
             let cancelled = error is CancellationError || Task.isCancelled
+            // A read that stays open and brought nothing for its whole
+            // timeout has ended as the server would end it, not failed.
+            let endedIdle = !cancelled && streamingBody.staysOpen && (error as? URLError)?.code == .timedOut
             await recordRequestMetric(
                 method: method,
                 metricsScope: metricsScope,
@@ -1989,15 +1992,13 @@ final class KubernetesRESTClient: @unchecked Sendable {
                 statusCode: statusCode,
                 responseBytes: responseBytes,
                 attempt: attempt,
-                outcome: cancelled ? .cancelled : .networkError,
+                outcome: cancelled ? .cancelled : endedIdle ? .success : .networkError,
                 cancellationReason: cancelled ? "task-cancelled" : nil,
                 started: started
             )
             if cancelled { throw CancellationError() }
-            guard let urlError = error as? URLError else { throw error }
-            if streamingBody.staysOpen, urlError.code == .timedOut {
-                return
-            }
+            if endedIdle { return }
+            guard error is URLError else { throw error }
             let errorMessage = networkErrorMessage(error, resolved: resolved, tlsFailure: restSession.delegate.lastTLSFailure())
             VerboseKubeTrace.append(
                 "k8s.request",

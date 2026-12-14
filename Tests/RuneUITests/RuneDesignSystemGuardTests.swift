@@ -58,8 +58,6 @@ final class RuneDesignSystemGuardTests: XCTestCase {
 
     /// Each exception names why it is not a design-system component.
     private let exceptions = [
-        Exception(file: "Views/Root/RuneRootView+WindowScaffold.swift", rule: "button-toggle",
-                  reason: "native window toolbar item; NSToolbar draws it"),
         Exception(file: "Views/CommandPaletteView.swift", rule: "plain-field",
                   reason: "the palette's large search field is its own surface"),
         Exception(file: "Views/ResourceLogsInspectorView.swift", rule: "plain-field",

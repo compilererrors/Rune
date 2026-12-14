@@ -123,12 +123,16 @@ extension RuneRootView {
                     .accessibilityLabel(interfaceLanguage.text(.reload))
                     .keyboardShortcut("r", modifiers: .command)
 
-                    Toggle(isOn: $viewModel.isLiveStatusUpdatesEnabled) {
-                        Image(systemName: viewModel.isLiveStatusUpdatesEnabled ? "dot.radiowaves.left.and.right" : "pause.circle")
+                    // Shows what a click does, as media controls do: pause
+                    // while updates are live, play while they are paused.
+                    Button {
+                        viewModel.isLiveStatusUpdatesEnabled.toggle()
+                    } label: {
+                        Image(systemName: viewModel.isLiveStatusUpdatesEnabled ? "pause.circle" : "play.circle")
                     }
-                    .toggleStyle(.button)
-                    .help(interfaceLanguage.text(viewModel.isLiveStatusUpdatesEnabled ? .liveStatusUpdatesOnHelp : .liveStatusUpdatesTurnOnHelp))
+                    .help(interfaceLanguage.text(viewModel.isLiveStatusUpdatesEnabled ? .liveStatusUpdatesPauseHelp : .liveStatusUpdatesTurnOnHelp))
                     .accessibilityLabel(interfaceLanguage.text(.liveStatusUpdates))
+                    .accessibilityValue(interfaceLanguage.text(viewModel.isLiveStatusUpdatesEnabled ? .logsToggleOn : .logsToggleOff))
 
                     Button {
                         viewModel.presentCommandPalette()

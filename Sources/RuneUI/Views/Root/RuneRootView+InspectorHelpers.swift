@@ -305,6 +305,8 @@ extension RuneRootView {
         return RuneInspectorStatus(deploymentReplicaStatusText(deployment), tone: tone)
     }
 
+    /// The same order as every inspector: the main action, one Export menu,
+    /// then Delete last. Apply YAML lives in the YAML tab's own bar.
     @ViewBuilder
     var deploymentInspectorActions: some View {
         Button(appString(.restartRollout)) {
@@ -313,33 +315,27 @@ extension RuneRootView {
         .buttonStyle(RuneToolbarButtonStyle())
         .disabled(!viewModel.canApplyClusterMutations)
 
-        Button(appString(.applyYAML)) {
-            viewModel.requestApplySelectedResourceYAML()
-        }
-        .buttonStyle(RuneToolbarButtonStyle())
-        .disabled(!viewModel.canApplyClusterMutations)
-
         RuneToolbarMenu {
             Button(appString(.exportPodLogsZip)) {
                 viewModel.saveDeploymentPodLogsZip()
             }
+            .disabled(viewModel.state.isLoadingLogs)
             Button(appString(.savePodLogsZipToExportFolder)) {
                 viewModel.saveDeploymentPodLogsZipToExportFolder(openAfterSave: false)
             }
+            .disabled(viewModel.state.isLoadingLogs)
             Button(appString(.savePodLogsZipAndOpen)) {
                 viewModel.saveDeploymentPodLogsZipToExportFolder(openAfterSave: true)
             }
+            .disabled(viewModel.state.isLoadingLogs)
+            Divider()
+            Button(appString(.exportPodYAMLZip)) {
+                viewModel.saveDeploymentPodYAMLZip()
+            }
+            .disabled(viewModel.state.isLoadingResourceDetails)
         } label: {
-            Label(appString(.exportPodLogsZip), systemImage: "archivebox")
+            Label(appString(.export), systemImage: "square.and.arrow.up")
         }
-        .buttonStyle(RuneToolbarButtonStyle())
-        .disabled(viewModel.state.isLoadingLogs)
-
-        Button(appString(.exportPodYAMLZip)) {
-            viewModel.saveDeploymentPodYAMLZip()
-        }
-        .buttonStyle(RuneToolbarButtonStyle())
-        .disabled(viewModel.state.isLoadingResourceDetails)
 
         Button(appString(.delete), role: .destructive) {
             viewModel.requestDeleteSelectedResource()

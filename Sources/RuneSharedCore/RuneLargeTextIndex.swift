@@ -155,8 +155,41 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         self.lineContentEndUTF16Offsets = lineContentEndUTF16Offsets
     }
 
+    /// Lengths first, and the text by its bytes: an index of a log is
+    /// compared whenever a view that shows it is.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.utf16Length == rhs.utf16Length
+            && lhs.lineStartUTF16Offsets.count == rhs.lineStartUTF16Offsets.count
+            && RuneTextGrowth.isSame(lhs.text, rhs.text)
+            && lhs.lineStartUTF16Offsets == rhs.lineStartUTF16Offsets
+            && lhs.lineContentEndUTF16Offsets == rhs.lineContentEndUTF16Offsets
+    }
+
     public var lineCount: Int {
         lineStartUTF16Offsets.count
+    }
+
+    /// The index of this text with a line feed and `tail`'s text after it,
+    /// which is `text`. This text's lines stay as they are and are not read
+    /// again; `tail`'s follow them. Each of the two holds at least one line,
+    /// and this text does not end with a carriage return (with the line
+    /// feed it would be one line break, not two).
+    public func appending(_ tail: RuneLargeTextIndex, as text: String) -> RuneLargeTextIndex {
+        let offset = utf16Length + 1
+        var starts = lineStartUTF16Offsets
+        var contentEnds = lineContentEndUTF16Offsets
+        starts.reserveCapacity(starts.count + tail.lineCount)
+        contentEnds.reserveCapacity(contentEnds.count + tail.lineCount)
+        for line in 0..<tail.lineCount {
+            starts.append(tail.lineStartUTF16Offsets[line] + offset)
+            contentEnds.append(tail.lineContentEndUTF16Offsets[line] + offset)
+        }
+        return RuneLargeTextIndex(
+            text: text,
+            utf16Length: offset + tail.utf16Length,
+            lineStartUTF16Offsets: starts,
+            lineContentEndUTF16Offsets: contentEnds
+        )
     }
 
     /// The content of line `oneBasedLineNumber`, without its line break.
@@ -320,13 +353,28 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         _ expression: NSRegularExpression,
         cancellationCheck: () throws -> Void
     ) rethrows -> [NSRange] {
+        try regularExpressionRanges(expression, until: nil, cancellationCheck: cancellationCheck) ?? []
+    }
+
+    /// The same, given up once `deadline` has passed: nil then. A pattern
+    /// can be slow on long lines however carefully it was chosen, and a
+    /// search that goes on for minutes is no better than none.
+    public func regularExpressionRanges(
+        _ expression: NSRegularExpression,
+        until deadline: ContinuousClock.Instant?,
+        cancellationCheck: () throws -> Void
+    ) rethrows -> [NSRange]? {
         try cancellationCheck()
         guard utf16Length > 0 else { return [] }
         let nsText = text as NSString
         var ranges: [NSRange] = []
         var cancelled = false
+        var ranOutOfTime = false
         for lineIndex in 0..<lineCount {
-            if lineIndex.isMultiple(of: 256) { try cancellationCheck() }
+            if lineIndex.isMultiple(of: 256) {
+                try cancellationCheck()
+                if let deadline, ContinuousClock.now > deadline { return nil }
+            }
             let start = lineStartUTF16Offsets[lineIndex]
             let length = lineContentEndUTF16Offsets[lineIndex] - start
             guard length > 0 else { continue }
@@ -340,13 +388,18 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
                     if result.range.length > 0 { ranges.append(result.range) }
                 } else {
                     checks &+= 1
-                    if checks.isMultiple(of: 64), (try? cancellationCheck()) == nil {
+                    guard checks.isMultiple(of: 64) else { return }
+                    if (try? cancellationCheck()) == nil {
                         cancelled = true
+                        stop.pointee = true
+                    } else if let deadline, ContinuousClock.now > deadline {
+                        ranOutOfTime = true
                         stop.pointee = true
                     }
                 }
             }
             if cancelled { try cancellationCheck() }
+            if ranOutOfTime { return nil }
         }
         try cancellationCheck()
         return ranges
@@ -498,6 +551,22 @@ public struct RuneLargeTextLineSelection: Equatable, Sendable {
     public init(index: RuneLargeTextIndex, sourceLineNumbers: [Int]) {
         self.index = index
         self.sourceLineNumbers = sourceLineNumbers
+    }
+
+    /// These lines followed by `tail`'s, which were selected from the lines
+    /// a log got after its first `lineOffset`: the kept lines of the log as
+    /// it is now, without selecting the old ones again. Both selections
+    /// join their lines with line feeds.
+    public func appending(_ tail: RuneLargeTextLineSelection, lineOffset: Int) -> RuneLargeTextLineSelection {
+        guard !tail.sourceLineNumbers.isEmpty else { return self }
+        let tailLines = tail.sourceLineNumbers.map { $0 + lineOffset }
+        guard !sourceLineNumbers.isEmpty else {
+            return RuneLargeTextLineSelection(index: tail.index, sourceLineNumbers: tailLines)
+        }
+        return RuneLargeTextLineSelection(
+            index: index.appending(tail.index, as: index.text + "\n" + tail.index.text),
+            sourceLineNumbers: sourceLineNumbers + tailLines
+        )
     }
 
     /// The kept line that shows `sourceLine`, or the nearest kept line after

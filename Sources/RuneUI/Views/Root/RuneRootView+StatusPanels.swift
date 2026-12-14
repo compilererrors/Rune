@@ -71,18 +71,17 @@ extension RuneRootView {
             Text(interfaceLanguage.text(viewModel.isProductionContext ? .productionContextActive : .nonProductionContext))
                 .runeText(.microEmphasis)
             Spacer()
-            HStack(spacing: RuneSpacing.tight) {
-                RuneStatusDot(snapshotFreshnessColor)
-                Text(snapshotFreshnessText)
-                    .runeText(.microEmphasis)
-                    .lineLimit(1)
+            // Freshness speaks up only when it needs attention; read-only
+            // or read/write shows once, in the inspector header.
+            if ResourceListFreshnessPresentation.isWorthShowing(viewModel.state.snapshotFreshness.status) {
+                HStack(spacing: RuneSpacing.tight) {
+                    RuneStatusDot(snapshotFreshnessColor)
+                    Text(snapshotFreshnessText)
+                        .runeText(.microEmphasis)
+                        .lineLimit(1)
+                }
+                .help(viewModel.state.snapshotFreshness.message)
             }
-            .help(viewModel.state.snapshotFreshness.message)
-            Text(interfaceLanguage.text(viewModel.state.isReadOnlyMode ? .readOnlyBadge : .readWriteBadge))
-                .runeText(.micro, weight: .bold)
-                .padding(.horizontal, RuneSpacing.xs)
-                .frame(height: 28)
-                .background((viewModel.state.isReadOnlyMode ? RuneSemanticColorRole.warning : .success).color(in: activeAppearanceTheme.palette).opacity(0.14), in: RoundedRectangle(cornerRadius: RuneUILayoutMetrics.interactiveRowCornerRadius, style: .continuous))
         }
         .padding(RuneSpacing.sm)
         .background(panelFill, in: RoundedRectangle(cornerRadius: RuneUILayoutMetrics.groupedContentCornerRadius, style: .continuous))

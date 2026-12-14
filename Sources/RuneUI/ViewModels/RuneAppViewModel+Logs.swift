@@ -309,10 +309,11 @@ extension RuneAppViewModel {
         }
     }
 
-    /// Keeps one read of the followed pod log open and shows each line it
-    /// brings. When the server ends the read it is opened again after the
-    /// usual wait; after a failure, after a growing one. Either way it goes
-    /// on from the last line shown.
+    /// Keeps a read of each container of the followed pod log open and
+    /// shows each line they bring. When the server ends a read the client
+    /// opens it again after the usual wait; after a failure they are all
+    /// opened again here, after a growing wait. Either way they go on from
+    /// the last line shown.
     private func startFollowingPodLog() {
         guard let followed = followedPodLog,
               isLogTailModeEnabled,
@@ -332,6 +333,7 @@ extension RuneAppViewModel {
                     filter: followed.filter,
                     showTimestamps: followed.showTimestamps,
                     after: followed.position,
+                    reopenAfter: .nanoseconds(Int64(clamping: self.tailLogsReloadNanoseconds)),
                     onOpen: { [weak self] in
                         await self?.followedPodLogOpened(followed.read)
                     },

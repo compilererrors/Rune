@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import struct RuneSharedCore.RuneLargeTextIndex
 import struct RuneSharedCore.RuneLogLevelSet
+import enum RuneSharedCore.RuneTextGrowth
 import RuneCore
 import SwiftUI
 
@@ -22,12 +23,11 @@ struct ResourceLogsLayoutMetrics {
     /// Flexible source pickers ask for this much before the row drops its captions.
     static let sourcePickerIdealWidth: CGFloat = 220
     static let searchChromeHeight: CGFloat = RuneUILayoutMetrics.inspectorControlRowHeight
-    static let searchChromeMinimumWidth: CGFloat = 244
+    static let searchChromeMinimumWidth: CGFloat = 210
     static let searchChromeIdealWidth: CGFloat = 420
-    static let searchFieldMinimumWidth: CGFloat = 100
+    static let searchFieldMinimumWidth: CGFloat = 60
     static let searchFieldIdealWidth: CGFloat = 200
-    static let searchMatchStatusWidth: CGFloat = 68
-    static let compactSearchMatchStatusWidth: CGFloat = 48
+    static let searchMatchStatusWidth: CGFloat = 56
     static let insightsRowHeight: CGFloat = RuneUILayoutMetrics.inspectorControlRowHeight
     static let querySearchDebounceNanoseconds: UInt64 = 25_000_000
     static let streamedTextSearchDebounceNanoseconds: UInt64 = 0
@@ -297,7 +297,7 @@ struct ResourceLogsToolbar: View {
     let containerOptions: [String]
     var sourceSummaryTitle: String? = nil
     var sourceSummaryValues: [String] = []
-    let visibleLogText: String
+    @RuneLongText var visibleLogText: String
     let onReload: () -> Void
     let onSave: () -> Void
     var onSaveToExportFolder: () -> Void = {}
@@ -321,10 +321,6 @@ struct ResourceLogsToolbar: View {
     /// Shows or hides the insights line under the log; nil when the log has
     /// no insights to show.
     var showsInsights: Binding<Bool>? = nil
-    /// The levels whose lines show, and whether lines are tinted by level;
-    /// nil where the log has no level controls.
-    var shownLevels: Binding<RuneLogLevelSet>? = nil
-    var tintsLogLevels: Binding<Bool>? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
@@ -345,11 +341,11 @@ struct ResourceLogsToolbar: View {
 
     // MARK: Log viewer header
 
-    /// Two rows on one grid, as in Console, Lens and Loki/Datadog explorers:
-    /// the source (pod or container, and the time range) on the first row;
-    /// Follow, Reload, the search field and the Save and More menus on the
-    /// second. Labels show whenever they fit; at narrow widths the same row
-    /// switches to icons with tooltips, so the header never grows a row.
+    /// Two rows, as in Console, Lens and Loki/Datadog explorers: the source
+    /// (pod or container, and the time range) on the first; Follow, the
+    /// search field and one "…" menu on the second. Search and filter
+    /// options are named items in the field's own menu. Follow keeps its
+    /// label while it fits; narrower it shows its symbol with a tooltip.
     private var logViewerHeader: some View {
         VStack(alignment: .leading, spacing: RuneUILayoutMetrics.documentFrameBarVerticalInset) {
             sourceHeaderRow
@@ -453,35 +449,17 @@ struct ResourceLogsToolbar: View {
             || (sourceSummaryTitle != nil && !sourceSummaryValues.isEmpty)
     }
 
+    /// Follow is the one action beside the search field; reload lives in
+    /// the inspector header and in the "…" menu.
     private var playbackButtons: some View {
-        HStack(alignment: .center, spacing: RuneUILayoutMetrics.inspectorToolbarControlSpacing) {
-            followButton
-            reloadButton
-        }
-        .fixedSize()
+        followButton
+            .fixedSize()
     }
 
     private var fileMenus: some View {
-        HStack(alignment: .center, spacing: RuneUILayoutMetrics.inspectorToolbarControlSpacing) {
-            if let shownLevels, let tintsLogLevels {
-                ResourceLogLevelsMenu(shownLevels: shownLevels, tintsLines: tintsLogLevels)
-            }
-            RuneTextSizeControl()
-            saveMenu
-            moreMenu
-        }
-        .fixedSize()
-    }
-
-    private var reloadButton: some View {
-        Button(action: onReload) {
-            Label(t(.reload), systemImage: "arrow.clockwise")
-        }
-        .buttonStyle(RuneToolbarButtonStyle())
-        // The search field has layout priority; buttons keep their width.
-        .fixedSize(horizontal: true, vertical: false)
-        .help(t(.reloadLogsHelp))
-        .accessibilityLabel(t(.reload))
+        moreMenu
+            .labelStyle(.iconOnly)
+            .fixedSize()
     }
 
     /// The search field fills the space between the actions; its ideal width
@@ -538,9 +516,9 @@ struct ResourceLogsToolbar: View {
         return isStreamPaused ? "pause.fill" : "dot.radiowaves.left.and.right"
     }
 
-    /// Every way to keep the logs, in one menu.
+    /// Every way to keep the logs, as one submenu of "…".
     private var saveMenu: some View {
-        RuneToolbarMenu {
+        Menu {
             Button(action: onSave) {
                 Label(t(.logsSaveLogsEllipsis), systemImage: "square.and.arrow.down")
             }
@@ -578,13 +556,21 @@ struct ResourceLogsToolbar: View {
         } label: {
             Label(t(.logsSaveMenu), systemImage: "square.and.arrow.down")
         }
-        .help(t(.saveCurrentLogsHelp))
         .accessibilityLabel(t(.saveLogs))
     }
 
-    /// Rare actions: copying, previous-container logs and hand-offs.
+    /// Everything else, each item named: reload, save, copy, text size,
+    /// previous-container logs, the insights line and hand-offs.
     private var moreMenu: some View {
         RuneToolbarMenu {
+            Button(action: onReload) {
+                Label(t(.reload), systemImage: "arrow.clockwise")
+            }
+            .accessibilityIdentifier("log-reload")
+            saveMenu
+
+            Divider()
+
             Button(action: onCopySelection) {
                 Label(t(.copySelection), systemImage: "doc.on.doc")
             }
@@ -594,6 +580,7 @@ struct ResourceLogsToolbar: View {
 
             Divider()
 
+            RuneTextSizeMenu()
             Toggle(isOn: $includePreviousLogs) {
                 Label(t(.logsIncludePreviousContainer), systemImage: "clock.arrow.circlepath")
             }
@@ -1704,7 +1691,7 @@ private struct ResourceLogsInspectorPaneCore: View {
     let statusText: String
     let source: ResourceLogsPaneSourceAdapter
     let presentationStyle: ResourceLogsPresentationStyle
-    let logText: String
+    @RuneLongText var logText: String
     let readOnlyResetID: String
     let actions: ResourceLogsPaneActions
     @RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false
@@ -1733,6 +1720,7 @@ private struct ResourceLogsInspectorPaneCore: View {
     @State private var searchLifecycleGeneration = 0
     @State private var searchWorkLane =
         RuneSingleFlightLatestPendingWorkLane<ResourceLogSearchResult>()
+    @State private var searchSubmission = ResourceLogSearchSubmission()
     @State private var isInitialSearchNavigationPending = false
     @State private var structuredLogSummary = ResourceStructuredLogAnalyzer.analyze(text: "")
     @State private var structuredSummaryTask: Task<Void, Never>?
@@ -1803,9 +1791,7 @@ private struct ResourceLogsInspectorPaneCore: View {
                 onToggleStreamPause: actions.onToggleStreamPause,
                 interfaceLanguageRaw: interfaceLanguageRaw,
                 searchField: AnyView(logSearchBar(activeSearchResult: activeSearchResult)),
-                showsInsights: hasInsights ? $showsInsightsSetting : nil,
-                shownLevels: $shownLevels,
-                tintsLogLevels: $tintsLogLevels
+                showsInsights: hasInsights ? $showsInsightsSetting : nil
             )
             .id(interfaceLanguageRaw)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1870,12 +1856,12 @@ private struct ResourceLogsInspectorPaneCore: View {
         .onChange(of: shownLevels) { _, _ in
             refilterKeepingSelectedMatch()
         }
-        .onChange(of: logText) { _, newText in
+        .onChange(of: _logText) { _, newText in
             scheduleSearch(
-                for: newText,
+                for: newText.wrappedValue,
                 debounceNanoseconds: ResourceLogsLayoutMetrics.streamedTextSearchDebounceNanoseconds
             )
-            scheduleStructuredSummary(for: newText, debounced: true)
+            scheduleStructuredSummary(for: newText.wrappedValue, debounced: true)
         }
         .onChange(of: simpleMode) { _, _ in
             scheduleStructuredSummary(for: logText, debounced: false)
@@ -1963,6 +1949,8 @@ private struct ResourceLogsInspectorPaneCore: View {
             matchCase: $searchMatchCase,
             usesRegex: $searchUsesRegex,
             lineFilter: $lineFilterMode,
+            shownLevels: $shownLevels,
+            tintsLevels: $tintsLogLevels,
             selectedMatchIndex: $selectedSearchMatchIndex,
             focusRequestID: searchFocusRequestID,
             searchSummary: activeSearchResult,
@@ -1999,7 +1987,7 @@ private struct ResourceLogsInspectorPaneCore: View {
                     )
                 }
             ) else { return }
-            guard !Task.isCancelled, !simpleMode, logText == text else { return }
+            guard !Task.isCancelled, !simpleMode, RuneTextGrowth.isSame(logText, text) else { return }
             structuredLogSummary = summary
         }
     }
@@ -2008,7 +1996,7 @@ private struct ResourceLogsInspectorPaneCore: View {
         searchTask?.cancel()
         let requestedOptions = searchOptions
         let lifecycleGeneration = searchLifecycleGeneration
-        let reusableTextIndex = searchResult.originalText == text ? searchResult.fullTextIndex : nil
+        let reusableTextIndex = RuneTextGrowth.isSame(searchResult.originalText, text) ? searchResult.fullTextIndex : nil
         let task = Task { @MainActor in
             if debounceNanoseconds > 0 {
                 try? await Task.sleep(nanoseconds: debounceNanoseconds)
@@ -2021,12 +2009,21 @@ private struct ResourceLogsInspectorPaneCore: View {
                 searchTask = nil
             }
 
+            // A search for other options is no longer wanted; one for the
+            // same options on older text still is, and is left to finish.
+            let replacesRunningSearch = searchSubmission.options != requestedOptions
+            searchSubmission.options = requestedOptions
+            // A followed log only gets lines at its end: the result on
+            // screen is carried over and the new lines alone are read.
+            let shownResult = searchResult
             guard let result = await searchWorkLane.submit(
                 priority: .userInitiated,
+                replacingRunningWork: replacesRunningSearch,
                 operation: {
                     try ResourceLogSearchResult.makeForInspector(
                         text: text,
                         textIndex: reusableTextIndex,
+                        previous: shownResult,
                         options: requestedOptions,
                         cancellationCheck: { try Task.checkCancellation() }
                     )
@@ -2085,7 +2082,7 @@ struct PodLogsInspectorPane: View {
     var presentationStyle: ResourceLogsPresentationStyle = .regular
     var showsContainerPicker: Bool = true
     let containerOptions: [String]
-    let logText: String
+    @RuneLongText var logText: String
     let readOnlyResetID: String
     let onReload: () -> Void
     let onSave: () -> Void
@@ -2162,7 +2159,7 @@ struct UnifiedResourceLogsInspectorPane: View {
     let errorMessage: String?
     let statusText: String
     let podNames: [String]
-    let logText: String
+    @RuneLongText var logText: String
     let readOnlyResetID: String
     let onReload: () -> Void
     let onSave: () -> Void
@@ -2242,7 +2239,7 @@ struct ResourceLogsOutputSurface: View {
     let isLoadingLogs: Bool
     let isLoadingResources: Bool
     let errorMessage: String?
-    let logText: String
+    @RuneLongText var logText: String
     let renderSearchResult: ResourceLogSearchResult?
     let navigationSearchResult: ResourceLogSearchResult?
     let selectedSearchMatchIndex: Int
@@ -2328,6 +2325,13 @@ struct ResourceLogsOutputSurface: View {
     }
 }
 
+/// The options of the search last handed to the work lane. A reference, so
+/// noting them redraws nothing.
+@MainActor
+final class ResourceLogSearchSubmission {
+    var options: ResourceLogSearchOptions?
+}
+
 /// The status line's note while a filter hides lines: how many, and a way
 /// to show them all again.
 struct ResourceLogsHiddenLinesNote: View {
@@ -2376,6 +2380,10 @@ struct ResourceLogsSearchBar: View {
     var usesRegex: Binding<Bool> = .constant(false)
     /// Whether the query marks matches, or shows or hides their lines.
     var lineFilter: Binding<ResourceLogLineFilterMode> = .constant(.highlight)
+    /// The levels whose lines show, and whether lines are tinted by level;
+    /// nil where the log has no level controls.
+    var shownLevels: Binding<RuneLogLevelSet>? = nil
+    var tintsLevels: Binding<Bool>? = nil
     @Binding var selectedMatchIndex: Int
     let focusRequestID: Int
     let searchSummary: ResourceLogSearchResult?
@@ -2393,10 +2401,7 @@ struct ResourceLogsSearchBar: View {
 
     var body: some View {
         RuneInspectorControlGridRow {
-            RuneIconButton(findHelp, systemImage: "magnifyingglass") {
-                isSearchFocused = true
-            }
-            .keyboardShortcut("f", modifiers: [.command])
+            optionsMenu
         } content: {
             HStack(spacing: RuneSpacing.hairline) {
                 TextField(
@@ -2463,37 +2468,56 @@ struct ResourceLogsSearchBar: View {
         .accessibilityIdentifier("resource-log-search-chrome")
     }
 
+    /// Match case, regular expression, the line filter and levels: each a
+    /// named item, in one menu on the field's magnifier.
+    private var optionsMenu: some View {
+        RuneFieldOptionsMenu(title: language.text(.logsSearchOptions), isActive: hasActiveOptions) {
+            Toggle(language.text(.matchCase), isOn: $matchCase)
+            Toggle(language.text(.logsRegularExpression), isOn: usesRegex)
+            Divider()
+            Section(language.text(.logsLineFilter)) {
+                Picker(language.text(.logsLineFilter), selection: lineFilter) {
+                    Text(language.text(.logsHighlightMatches)).tag(ResourceLogLineFilterMode.highlight)
+                    Text(language.text(.logsShowMatchingLines)).tag(ResourceLogLineFilterMode.showMatching)
+                    Text(language.text(.logsHideMatchingLines)).tag(ResourceLogLineFilterMode.hideMatching)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+            if let shownLevels, let tintsLevels {
+                Divider()
+                Section(language.text(.logsLevels)) {
+                    ResourceLogLevelsMenuItems(shownLevels: shownLevels, tintsLines: tintsLevels)
+                }
+            }
+        }
+        .accessibilityIdentifier("resource-log-search-options")
+    }
+
+    private var hasActiveOptions: Bool {
+        matchCase || usesRegex.wrappedValue || lineFilter.wrappedValue != .highlight
+            || (shownLevels.map { $0.wrappedValue != .all } ?? false)
+    }
+
     private var searchAccessories: some View {
         ResourceLogSearchAccessories(
             hasQuery: !normalizedQuery.isEmpty,
-            matchCase: matchCase,
             hasMatches: searchSummary?.hasMatches == true,
             status: matchStatusText,
             statusLabel: matchStatusAccessibilityLabel,
             statusColor: matchStatusColor,
-            matchCaseHelp: matchCaseHelp,
-            usesRegex: usesRegex.wrappedValue,
-            lineFilter: lineFilter.wrappedValue,
             statusHelp: patternProblemText ?? hiddenMatchCount.map { language.text(.logsHiddenMatchCount, count: $0) },
             compactStatus: hiddenMatchCount.map { $0.formatted(.number.locale(language.numberLocale)) }
         ) { action in
             switch action {
             case .clear: query = ""
-            case .matchCase: matchCase.toggle()
-            case .regex: usesRegex.wrappedValue.toggle()
             case .previous: selectPreviousMatch()
             case .next: selectNextMatch()
             case .jump:
                 if let searchSummary { prepareJumpPopover(for: searchSummary) }
-            case .highlightMatches, .showMatchingLines, .hideMatchingLines:
-                if let mode = action.lineFilter { lineFilter.wrappedValue = mode }
             }
         }
-        .frame(minWidth: ResourceLogSearchAccessories.compactWidth,
-               idealWidth: ResourceLogSearchAccessories.regularWidth,
-               maxWidth: ResourceLogSearchAccessories.regularWidth,
-               minHeight: RuneUILayoutMetrics.iconButtonSize,
-               maxHeight: RuneUILayoutMetrics.iconButtonSize)
+        .frame(width: ResourceLogSearchAccessories.width, height: RuneUILayoutMetrics.iconButtonSize)
         .popover(isPresented: $isJumpPopoverPresented, arrowEdge: .bottom) {
             if jumpMatchCount > 0 { jumpToMatchPopover(matchCount: jumpMatchCount) }
         }
@@ -2503,6 +2527,8 @@ struct ResourceLogsSearchBar: View {
     /// buttons carry only the shortcuts and take no space.
     private var matchStepShortcuts: some View {
         ZStack {
+            Button(findHelp) { isSearchFocused = true }
+                .keyboardShortcut("f", modifiers: [.command])
             Button(language.text(.findNextMatch), action: selectNextMatch)
                 .keyboardShortcut("g", modifiers: [.command])
             Button(language.text(.findPreviousMatch), action: selectPreviousMatch)
@@ -2716,7 +2742,8 @@ private struct ResourceLogsEmptyPlaceholder: View {
 
 /// Shows or hides lines by the level they report, and turns the level tints
 /// on or off. The symbol fills while some level is hidden.
-struct ResourceLogLevelsMenu: View {
+/// The level toggles of the log search options menu.
+struct ResourceLogLevelsMenuItems: View {
     @Binding var shownLevels: RuneLogLevelSet
     @Binding var tintsLines: Bool
     @Environment(\.runeLanguage) private var language
@@ -2730,7 +2757,7 @@ struct ResourceLogLevelsMenu: View {
     ]
 
     var body: some View {
-        RuneToolbarMenu {
+        Group {
             ForEach(Self.levels, id: \.0.rawValue) { level, key in
                 Toggle(language.text(key), isOn: Binding(
                     get: { shownLevels.contains(level) },
@@ -2739,24 +2766,11 @@ struct ResourceLogLevelsMenu: View {
                     }
                 ))
             }
-            Divider()
             Button(language.text(.logsShowAllLevels)) {
                 shownLevels = .all
             }
             .disabled(shownLevels == .all)
-            Divider()
             Toggle(language.text(.logsTintLinesByLevel), isOn: $tintsLines)
-        } label: {
-            Label(
-                language.text(.logsLevels),
-                systemImage: shownLevels == .all
-                    ? "line.3.horizontal.decrease.circle"
-                    : "line.3.horizontal.decrease.circle.fill"
-            )
         }
-        .help(language.text(.logsLevelsHelp))
-        .accessibilityLabel(language.text(.logsLevels))
-        .accessibilityValue(shownLevels == .all ? language.text(.logsAllLevelsShown) : language.text(.logsSomeLevelsHidden))
-        .accessibilityIdentifier("log-levels-menu")
     }
 }

@@ -35,6 +35,15 @@ public enum RuneLogRegexSafety {
         regularExpressionUsesSafeSubset(pattern)
     }
 
+    /// How long one search of a log of `utf16Length` may take before it is
+    /// given up as too slow: 3 seconds and a tenth more for each megabyte.
+    /// The safe subset keeps a pattern from exploding, not from being slow:
+    /// `e.*QQQ` starts again at every "e" of a long line, and on a few
+    /// megabytes of 8 KB lines that alone takes minutes.
+    public static func searchTimeBudget(forUTF16Length utf16Length: Int) -> Duration {
+        .seconds(3) + .milliseconds(100) * (utf16Length / 1_000_000)
+    }
+
     private struct RegularExpressionGroupState {
         var containsQuantifier = false
         var containsAmbiguousQuantifier = false

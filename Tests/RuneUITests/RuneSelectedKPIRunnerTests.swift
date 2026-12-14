@@ -42,6 +42,12 @@ final class RuneSelectedKPIRunnerTests: XCTestCase {
             "RuneTerminalWorkloadTests/testShellTabSwitchKPI",
             "RuneTerminalWorkloadTests/testWindowLiveResizeKPI",
             "RuneDocumentFlowKPITests/testLogFollowAppendKPI",
+            "RuneDocumentFlowKPITests/testLogFollowAppendWithLevelTintsKPI",
+            "LogStreamingFakeServerTests/testAFollowedLogShowsANewLineWithoutPollingKPI",
+            "LogStreamingFakeServerTests/testAContainerThatIsNotRunningLeavesTheOthersFollowedKPI",
+            "LogStreamKPITests/testFollowedLogBurstStaysResponsiveKPI",
+            "LogStreamKPITests/testFollowingALongLogInThePaneKeepsTheMainThreadFreeKPI",
+            "LogStreamKPITests/testSnapshotChecksOnALongFollowedLogKPI",
             "RuneDocumentFlowKPITests/testYAMLEditorTypingInALargeManifestKPI",
             "RuneScrollSmoothnessBenchmarkTests/testScrollingLargeTablesAndDocumentsStaysInsideFrameBudgetKPI",
             "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI",
@@ -62,6 +68,10 @@ final class RuneSelectedKPIRunnerTests: XCTestCase {
             "RuneTerminalWorkloadTests/testIdleCPUAndWakeupsKPI",
             "RuneTerminalWorkloadTests/testMemoryWithManyTabsAndLongLogsKPI",
             "RuneYAMLValidatorTests/testValidationOfALargeDocumentStaysFastKPI",
+            "LogStreamKPITests/testLineReaderBulkThroughputKPI",
+            "LogStreamKPITests/testFollowedLogRefreshKPI",
+            "LogStreamKPITests/testSlowestAllowedRegexEndsInTimeKPI",
+            "ResourceLogLineToolsTests/testFiftyMegabyteLogFiltersByQueryRegexAndLevelBenchmarkKPI",
             "RunePerformanceBenchmarksTests/testCommandPaletteGlobalSearchAndAliasBenchmarkKPI"
         ] {
             XCTAssertTrue(fullOnly.contains(kpi), "\(kpi) is in the full tier")

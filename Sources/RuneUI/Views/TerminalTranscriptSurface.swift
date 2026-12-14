@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import RuneCore
 import struct RuneSharedCore.RuneLargeTextIndex
+import enum RuneSharedCore.RuneTextGrowth
 import struct RuneSharedUI.RuneLargeTextSurface
 
 struct TerminalTranscriptSurface: View {
@@ -208,7 +209,7 @@ struct TerminalTranscriptSurface: View {
         let requestedMatchCase = searchMatchCase
         let usesLargeTextSurface = shouldUseLargeTextSurface
         let lifecycleGeneration = searchLifecycleGeneration
-        let reusableTextIndex = publishedRenderModel?.originalText == requestedText
+        let reusableTextIndex = publishedRenderModel.map { RuneTextGrowth.isSame($0.originalText, requestedText) } == true
             ? publishedRenderModel?.textIndex
             : nil
 
@@ -433,14 +434,15 @@ struct TerminalTranscriptRenderModel: Equatable, Sendable {
     }
 
     func isCurrent(text: String, query: String, matchCase: Bool) -> Bool {
-        originalText == text
+        RuneTextGrowth.isSame(originalText, text)
             && self.query == query.trimmingCharacters(in: .whitespacesAndNewlines)
             && self.matchCase == matchCase
     }
 
+    /// Asked on the main thread with every piece of output, so the bytes
+    /// are compared in one call.
     func isRenderableSnapshot(for text: String) -> Bool {
-        originalText == text
-            || (!originalText.isEmpty && text.hasPrefix(originalText))
+        originalText.isEmpty ? text.isEmpty : RuneTextGrowth.starts(text, with: originalText)
     }
 
     func isSearchNavigableSnapshot(
