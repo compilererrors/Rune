@@ -99,10 +99,11 @@ See [PRIVACY.md](PRIVACY.md) for the full privacy policy.
 
 ## Install with Homebrew
 
-On Apple silicon, install the GitHub edition with Homebrew:
+On Apple silicon, install the GitHub edition with Homebrew. Homebrew asks you to trust a cask from a tap outside its own repositories before it loads it:
 
 ```sh
 brew tap compilererrors/rune https://github.com/compilererrors/Rune.git
+brew trust --cask compilererrors/rune/rune
 brew install --cask compilererrors/rune/rune
 ```
 
