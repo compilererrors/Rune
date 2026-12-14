@@ -7,13 +7,16 @@ public struct RuneLargeTextColors: Sendable {
     public var secondary: Color
     public var accent: Color
     public var warning: Color
+    public var danger: Color
 
     public init(foreground: Color = .primary, secondary: Color = .secondary,
-                accent: Color = .accentColor, warning: Color = Color(nsColor: .systemOrange)) {
+                accent: Color = .accentColor, warning: Color = Color(nsColor: .systemOrange),
+                danger: Color = Color(nsColor: .systemRed)) {
         self.foreground = foreground
         self.secondary = secondary
         self.accent = accent
         self.warning = warning
+        self.danger = danger
     }
 }
 
@@ -43,6 +46,7 @@ public struct RuneLargeTextSurface: View {
     private let verticalContentInset: CGFloat
     private let showsLineNumbers: Bool
     private let fontSize: CGFloat
+    private let tintsLineLevels: Bool
     private let onNearBottomChange: (Bool) -> Void
     @State private var verticalOffset: CGFloat = 0
     @State private var pendingProgrammaticScrollLine: Int?
@@ -61,6 +65,7 @@ public struct RuneLargeTextSurface: View {
         verticalContentInset: CGFloat = 8,
         showsLineNumbers: Bool = true,
         fontSize: CGFloat = 12,
+        tintsLineLevels: Bool = false,
         onNearBottomChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.index = RuneLargeTextIndex(text: text)
@@ -74,6 +79,7 @@ public struct RuneLargeTextSurface: View {
         self.verticalContentInset = verticalContentInset
         self.showsLineNumbers = showsLineNumbers
         self.fontSize = fontSize
+        self.tintsLineLevels = tintsLineLevels
         self.onNearBottomChange = onNearBottomChange
     }
 
@@ -89,6 +95,7 @@ public struct RuneLargeTextSurface: View {
         verticalContentInset: CGFloat = 8,
         showsLineNumbers: Bool = true,
         fontSize: CGFloat = 12,
+        tintsLineLevels: Bool = false,
         onNearBottomChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.index = index
@@ -102,6 +109,7 @@ public struct RuneLargeTextSurface: View {
         self.verticalContentInset = verticalContentInset
         self.showsLineNumbers = showsLineNumbers
         self.fontSize = fontSize
+        self.tintsLineLevels = tintsLineLevels
         self.onNearBottomChange = onNearBottomChange
     }
 
@@ -247,7 +255,8 @@ public struct RuneLargeTextSurface: View {
                         fontSize: fontSize,
                         lineNumberWidth: lineNumberColumnWidth,
                         horizontalContentInset: horizontalContentInset,
-                        isActiveSearchLine: line.number == targetLine && activeSearchRange != nil
+                        isActiveSearchLine: line.number == targetLine && activeSearchRange != nil,
+                        level: tintsLineLevels ? RuneLogLevelClassifier.level(of: line.text) : nil
                     )
                     .frame(height: rowHeight, alignment: .topLeading)
                 }
@@ -415,6 +424,8 @@ private struct RuneLargeTextLineRow: View {
     let lineNumberWidth: CGFloat
     let horizontalContentInset: CGFloat
     let isActiveSearchLine: Bool
+    /// Errors and warnings get a faint band across the row.
+    var level: RuneLogLineLevel?
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -445,6 +456,8 @@ private struct RuneLargeTextLineRow: View {
             if isActiveSearchLine {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(colors.accent.opacity(0.08))
+            } else if let tint = levelTint {
+                tint
             }
         }
         .overlay {
@@ -452,6 +465,14 @@ private struct RuneLargeTextLineRow: View {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .stroke(colors.accent.opacity(0.86), lineWidth: 1)
             }
+        }
+    }
+
+    private var levelTint: Color? {
+        switch level {
+        case .error: colors.danger.opacity(RuneLogLevelTint.errorOpacity)
+        case .warning: colors.warning.opacity(RuneLogLevelTint.warningOpacity)
+        case .info, .debug, nil: nil
         }
     }
 

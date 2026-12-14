@@ -146,8 +146,23 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         try cancellationCheck()
     }
 
+    /// An index whose line offsets are already known, such as the kept
+    /// lines of a `RuneLargeTextLineSelection`.
+    init(text: String, utf16Length: Int, lineStartUTF16Offsets: [Int], lineContentEndUTF16Offsets: [Int]) {
+        self.text = text
+        self.utf16Length = utf16Length
+        self.lineStartUTF16Offsets = lineStartUTF16Offsets
+        self.lineContentEndUTF16Offsets = lineContentEndUTF16Offsets
+    }
+
     public var lineCount: Int {
         lineStartUTF16Offsets.count
+    }
+
+    /// The content of line `oneBasedLineNumber`, without its line break.
+    public func contentRange(ofLine oneBasedLineNumber: Int) -> NSRange {
+        let start = lineStartUTF16Offsets[oneBasedLineNumber - 1]
+        return NSRange(location: start, length: max(0, lineContentEndUTF16Offsets[oneBasedLineNumber - 1] - start))
     }
 
     public func line(number oneBasedLineNumber: Int) -> RuneLargeTextLine? {
@@ -298,6 +313,122 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         return ranges
     }
 
+    /// Matches `expression` against each line on its own, so `^` and `$`
+    /// mark line edges and no match spans lines. Cancellation is checked
+    /// between lines and while a long line is matched.
+    public func regularExpressionRanges(
+        _ expression: NSRegularExpression,
+        cancellationCheck: () throws -> Void
+    ) rethrows -> [NSRange] {
+        try cancellationCheck()
+        guard utf16Length > 0 else { return [] }
+        let nsText = text as NSString
+        var ranges: [NSRange] = []
+        var cancelled = false
+        for lineIndex in 0..<lineCount {
+            if lineIndex.isMultiple(of: 256) { try cancellationCheck() }
+            let start = lineStartUTF16Offsets[lineIndex]
+            let length = lineContentEndUTF16Offsets[lineIndex] - start
+            guard length > 0 else { continue }
+            var checks = 0
+            expression.enumerateMatches(
+                in: nsText as String,
+                options: [.reportProgress],
+                range: NSRange(location: start, length: length)
+            ) { result, _, stop in
+                if let result {
+                    if result.range.length > 0 { ranges.append(result.range) }
+                } else {
+                    checks &+= 1
+                    if checks.isMultiple(of: 64), (try? cancellationCheck()) == nil {
+                        cancelled = true
+                        stop.pointee = true
+                    }
+                }
+            }
+            if cancelled { try cancellationCheck() }
+        }
+        try cancellationCheck()
+        return ranges
+    }
+
+    /// The lines `keep` accepts, joined by line feeds, with the source line
+    /// each came from. `keep` is called once per line, in order.
+    public func selectingLines(
+        cancellationCheck: () throws -> Void,
+        where keep: (Int) throws -> Bool
+    ) rethrows -> RuneLargeTextLineSelection {
+        try cancellationCheck()
+        var sourceLines: [Int] = []
+        var starts: [Int] = []
+        var contentEnds: [Int] = []
+        var keptUTF16Length = 0
+        for lineNumber in 1...max(1, lineCount) where lineNumber <= lineCount {
+            if lineNumber.isMultiple(of: 1_024) { try cancellationCheck() }
+            guard try keep(lineNumber) else { continue }
+            if !sourceLines.isEmpty { keptUTF16Length += 1 }
+            let length = lineContentEndUTF16Offsets[lineNumber - 1] - lineStartUTF16Offsets[lineNumber - 1]
+            sourceLines.append(lineNumber)
+            starts.append(keptUTF16Length)
+            keptUTF16Length += length
+            contentEnds.append(keptUTF16Length)
+        }
+        if sourceLines.count == lineCount {
+            return RuneLargeTextLineSelection(index: self, sourceLineNumbers: sourceLines)
+        }
+        let keptText = try joinedLines(sourceLines, utf16Length: keptUTF16Length, cancellationCheck: cancellationCheck)
+        return RuneLargeTextLineSelection(
+            index: RuneLargeTextIndex(
+                text: keptText,
+                utf16Length: keptUTF16Length,
+                lineStartUTF16Offsets: starts,
+                lineContentEndUTF16Offsets: contentEnds
+            ),
+            sourceLineNumbers: sourceLines
+        )
+    }
+
+    private func joinedLines(
+        _ lineNumbers: [Int],
+        utf16Length: Int,
+        cancellationCheck: () throws -> Void
+    ) rethrows -> String {
+        guard !lineNumbers.isEmpty else { return "" }
+        // ASCII text: UTF-16 offsets are byte offsets, so copy bytes.
+        if text.utf8.count == self.utf16Length,
+           let joined = try text.utf8.withContiguousStorageIfAvailable({ bytes -> String in
+               try String(unsafeUninitializedCapacity: utf16Length) { output in
+                   var written = 0
+                   for (position, lineNumber) in lineNumbers.enumerated() {
+                       if position.isMultiple(of: 4_096) { try cancellationCheck() }
+                       if position > 0 {
+                           output[written] = 0x0A
+                           written += 1
+                       }
+                       let range = contentRange(ofLine: lineNumber)
+                       guard range.length > 0 else { continue }
+                       memcpy(output.baseAddress! + written, bytes.baseAddress! + range.location, range.length)
+                       written += range.length
+                   }
+                   return written
+               }
+           }) {
+            return joined
+        }
+        var joined = ""
+        joined.reserveCapacity(utf16Length)
+        for (position, lineNumber) in lineNumbers.enumerated() {
+            if position.isMultiple(of: 1_024) { try cancellationCheck() }
+            if position > 0 { joined.append("\n") }
+            let range = contentRange(ofLine: lineNumber)
+            guard range.length > 0 else { continue }
+            let lower = String.Index(utf16Offset: range.location, in: text)
+            let upper = String.Index(utf16Offset: NSMaxRange(range), in: text)
+            joined.append(contentsOf: text[lower..<upper])
+        }
+        return joined
+    }
+
     private static func buildLineIndex(
         _ nsText: NSString,
         cancellationCheck: () throws -> Void
@@ -354,5 +485,54 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         guard lineRange.length > 0 else { return false }
         let last = nsText.character(at: NSMaxRange(lineRange) - 1)
         return last == 10 || last == 13
+    }
+}
+
+/// Some lines of a log, in order, and where each came from.
+public struct RuneLargeTextLineSelection: Equatable, Sendable {
+    /// The kept lines joined by line feeds.
+    public let index: RuneLargeTextIndex
+    /// The one-based source line of each kept line.
+    public let sourceLineNumbers: [Int]
+
+    public init(index: RuneLargeTextIndex, sourceLineNumbers: [Int]) {
+        self.index = index
+        self.sourceLineNumbers = sourceLineNumbers
+    }
+
+    /// The kept line that shows `sourceLine`, or the nearest kept line after
+    /// it (before it at the end).
+    public func lineNumber(forSourceLine sourceLine: Int) -> Int? {
+        guard !sourceLineNumbers.isEmpty else { return nil }
+        var lower = 0
+        var upper = sourceLineNumbers.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if sourceLineNumbers[middle] < sourceLine { lower = middle + 1 } else { upper = middle }
+        }
+        return min(lower, sourceLineNumbers.count - 1) + 1
+    }
+
+    /// `ranges` (sorted, in the source text) moved onto the kept lines;
+    /// ranges on lines that were left out are dropped.
+    public func mapping(_ ranges: [NSRange], from source: RuneLargeTextIndex) -> [NSRange] {
+        guard index != source else { return ranges }
+        var mapped: [NSRange] = []
+        mapped.reserveCapacity(ranges.count)
+        var keptPosition = 0
+        for range in ranges {
+            let sourceLine = source.lineNumber(containingUTF16Location: range.location)
+            while keptPosition < sourceLineNumbers.count, sourceLineNumbers[keptPosition] < sourceLine {
+                keptPosition += 1
+            }
+            guard keptPosition < sourceLineNumbers.count, sourceLineNumbers[keptPosition] == sourceLine else { continue }
+            let sourceContent = source.contentRange(ofLine: sourceLine)
+            let keptContent = index.contentRange(ofLine: keptPosition + 1)
+            let offset = range.location - sourceContent.location
+            let length = min(range.length, max(0, sourceContent.length - offset))
+            guard offset >= 0, length > 0 else { continue }
+            mapped.append(NSRange(location: keptContent.location + offset, length: length))
+        }
+        return mapped
     }
 }

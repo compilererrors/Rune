@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "ไปที่หมายเลขรายการที่ตรงกัน",
   "logsHideInsights": "ซ่อนข้อมูลเชิงลึกของล็อก",
   "logsShowInsights": "แสดงข้อมูลเชิงลึกของล็อก",
+  "logsRegularExpression": "นิพจน์ทั่วไป",
+  "logsLineFilter": "ตัวกรองบรรทัด",
+  "logsLineFilterHelp": "ไฮไลต์รายการที่ตรงกัน หรือแสดงหรือซ่อนบรรทัดที่ตรงกัน",
+  "logsHighlightMatches": "ไฮไลต์รายการที่ตรงกัน",
+  "logsShowMatchingLines": "แสดงเฉพาะบรรทัดที่ตรงกัน",
+  "logsHideMatchingLines": "ซ่อนบรรทัดที่ตรงกัน",
+  "logsPatternInvalidShort": "ไม่ถูกต้อง",
+  "logsPatternInvalid": "นิพจน์ทั่วไปไม่ถูกต้อง",
+  "logsPatternUnsafe": "นิพจน์ทั่วไปนี้อาจทำให้การค้นหาในล็อกที่ยาวค้าง โปรดหลีกเลี่ยงการทำซ้ำที่ซ้อนกันหรือทับซ้อนกัน การอ้างอิงย้อนกลับ และ lookaround",
+  "logsPatternTooLong": "นิพจน์ทั่วไปยาวเกินไป",
+  "logsLevels": "ระดับ",
+  "logsLevelsHelp": "แสดงหรือซ่อนบรรทัดตามระดับ",
+  "logsLevelErrors": "ข้อผิดพลาด",
+  "logsLevelWarnings": "คำเตือน",
+  "logsLevelInfo": "ข้อมูล",
+  "logsLevelDebug": "ดีบั๊ก",
+  "logsLevelOther": "บรรทัดที่ไม่มีระดับ",
+  "logsShowAllLevels": "แสดงทุกระดับ",
+  "logsTintLinesByLevel": "ระบายสีบรรทัดตามระดับ",
+  "logsAllLevelsShown": "แสดงทุกระดับแล้ว",
+  "logsSomeLevelsHidden": "ซ่อนบางระดับอยู่",
+  "logsShowAllLines": "แสดงทุกบรรทัด",
+  "logsNoLinesShownTitle": "ไม่มีบรรทัดที่จะแสดง",
+  "logsAllLinesHiddenMessage": "การค้นหาและตัวกรองระดับซ่อนทุกบรรทัดอยู่",
   "logsIncludePreviousContainer": "รวมคอนเทนเนอร์ก่อนหน้า",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "ไป",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "ตรงกัน {count} รายการ"
+  },
+  "logsHiddenLinesNote": {
+    "other": "ซ่อน {count} บรรทัด"
+  },
+  "logsHiddenMatchCount": {
+    "other": "ซ่อน {count} รายการ"
   },
   "logsMatchesInTotalLines": {
     "other": "ตรงกัน {count} รายการจากทั้งหมด {total} บรรทัด"

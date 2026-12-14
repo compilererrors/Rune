@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Zu Treffernummer springen",
   "logsHideInsights": "Log-Einblicke ausblenden",
   "logsShowInsights": "Log-Einblicke einblenden",
+  "logsRegularExpression": "Regulärer Ausdruck",
+  "logsLineFilter": "Zeilenfilter",
+  "logsLineFilterHelp": "Treffer hervorheben oder passende Zeilen ein- oder ausblenden",
+  "logsHighlightMatches": "Treffer hervorheben",
+  "logsShowMatchingLines": "Nur passende Zeilen einblenden",
+  "logsHideMatchingLines": "Passende Zeilen ausblenden",
+  "logsPatternInvalidShort": "Ungültig",
+  "logsPatternInvalid": "Der reguläre Ausdruck ist ungültig.",
+  "logsPatternUnsafe": "Dieser reguläre Ausdruck könnte die Suche in einem langen Log blockieren. Verschachtelte oder überlappende Wiederholungen, Rückverweise und Lookarounds vermeiden.",
+  "logsPatternTooLong": "Der reguläre Ausdruck ist zu lang.",
+  "logsLevels": "Level",
+  "logsLevelsHelp": "Zeilen nach Level ein- oder ausblenden",
+  "logsLevelErrors": "Fehler",
+  "logsLevelWarnings": "Warnungen",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Debug",
+  "logsLevelOther": "Zeilen ohne Level",
+  "logsShowAllLevels": "Alle Level einblenden",
+  "logsTintLinesByLevel": "Zeilen nach Level einfärben",
+  "logsAllLevelsShown": "Alle Level eingeblendet",
+  "logsSomeLevelsHidden": "Einige Level ausgeblendet",
+  "logsShowAllLines": "Alle Zeilen einblenden",
+  "logsNoLinesShownTitle": "Keine Zeilen anzuzeigen",
+  "logsAllLinesHiddenMessage": "Die Suche und die Level-Filter blenden alle Zeilen aus.",
   "logsIncludePreviousContainer": "Vorherigen Container einbeziehen",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Los",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} Treffer",
     "other": "{count} Treffer"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} Zeile ausgeblendet",
+    "other": "{count} Zeilen ausgeblendet"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} ausgeblendet",
+    "other": "{count} ausgeblendet"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} Treffer in insgesamt {total} Zeilen.",

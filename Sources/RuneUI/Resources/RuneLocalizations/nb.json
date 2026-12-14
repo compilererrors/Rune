@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Gå til treffnummer",
   "logsHideInsights": "Skjul logginnsikt",
   "logsShowInsights": "Vis logginnsikt",
+  "logsRegularExpression": "Regulært uttrykk",
+  "logsLineFilter": "Linjefilter",
+  "logsLineFilterHelp": "Uthev treff, eller vis eller skjul linjene som samsvarer",
+  "logsHighlightMatches": "Uthev treff",
+  "logsShowMatchingLines": "Vis bare samsvarende linjer",
+  "logsHideMatchingLines": "Skjul samsvarende linjer",
+  "logsPatternInvalidShort": "Ugyldig",
+  "logsPatternInvalid": "Det regulære uttrykket er ugyldig.",
+  "logsPatternUnsafe": "Dette regulære uttrykket kan få søket til å stoppe opp i en lang logg. Unngå nestede eller overlappende gjentakelser, tilbakereferanser og lookarounds.",
+  "logsPatternTooLong": "Det regulære uttrykket er for langt.",
+  "logsLevels": "Nivåer",
+  "logsLevelsHelp": "Vis eller skjul linjer etter nivå",
+  "logsLevelErrors": "Feil",
+  "logsLevelWarnings": "Advarsler",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Feilsøking",
+  "logsLevelOther": "Linjer uten nivå",
+  "logsShowAllLevels": "Vis alle nivåer",
+  "logsTintLinesByLevel": "Fargelegg linjer etter nivå",
+  "logsAllLevelsShown": "Alle nivåer vises",
+  "logsSomeLevelsHidden": "Noen nivåer er skjult",
+  "logsShowAllLines": "Vis alle linjer",
+  "logsNoLinesShownTitle": "Ingen linjer å vise",
+  "logsAllLinesHiddenMessage": "Søket og nivåfiltrene skjuler alle linjer.",
   "logsIncludePreviousContainer": "Ta med forrige container",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Gå",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} treff",
     "other": "{count} treff"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} linje skjult",
+    "other": "{count} linjer skjult"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} skjult",
+    "other": "{count} skjult"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} treff i totalt {total} linjer.",

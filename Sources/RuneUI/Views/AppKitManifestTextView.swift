@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import RuneCore
+import RuneSharedCore
 
 struct AppKitManifestTextView: NSViewRepresentable {
     enum ContentStyle: Sendable {
@@ -22,6 +23,8 @@ struct AppKitManifestTextView: NSViewRepresentable {
     var selectedSearchMatchIndex = 0
     var searchMatchRanges: [NSRange]?
     var searchNavigationRevision = 0
+    /// Logs: a faint band behind error and warning lines.
+    var tintsLogLevels = false
     var editorRestorationRequest: ResourceYAMLEditorRestorationRequest?
     var onEditorEdit: ((String, ResourceYAMLEditorPresentation?) -> Void)?
     var onUndoCommand: (() -> Void)?
@@ -86,6 +89,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
         )
         textView.delegate = context.coordinator
         textView.setStringKeepingSelection(text)
+        textView.setTintsLogLevels(tintsLogLevels)
 
         scrollView.documentView = textView
         scrollView.configureLineNumberGutter(textView: textView, isVisible: contentStyle == .yaml && showsLineNumbers)
@@ -127,6 +131,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
             }
         }
 
+        textView.setTintsLogLevels(tintsLogLevels)
         // Keep scroll/document geometry in sync even when the text itself is unchanged.
         textView.refreshViewportGeometry()
         applyEditorRestorationIfNeeded(
@@ -421,6 +426,9 @@ private final class PlainManifestTextView: NSTextView {
     /// Log header separator lines ("────…"), drawn as rules across the full
     /// surface width instead of a fixed run of characters.
     private var separatorLineRanges: [NSRange] = []
+    /// Error and warning lines of a log, in order, when tints are on.
+    private var tintsLogLevels = false
+    private var levelLineRanges: [(range: NSRange, level: RuneLogLineLevel)] = []
     var onUndoCommand: (() -> Void)?
 
     override var isOpaque: Bool { false }
@@ -428,6 +436,9 @@ private final class PlainManifestTextView: NSTextView {
     override func drawBackground(in rect: NSRect) {
         NSColor.clear.setFill()
         rect.fill()
+        if contentStyle == .ansiLogs, !levelLineRanges.isEmpty {
+            drawLevelTints(in: rect)
+        }
         if contentStyle == .ansiLogs, !separatorLineRanges.isEmpty {
             drawSeparatorRules(in: rect)
         }
@@ -649,6 +660,9 @@ private final class PlainManifestTextView: NSTextView {
         }
         storage.endEditing()
         separatorLineRanges += addedSeparators
+        if tintsLogLevels {
+            levelLineRanges += ResourceLogLevelTintRanges.lines(in: storage.string as NSString, from: offset)
+        }
         invalidateDocumentMetrics()
         updateDocumentSize()
         needsDisplay = true
@@ -780,6 +794,7 @@ private final class PlainManifestTextView: NSTextView {
             storage.setAttributedString(formatted)
             logOpenSGR = openSGR
             separatorLineRanges = Self.separatorLineRanges(in: storage.string)
+            levelLineRanges = tintsLogLevels ? ResourceLogLevelTintRanges.lines(in: storage.string as NSString, from: 0) : []
             for range in separatorLineRanges {
                 // The characters stay for copy and save; the rule is drawn instead.
                 storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
@@ -1530,6 +1545,40 @@ private final class PlainManifestTextView: NSTextView {
         return ranges
     }
 
+    func setTintsLogLevels(_ tints: Bool) {
+        guard tintsLogLevels != tints else { return }
+        tintsLogLevels = tints
+        levelLineRanges = tints && contentStyle == .ansiLogs
+            ? ResourceLogLevelTintRanges.lines(in: (textStorage?.string ?? "") as NSString, from: 0)
+            : []
+        needsDisplay = true
+    }
+
+    /// A band across the full width behind each tinted line in `rect`.
+    private func drawLevelTints(in rect: NSRect) {
+        guard let layoutManager, let textContainer else { return }
+        let origin = textContainerOrigin
+        let visibleGlyphs = layoutManager.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+        let visible = layoutManager.characterRange(forGlyphRange: visibleGlyphs, actualGlyphRange: nil)
+        var lower = 0
+        var upper = levelLineRanges.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if NSMaxRange(levelLineRanges[middle].range) < visible.location { lower = middle + 1 } else { upper = middle }
+        }
+        let width = max(bounds.maxX, visibleRect.maxX)
+        for (range, level) in levelLineRanges[lower...] {
+            guard range.location <= NSMaxRange(visible) else { break }
+            let glyphIndex = layoutManager.glyphIndexForCharacter(at: range.location)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+            let color = level == .error
+                ? manifestPalette.errorUnderline.withAlphaComponent(RuneLogLevelTint.errorOpacity)
+                : manifestPalette.warningUnderline.withAlphaComponent(RuneLogLevelTint.warningOpacity)
+            color.setFill()
+            NSRect(x: bounds.minX, y: origin.y + line.minY, width: width - bounds.minX, height: line.height).fill()
+        }
+    }
+
     private func drawSeparatorRules(in rect: NSRect) {
         guard let layoutManager, let textContainer else { return }
         let origin = textContainerOrigin
@@ -1932,4 +1981,25 @@ private func indentationColumns(in line: String) -> Int {
         }
     }
     return columns
+}
+
+/// The lines of a log the text view tints: errors and warnings.
+enum ResourceLogLevelTintRanges {
+    /// The error and warning lines of `text` that start at or after `location`.
+    static func lines(in text: NSString, from location: Int) -> [(range: NSRange, level: RuneLogLineLevel)] {
+        var ranges: [(range: NSRange, level: RuneLogLineLevel)] = []
+        var start = location
+        while start < text.length {
+            var lineEnd = 0
+            var contentEnd = 0
+            text.getLineStart(nil, end: &lineEnd, contentsEnd: &contentEnd, for: NSRange(location: start, length: 0))
+            let content = NSRange(location: start, length: contentEnd - start)
+            if let level = RuneLogLevelClassifier.level(in: text, range: content), level <= .warning {
+                ranges.append((content, level))
+            }
+            guard lineEnd > start else { break }
+            start = lineEnd
+        }
+        return ranges
+    }
 }

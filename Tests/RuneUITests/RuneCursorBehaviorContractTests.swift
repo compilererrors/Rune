@@ -99,7 +99,7 @@ final class RuneCursorBehaviorContractTests: XCTestCase {
         let searchBar = try block(
             in: source,
             startingAt: "struct ResourceLogsSearchBar",
-            endingBefore: "struct ResourceLogSearchResult"
+            endingBefore: "private struct ResourceLogsLoadingPlaceholder"
         )
         let body = try block(
             in: searchBar,

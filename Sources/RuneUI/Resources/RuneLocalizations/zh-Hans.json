@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "前往指定编号的匹配项",
   "logsHideInsights": "隐藏日志洞察",
   "logsShowInsights": "显示日志洞察",
+  "logsRegularExpression": "正则表达式",
+  "logsLineFilter": "行过滤",
+  "logsLineFilterHelp": "高亮匹配项，或者显示或隐藏匹配的行",
+  "logsHighlightMatches": "高亮匹配项",
+  "logsShowMatchingLines": "仅显示匹配的行",
+  "logsHideMatchingLines": "隐藏匹配的行",
+  "logsPatternInvalidShort": "无效",
+  "logsPatternInvalid": "正则表达式无效。",
+  "logsPatternUnsafe": "此正则表达式可能会让长日志的搜索卡住。请避免嵌套或重叠的重复、反向引用和环视断言。",
+  "logsPatternTooLong": "正则表达式太长。",
+  "logsLevels": "级别",
+  "logsLevelsHelp": "按级别显示或隐藏行",
+  "logsLevelErrors": "错误",
+  "logsLevelWarnings": "警告",
+  "logsLevelInfo": "信息",
+  "logsLevelDebug": "调试",
+  "logsLevelOther": "无级别的行",
+  "logsShowAllLevels": "显示所有级别",
+  "logsTintLinesByLevel": "按级别为行着色",
+  "logsAllLevelsShown": "已显示所有级别",
+  "logsSomeLevelsHidden": "已隐藏部分级别",
+  "logsShowAllLines": "显示所有行",
+  "logsNoLinesShownTitle": "没有可显示的行",
+  "logsAllLinesHiddenMessage": "搜索和级别过滤隐藏了所有行。",
   "logsIncludePreviousContainer": "包含上一容器实例",
   "logsInsightsTitleWithSummary": "{title}，{summary}",
   "logsJumpGo": "前往",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "{count} 个匹配项"
+  },
+  "logsHiddenLinesNote": {
+    "other": "已隐藏 {count} 行"
+  },
+  "logsHiddenMatchCount": {
+    "other": "已隐藏 {count} 个"
   },
   "logsMatchesInTotalLines": {
     "other": "在共 {total} 行中有 {count} 个匹配项。"

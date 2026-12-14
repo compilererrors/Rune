@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Siirry osumaan numeron mukaan",
   "logsHideInsights": "Piilota lokianalyysi",
   "logsShowInsights": "Näytä lokianalyysi",
+  "logsRegularExpression": "Säännöllinen lauseke",
+  "logsLineFilter": "Rivisuodatin",
+  "logsLineFilterHelp": "Korosta osumat tai näytä tai piilota osuvat rivit",
+  "logsHighlightMatches": "Korosta osumat",
+  "logsShowMatchingLines": "Näytä vain osuvat rivit",
+  "logsHideMatchingLines": "Piilota osuvat rivit",
+  "logsPatternInvalidShort": "Virheellinen",
+  "logsPatternInvalid": "Säännöllinen lauseke on virheellinen.",
+  "logsPatternUnsafe": "Tämä säännöllinen lauseke voi jumittaa haun pitkässä lokissa. Vältä sisäkkäisiä tai päällekkäisiä toistoja, takaisinviittauksia ja lookaround-ehtoja.",
+  "logsPatternTooLong": "Säännöllinen lauseke on liian pitkä.",
+  "logsLevels": "Tasot",
+  "logsLevelsHelp": "Näytä tai piilota rivit tason mukaan",
+  "logsLevelErrors": "Virheet",
+  "logsLevelWarnings": "Varoitukset",
+  "logsLevelInfo": "Info",
+  "logsLevelDebug": "Debug",
+  "logsLevelOther": "Rivit ilman tasoa",
+  "logsShowAllLevels": "Näytä kaikki tasot",
+  "logsTintLinesByLevel": "Väritä rivit tason mukaan",
+  "logsAllLevelsShown": "Kaikki tasot näkyvissä",
+  "logsSomeLevelsHidden": "Osa tasoista piilotettu",
+  "logsShowAllLines": "Näytä kaikki rivit",
+  "logsNoLinesShownTitle": "Ei näytettäviä rivejä",
+  "logsAllLinesHiddenMessage": "Haku ja tasosuodattimet piilottavat kaikki rivit.",
   "logsIncludePreviousContainer": "Sisällytä edellinen kontti",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Siirry",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} osuma",
     "other": "{count} osumaa"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} rivi piilotettu",
+    "other": "{count} riviä piilotettu"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} piilotettu",
+    "other": "{count} piilotettu"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} osuma yhteensä {total} rivillä.",

@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "前往指定編號的符合項目",
   "logsHideInsights": "隱藏日誌分析",
   "logsShowInsights": "顯示日誌分析",
+  "logsRegularExpression": "正規表示式",
+  "logsLineFilter": "行過濾",
+  "logsLineFilterHelp": "標示符合項目，或顯示或隱藏符合的行",
+  "logsHighlightMatches": "標示符合項目",
+  "logsShowMatchingLines": "僅顯示符合的行",
+  "logsHideMatchingLines": "隱藏符合的行",
+  "logsPatternInvalidShort": "無效",
+  "logsPatternInvalid": "正規表示式無效。",
+  "logsPatternUnsafe": "此正規表示式可能讓長日誌的搜尋停頓。請避免巢狀或重疊的重複、反向參照和環顧斷言。",
+  "logsPatternTooLong": "正規表示式太長。",
+  "logsLevels": "層級",
+  "logsLevelsHelp": "依層級顯示或隱藏行",
+  "logsLevelErrors": "錯誤",
+  "logsLevelWarnings": "警告",
+  "logsLevelInfo": "資訊",
+  "logsLevelDebug": "除錯",
+  "logsLevelOther": "無層級的行",
+  "logsShowAllLevels": "顯示所有層級",
+  "logsTintLinesByLevel": "依層級為行上色",
+  "logsAllLevelsShown": "已顯示所有層級",
+  "logsSomeLevelsHidden": "已隱藏部分層級",
+  "logsShowAllLines": "顯示所有行",
+  "logsNoLinesShownTitle": "沒有可顯示的行",
+  "logsAllLinesHiddenMessage": "搜尋和層級過濾隱藏了所有行。",
   "logsIncludePreviousContainer": "包含上一個容器實例",
   "logsInsightsTitleWithSummary": "{title}，{summary}",
   "logsJumpGo": "前往",
@@ -2305,6 +2329,12 @@
   },
   "logsMatchCount": {
     "other": "{count} 個符合項目"
+  },
+  "logsHiddenLinesNote": {
+    "other": "已隱藏 {count} 行"
+  },
+  "logsHiddenMatchCount": {
+    "other": "已隱藏 {count} 個"
   },
   "logsMatchesInTotalLines": {
     "other": "在共 {total} 行中有 {count} 個符合項目。"

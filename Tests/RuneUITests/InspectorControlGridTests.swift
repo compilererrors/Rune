@@ -56,7 +56,7 @@ final class InspectorControlGridTests: XCTestCase {
         let logSearch = try sourceSection(
             logs,
             from: "struct ResourceLogsSearchBar",
-            to: "struct ResourceLogSearchResult"
+            to: "private struct ResourceLogsLoadingPlaceholder"
         )
         let logSummary = try sourceSection(
             logs,

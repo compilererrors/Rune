@@ -58,6 +58,8 @@ struct InspectorReadOnlyTextView: View {
     var searchIndex: InspectorFindIndex?
     var searchMatchRanges: [NSRange]?
     var searchNavigationRevision = 0
+    /// Logs: tint error and warning lines.
+    var tintsLogLevels = false
     @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeLanguage) private var language
 
@@ -85,7 +87,8 @@ struct InspectorReadOnlyTextView: View {
                         horizontalContentInset: RuneUILayoutMetrics.inspectorDocumentHorizontalInset,
                         verticalContentInset: RuneUILayoutMetrics.inspectorDocumentVerticalInset,
                         showsLineNumbers: largeTextShowsLineNumbers,
-                        fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize))
+                        fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize)),
+                        tintsLineLevels: tintsLogLevels
                     )
                 } else if searchMatchRanges != nil {
                     ProgressView(language.text(.textPreparing))
@@ -102,7 +105,8 @@ struct InspectorReadOnlyTextView: View {
                         horizontalContentInset: RuneUILayoutMetrics.inspectorDocumentHorizontalInset,
                         verticalContentInset: RuneUILayoutMetrics.inspectorDocumentVerticalInset,
                         showsLineNumbers: largeTextShowsLineNumbers,
-                        fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize))
+                        fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize)),
+                        tintsLineLevels: tintsLogLevels
                     )
                 }
             } else {
@@ -118,7 +122,8 @@ struct InspectorReadOnlyTextView: View {
                     searchMatchCase: searchMatchCase,
                     selectedSearchMatchIndex: selectedSearchMatchIndex,
                     searchMatchRanges: resolvedSearchRanges,
-                    searchNavigationRevision: searchNavigationRevision
+                    searchNavigationRevision: searchNavigationRevision,
+                    tintsLogLevels: tintsLogLevels
                 )
             }
         }

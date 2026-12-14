@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "मिलान संख्या पर जाएँ",
   "logsHideInsights": "लॉग इनसाइट छिपाएँ",
   "logsShowInsights": "लॉग इनसाइट दिखाएँ",
+  "logsRegularExpression": "रेगुलर एक्सप्रेशन",
+  "logsLineFilter": "पंक्ति फ़िल्टर",
+  "logsLineFilterHelp": "मिलान हाइलाइट करें, या मेल खाने वाली पंक्तियाँ दिखाएँ या छिपाएँ",
+  "logsHighlightMatches": "मिलान हाइलाइट करें",
+  "logsShowMatchingLines": "केवल मेल खाने वाली पंक्तियाँ दिखाएँ",
+  "logsHideMatchingLines": "मेल खाने वाली पंक्तियाँ छिपाएँ",
+  "logsPatternInvalidShort": "अमान्य",
+  "logsPatternInvalid": "रेगुलर एक्सप्रेशन अमान्य है।",
+  "logsPatternUnsafe": "यह रेगुलर एक्सप्रेशन लंबे लॉग में खोज को अटका सकता है। नेस्टेड या ओवरलैप होने वाले रिपीट, बैक-रेफ़रेंस और लुकअराउंड से बचें।",
+  "logsPatternTooLong": "रेगुलर एक्सप्रेशन बहुत लंबा है।",
+  "logsLevels": "स्तर",
+  "logsLevelsHelp": "स्तर के अनुसार पंक्तियाँ दिखाएँ या छिपाएँ",
+  "logsLevelErrors": "त्रुटियाँ",
+  "logsLevelWarnings": "चेतावनियाँ",
+  "logsLevelInfo": "जानकारी",
+  "logsLevelDebug": "डीबग",
+  "logsLevelOther": "बिना स्तर वाली पंक्तियाँ",
+  "logsShowAllLevels": "सभी स्तर दिखाएँ",
+  "logsTintLinesByLevel": "स्तर के अनुसार पंक्तियों को रंगें",
+  "logsAllLevelsShown": "सभी स्तर दिख रहे हैं",
+  "logsSomeLevelsHidden": "कुछ स्तर छिपे हैं",
+  "logsShowAllLines": "सभी पंक्तियाँ दिखाएँ",
+  "logsNoLinesShownTitle": "दिखाने के लिए कोई पंक्ति नहीं",
+  "logsAllLinesHiddenMessage": "खोज और स्तर फ़िल्टर सभी पंक्तियाँ छिपा रहे हैं।",
   "logsIncludePreviousContainer": "पिछला कंटेनर शामिल करें",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "जाएँ",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} मिलान",
     "other": "{count} मिलान"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} पंक्ति छिपी",
+    "other": "{count} पंक्तियाँ छिपीं"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} छिपी",
+    "other": "{count} छिपीं"
   },
   "logsMatchesInTotalLines": {
     "one": "कुल {total} पंक्तियों में {count} मिलान।",

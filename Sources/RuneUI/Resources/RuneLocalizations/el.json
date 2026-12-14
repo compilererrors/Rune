@@ -1937,6 +1937,30 @@
   "logsGoToMatchNumber": "Μετάβαση σε αποτέλεσμα με αριθμό",
   "logsHideInsights": "Απόκρυψη αναλύσεων logs",
   "logsShowInsights": "Εμφάνιση αναλύσεων logs",
+  "logsRegularExpression": "Κανονική έκφραση",
+  "logsLineFilter": "Φίλτρο γραμμών",
+  "logsLineFilterHelp": "Επισήμανση αποτελεσμάτων ή εμφάνιση ή απόκρυψη των γραμμών που ταιριάζουν",
+  "logsHighlightMatches": "Επισήμανση αποτελεσμάτων",
+  "logsShowMatchingLines": "Εμφάνιση μόνο γραμμών που ταιριάζουν",
+  "logsHideMatchingLines": "Απόκρυψη γραμμών που ταιριάζουν",
+  "logsPatternInvalidShort": "Μη έγκυρη",
+  "logsPatternInvalid": "Η κανονική έκφραση δεν είναι έγκυρη.",
+  "logsPatternUnsafe": "Αυτή η κανονική έκφραση μπορεί να μπλοκάρει την αναζήτηση σε μεγάλα logs. Αποφύγετε ένθετες ή επικαλυπτόμενες επαναλήψεις, αναφορές προς τα πίσω και εκφράσεις lookaround.",
+  "logsPatternTooLong": "Η κανονική έκφραση είναι πολύ μεγάλη.",
+  "logsLevels": "Επίπεδα",
+  "logsLevelsHelp": "Εμφάνιση ή απόκρυψη γραμμών ανά επίπεδο",
+  "logsLevelErrors": "Σφάλματα",
+  "logsLevelWarnings": "Προειδοποιήσεις",
+  "logsLevelInfo": "Πληροφορίες",
+  "logsLevelDebug": "Αποσφαλμάτωση",
+  "logsLevelOther": "Γραμμές χωρίς επίπεδο",
+  "logsShowAllLevels": "Εμφάνιση όλων των επιπέδων",
+  "logsTintLinesByLevel": "Χρωματισμός γραμμών ανά επίπεδο",
+  "logsAllLevelsShown": "Εμφανίζονται όλα τα επίπεδα",
+  "logsSomeLevelsHidden": "Ορισμένα επίπεδα είναι κρυφά",
+  "logsShowAllLines": "Εμφάνιση όλων των γραμμών",
+  "logsNoLinesShownTitle": "Καμία γραμμή για εμφάνιση",
+  "logsAllLinesHiddenMessage": "Η αναζήτηση και τα φίλτρα επιπέδου κρύβουν όλες τις γραμμές.",
   "logsIncludePreviousContainer": "Συμπερίληψη προηγούμενου κοντέινερ",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Μετάβαση",
@@ -2367,6 +2391,14 @@
   "logsMatchCount": {
     "one": "{count} αποτέλεσμα",
     "other": "{count} αποτελέσματα"
+  },
+  "logsHiddenLinesNote": {
+    "one": "{count} κρυφή γραμμή",
+    "other": "{count} κρυφές γραμμές"
+  },
+  "logsHiddenMatchCount": {
+    "one": "{count} κρυφή",
+    "other": "{count} κρυφές"
   },
   "logsMatchesInTotalLines": {
     "one": "{count} αποτέλεσμα σε {total} γραμμές συνολικά.",
