@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "मिलान पर जाएँ",
   "logsGoToMatchNumber": "मिलान संख्या पर जाएँ",
   "logsHideInsights": "लॉग इनसाइट छिपाएँ",
+  "logsShowInsights": "लॉग इनसाइट दिखाएँ",
   "logsIncludePreviousContainer": "पिछला कंटेनर शामिल करें",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "जाएँ",

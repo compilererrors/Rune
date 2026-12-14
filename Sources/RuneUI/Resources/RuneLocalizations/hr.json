@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Idi na podudaranje",
   "logsGoToMatchNumber": "Idi na podudaranje s brojem",
   "logsHideInsights": "Sakrij uvide u zapise",
+  "logsShowInsights": "Prikaži uvide u zapise",
   "logsIncludePreviousContainer": "Uključi prethodni kontejner",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Idi",

@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "一致箇所に移動",
   "logsGoToMatchNumber": "指定した番号の一致箇所に移動",
   "logsHideInsights": "ログの分析を隠す",
+  "logsShowInsights": "ログの分析を表示",
   "logsIncludePreviousContainer": "前回のコンテナを含める",
   "logsInsightsTitleWithSummary": "{title}、{summary}",
   "logsJumpGo": "移動",

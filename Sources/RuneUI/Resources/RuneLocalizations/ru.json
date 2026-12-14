@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Перейти к совпадению",
   "logsGoToMatchNumber": "Перейти к совпадению по номеру",
   "logsHideInsights": "Скрыть аналитику журналов",
+  "logsShowInsights": "Показать аналитику журналов",
   "logsIncludePreviousContainer": "Включить предыдущий контейнер",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Перейти",

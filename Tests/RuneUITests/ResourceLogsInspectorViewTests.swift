@@ -1380,11 +1380,31 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
         XCTAssertTrue(source.contains("onSearchDuplicate"))
     }
 
+    func testClosedInsightsLineCanBeShownAgainFromTheMoreMenu() throws {
+        let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
+
+        XCTAssertTrue(source.contains("@RuneSetting(RuneSettingsKeys.logsShowInsights) private var showsInsightsSetting = true"))
+        XCTAssertTrue(source.contains("showsInsightsSetting = false"))
+        XCTAssertTrue(source.contains("showsInsights: hasInsights ? $showsInsightsSetting : nil"))
+        XCTAssertTrue(source.contains("Toggle(isOn: showsInsights)"))
+        XCTAssertFalse(source.contains("hidesInsightsLine"))
+        RuneSettingsKeys.registerDefaults()
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: RuneSettingsKeys.logsShowInsights) || UserDefaults.standard.object(forKey: RuneSettingsKeys.logsShowInsights) != nil)
+    }
+
+    func testLogSearchStepsThroughMatchesFromTheKeyboard() throws {
+        let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
+
+        XCTAssertTrue(source.contains(".keyboardShortcut(\"g\", modifiers: [.command])"))
+        XCTAssertTrue(source.contains(".keyboardShortcut(\"g\", modifiers: [.command, .shift])"))
+        XCTAssertTrue(source.contains("press.modifiers.contains(.shift)"))
+    }
+
     func testSimpleModeSkipsStructuredLogSummaryAnalysis() throws {
         let source = try String(contentsOfFile: resourceLogsInspectorViewPath, encoding: .utf8)
 
         XCTAssertTrue(source.contains("@RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false"))
-        XCTAssertTrue(source.contains("!simpleMode && !hidesInsightsLine"))
+        XCTAssertTrue(source.contains("showsInsightsSetting && hasInsights"))
         XCTAssertTrue(source.contains(".onChange(of: simpleMode)"))
         XCTAssertTrue(source.contains("scheduleStructuredSummary(for: logText, debounced: false)"))
         XCTAssertTrue(source.contains("guard !simpleMode else"))

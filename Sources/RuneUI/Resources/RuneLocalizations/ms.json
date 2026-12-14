@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Pergi ke padanan",
   "logsGoToMatchNumber": "Pergi ke nombor padanan",
   "logsHideInsights": "Sembunyikan cerapan log",
+  "logsShowInsights": "Tunjukkan cerapan log",
   "logsIncludePreviousContainer": "Sertakan kontena sebelumnya",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Pergi",

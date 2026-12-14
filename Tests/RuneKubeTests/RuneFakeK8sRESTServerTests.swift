@@ -787,6 +787,45 @@ final class RuneFakeK8sRESTServerTests: XCTestCase {
         XCTAssertEqual(patches.map(\.body), [editedYAML, baselineYAML])
     }
 
+    func testAllContainerLogsAreFetchedAtOnceAndKeepContainerOrder() async throws {
+        let podName = "ember-gate-75c9f746b8-kq2wm"
+        let containers = ["gate", "synthetic-missing"]
+        func fetch(_ fixture: RuneFakeK8sFixture) async throws -> (logs: String, targets: [String], seconds: Double) {
+            let server = try await RuneFakeK8sRESTServer.start(fixture: fixture)
+            defer { server.stop() }
+            let kubeconfig = try writeKubeconfig(server.kubeconfigYAML())
+            defer { try? FileManager.default.removeItem(at: kubeconfig) }
+            let started = Date()
+            let logs = try await KubernetesClient(commandTimeout: 5).podLogs(
+                from: [KubeConfigSource(url: kubeconfig)],
+                context: KubeContext(name: RuneFakeK8sFixture.defaultContextName),
+                namespace: "alpha-zone",
+                podName: podName,
+                containers: containers,
+                filter: .tailLines(50),
+                previous: false
+            )
+            let targets = server.requests()
+                .map { $0.requestLine.split(separator: " ").map(String.init) }
+                .filter { $0.count >= 2 && $0[1].contains("/pods/\(podName)/log") }
+                .map { $0[1] }
+            return (logs, targets, Date().timeIntervalSince(started))
+        }
+
+        let plain = try await fetch(RuneFakeK8sFixture())
+        XCTAssertEqual(plain.targets.count, containers.count)
+        let delay: UInt64 = 600_000_000
+        let slow = try await fetch(RuneFakeK8sFixture(
+            delayedResponseTargets: Dictionary(uniqueKeysWithValues: plain.targets.map { ($0, delay) })
+        ))
+
+        XCTAssertLessThan(slow.seconds, 1.0, "both containers wait 0.6 s; one after the other would take 1.2 s")
+        XCTAssertEqual(slow.logs, plain.logs, "the merge does not depend on which answer arrives first")
+        let gate = try XCTUnwrap(slow.logs.range(of: "[gate]"))
+        let missing = try XCTUnwrap(slow.logs.range(of: "[synthetic-missing]"))
+        XCTAssertLessThan(gate.lowerBound, missing.lowerBound)
+    }
+
     func testAllContainerLogsPreserveSuccessfulOutputAndNamePartialFailures() async throws {
         let server = try await RuneFakeK8sRESTServer.start()
         defer { server.stop() }

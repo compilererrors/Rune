@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Przejdź do dopasowania",
   "logsGoToMatchNumber": "Przejdź do dopasowania o numerze",
   "logsHideInsights": "Ukryj analizę logów",
+  "logsShowInsights": "Pokaż analizę logów",
   "logsIncludePreviousContainer": "Uwzględnij poprzedni kontener",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Przejdź",

@@ -23,6 +23,7 @@ public enum RuneSettingsKeys {
     public static let logsCustomPresetTwoTimeValue = "rune.settings.logs.customPresetTwo.timeValue"
     public static let logsCustomPresetTwoTimeUnit = "rune.settings.logs.customPresetTwo.timeUnit"
     public static let logsShowTimestamps = "rune.settings.logs.showTimestamps"
+    public static let logsShowInsights = "rune.settings.logs.showInsights"
     public static let exportFolderBookmark = "rune.settings.export.folderBookmark"
     public static let exportFolderDisplayName = "rune.settings.export.folderDisplayName"
     public static let exportTextOpenerBundleIdentifier = "rune.settings.export.textOpenerBundleIdentifier"
@@ -176,6 +177,7 @@ public enum RuneSettingsKeys {
             logsCustomPresetTwoTimeValue: String(customTwo.timeValue),
             logsCustomPresetTwoTimeUnit: customTwo.timeUnit.rawValue,
             logsShowTimestamps: false,
+            logsShowInsights: true,
             exportFolderDisplayName: "",
             exportTextOpenerBundleIdentifier: "",
             exportArchiveOpenerBundleIdentifier: "",

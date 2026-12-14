@@ -34,9 +34,12 @@ final class ResourceLogSearchAccessoriesTests: XCTestCase {
         var actions: [ResourceLogSearchAccessories.Action] = []
         view.update(from: value(compact: true, matches: false, matchCase: true, status: "…") { actions.append($0) })
         let menu = try XCTUnwrap(view.menuButton?.menu)
-        let next = try XCTUnwrap(menu.items.first { $0.tag == ResourceLogSearchAccessories.Action.next.rawValue })
+        XCTAssertNil(menu.items.first { $0.tag == ResourceLogSearchAccessories.Action.next.rawValue }, "next is a button, not a menu item")
+        let next = try XCTUnwrap(view.buttons[.next])
+        let previous = try XCTUnwrap(view.buttons[.previous])
         let matchCase = try XCTUnwrap(menu.items.dropFirst().first { $0.tag == ResourceLogSearchAccessories.Action.matchCase.rawValue })
         XCTAssertFalse(next.isEnabled)
+        XCTAssertFalse(previous.isEnabled)
         XCTAssertEqual(matchCase.state, .on)
         XCTAssertFalse(view.statusButton.isEnabled)
         view.update(from: value(compact: true) { actions.append($0) })
@@ -44,8 +47,13 @@ final class ResourceLogSearchAccessoriesTests: XCTestCase {
         XCTAssertTrue(next.isEnabled)
         XCTAssertEqual(matchCase.state, .off)
         XCTAssertTrue(view.statusButton.isEnabled)
-        NSApp.sendAction(try XCTUnwrap(next.action), to: next.target, from: next)
-        XCTAssertEqual(actions, [.next])
+        next.performClick(nil)
+        previous.performClick(nil)
+        NSApp.sendAction(try XCTUnwrap(matchCase.action), to: matchCase.target, from: matchCase)
+        XCTAssertEqual(actions, [.next, .previous, .matchCase])
+        for button in [previous, next, view.statusButton] {
+            XCTAssertLessThanOrEqual(button.frame.maxX, ResourceLogSearchAccessories.compactWidth, "fits the compact width")
+        }
     }
 
     private func value(compact: Bool = false, matches: Bool = true, matchCase: Bool = false, status: String = "1 of 100", action: @escaping (ResourceLogSearchAccessories.Action) -> Void) -> ResourceLogSearchAccessories {

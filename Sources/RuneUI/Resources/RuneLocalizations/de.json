@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Zu Treffer springen",
   "logsGoToMatchNumber": "Zu Treffernummer springen",
   "logsHideInsights": "Log-Einblicke ausblenden",
+  "logsShowInsights": "Log-Einblicke einblenden",
   "logsIncludePreviousContainer": "Vorherigen Container einbeziehen",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Los",

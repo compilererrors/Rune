@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "前往符合項目",
   "logsGoToMatchNumber": "前往指定編號的符合項目",
   "logsHideInsights": "隱藏日誌分析",
+  "logsShowInsights": "顯示日誌分析",
   "logsIncludePreviousContainer": "包含上一個容器實例",
   "logsInsightsTitleWithSummary": "{title}，{summary}",
   "logsJumpGo": "前往",

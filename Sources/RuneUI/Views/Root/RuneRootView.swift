@@ -233,7 +233,7 @@ public struct RuneRootView: View {
         .onChange(of: podInspectorTab) { _, tab in
             syncSavedWorkspaceInspectorState()
             if tab == .logs {
-                viewModel.reloadLogsForSelection()
+                viewModel.showLogsForSelection()
             }
         }
         .onChange(of: deploymentInspectorTab) { _, tab in

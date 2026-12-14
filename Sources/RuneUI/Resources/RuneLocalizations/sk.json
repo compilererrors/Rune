@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Prejsť na zhodu",
   "logsGoToMatchNumber": "Prejsť na číslo zhody",
   "logsHideInsights": "Skryť prehľad logov",
+  "logsShowInsights": "Zobraziť prehľad logov",
   "logsIncludePreviousContainer": "Zahrnúť predchádzajúci kontajner",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Prejsť",

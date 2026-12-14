@@ -9,7 +9,11 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
     enum Action: Int { case clear, matchCase, previous, next, jump }
 
     static let regularWidth: CGFloat = 4 * RuneUILayoutMetrics.iconButtonSize + ResourceLogsLayoutMetrics.searchMatchStatusWidth + 12
+    /// Previous and next stay visible in the compact form too; only clear
+    /// and match case move into its menu.
+    static let compactStepWidth: CGFloat = 20
     static let compactWidth: CGFloat = RuneUILayoutMetrics.iconButtonSize + ResourceLogsLayoutMetrics.compactSearchMatchStatusWidth
+        + 2 * compactStepWidth
 
     let hasQuery: Bool
     let matchCase: Bool
@@ -98,14 +102,23 @@ struct ResourceLogSearchAccessories: NSViewRepresentable {
             if compact {
                 configure(statusButton, action: .jump, label: "", symbol: nil)
                 statusButton.frame = NSRect(x: 0, y: 0, width: compactStatusWidth, height: unit)
-                let menu = NSPopUpButton(frame: NSRect(x: compactStatusWidth, y: 0, width: unit, height: unit), pullsDown: true)
+                let step = ResourceLogSearchAccessories.compactStepWidth
+                for (action, symbol, x) in [
+                    (Action.previous, "chevron.up", compactStatusWidth),
+                    (.next, "chevron.down", compactStatusWidth + step)
+                ] {
+                    let button = NSButton(title: "", target: nil, action: nil)
+                    configure(button, action: action, label: "", symbol: symbol)
+                    button.frame = NSRect(x: x, y: 0, width: step, height: unit)
+                }
+                let menu = NSPopUpButton(frame: NSRect(x: compactStatusWidth + 2 * step, y: 0, width: unit, height: unit), pullsDown: true)
                 menu.isBordered = false
                 menu.imagePosition = .imageOnly
                 (menu.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
                 menu.menu?.autoenablesItems = false
                 menu.addItem(withTitle: "")
                 menu.item(at: 0)?.image = NSImage(systemSymbolName: "ellipsis.circle", accessibilityDescription: nil)
-                for action in [Action.clear, .matchCase, .previous, .next] {
+                for action in [Action.clear, .matchCase] {
                     let item = NSMenuItem(title: "", action: #selector(menuAction(_:)), keyEquivalent: "")
                     item.tag = action.rawValue
                     item.target = self

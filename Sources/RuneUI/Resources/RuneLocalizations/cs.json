@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Přejít na shodu",
   "logsGoToMatchNumber": "Přejít na číslo shody",
   "logsHideInsights": "Skrýt přehled logů",
+  "logsShowInsights": "Zobrazit přehled logů",
   "logsIncludePreviousContainer": "Zahrnout předchozí kontejner",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Přejít",

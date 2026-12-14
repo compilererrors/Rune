@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "일치 항목으로 이동",
   "logsGoToMatchNumber": "일치 항목 번호로 이동",
   "logsHideInsights": "로그 인사이트 숨기기",
+  "logsShowInsights": "로그 인사이트 보기",
   "logsIncludePreviousContainer": "이전 컨테이너 포함",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "이동",

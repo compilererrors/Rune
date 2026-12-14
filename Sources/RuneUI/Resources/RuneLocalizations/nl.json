@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Ga naar treffer",
   "logsGoToMatchNumber": "Ga naar treffer met nummer",
   "logsHideInsights": "Verberg loginzichten",
+  "logsShowInsights": "Toon loginzichten",
   "logsIncludePreviousContainer": "Neem vorige container mee",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ga",

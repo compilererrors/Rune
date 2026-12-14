@@ -2063,6 +2063,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case logsGoToMatch
     case logsGoToMatchNumber
     case logsHideInsights
+    case logsShowInsights
     case logsIncludePreviousContainer
     case logsInsightsTitleWithSummary
     case logsJumpGo

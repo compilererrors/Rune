@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Gå til treff",
   "logsGoToMatchNumber": "Gå til treffnummer",
   "logsHideInsights": "Skjul logginnsikt",
+  "logsShowInsights": "Vis logginnsikt",
   "logsIncludePreviousContainer": "Ta med forrige container",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Gå",

@@ -21,12 +21,12 @@ struct ResourceLogsLayoutMetrics {
     /// Flexible source pickers ask for this much before the row drops its captions.
     static let sourcePickerIdealWidth: CGFloat = 220
     static let searchChromeHeight: CGFloat = RuneUILayoutMetrics.inspectorControlRowHeight
-    static let searchChromeMinimumWidth: CGFloat = 220
+    static let searchChromeMinimumWidth: CGFloat = 244
     static let searchChromeIdealWidth: CGFloat = 420
-    static let searchFieldMinimumWidth: CGFloat = 112
+    static let searchFieldMinimumWidth: CGFloat = 100
     static let searchFieldIdealWidth: CGFloat = 200
     static let searchMatchStatusWidth: CGFloat = 68
-    static let compactSearchMatchStatusWidth: CGFloat = 52
+    static let compactSearchMatchStatusWidth: CGFloat = 48
     static let insightsRowHeight: CGFloat = RuneUILayoutMetrics.inspectorControlRowHeight
     static let querySearchDebounceNanoseconds: UInt64 = 25_000_000
     static let streamedTextSearchDebounceNanoseconds: UInt64 = 0
@@ -317,6 +317,9 @@ struct ResourceLogsToolbar: View {
     /// The log search field, placed in the header's action row when the
     /// toolbar heads a log document.
     var searchField: AnyView? = nil
+    /// Shows or hides the insights line under the log; nil when the log has
+    /// no insights to show.
+    var showsInsights: Binding<Bool>? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
@@ -587,6 +590,13 @@ struct ResourceLogsToolbar: View {
                 Label(t(.logsIncludePreviousContainer), systemImage: "clock.arrow.circlepath")
             }
             .help(t(.previousLogsHelp))
+
+            if let showsInsights {
+                Toggle(isOn: showsInsights) {
+                    Label(t(.logsShowInsights), systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                .accessibilityIdentifier("log-show-insights")
+            }
 
             if !extraActions.isEmpty {
                 Divider()
@@ -1694,8 +1704,9 @@ private struct ResourceLogsInspectorPaneCore: View {
         RuneSettingsKeys.interfaceLanguageDefault
     @Environment(\.runeSurfaceTabs) private var surfaceTabs
     /// Insights (structured fields, repeated lines) sit in a slim line at the
-    /// bottom of the log; the reader can dismiss it for this view.
-    @State private var hidesInsightsLine = false
+    /// bottom of the log. Closing it is remembered, and the More menu shows
+    /// it again.
+    @RuneSetting(RuneSettingsKeys.logsShowInsights) private var showsInsightsSetting = true
     @State private var searchQuery = ""
     @State private var searchMatchCase = false
     @State private var selectedSearchMatchIndex = 0
@@ -1767,7 +1778,8 @@ private struct ResourceLogsInspectorPaneCore: View {
                 onCopyAll: actions.onCopyAll,
                 onToggleStreamPause: actions.onToggleStreamPause,
                 interfaceLanguageRaw: interfaceLanguageRaw,
-                searchField: AnyView(logSearchBar(activeSearchResult: activeSearchResult))
+                searchField: AnyView(logSearchBar(activeSearchResult: activeSearchResult)),
+                showsInsights: hasInsights ? $showsInsightsSetting : nil
             )
             .id(interfaceLanguageRaw)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1807,7 +1819,7 @@ private struct ResourceLogsInspectorPaneCore: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 RuneIconButton(t(.logsHideInsights), systemImage: "xmark") {
-                    hidesInsightsLine = true
+                    showsInsightsSetting = false
                 }
             }
         }
@@ -1858,7 +1870,11 @@ private struct ResourceLogsInspectorPaneCore: View {
     }
 
     private var showsInsightsLine: Bool {
-        !simpleMode && !hidesInsightsLine
+        showsInsightsSetting && hasInsights
+    }
+
+    private var hasInsights: Bool {
+        !simpleMode
             && (structuredLogSummary.isStructured || !structuredLogSummary.duplicateLines.isEmpty)
     }
 
@@ -2278,6 +2294,11 @@ struct ResourceLogsSearchBar: View {
                 .onSubmit {
                     selectNextMatch()
                 }
+                .onKeyPress(.return, phases: .down) { press in
+                    guard press.modifiers.contains(.shift) else { return .ignored }
+                    selectPreviousMatch()
+                    return .handled
+                }
                 .runeTextInputCursor()
 
                 searchAccessories
@@ -2293,6 +2314,7 @@ struct ResourceLogsSearchBar: View {
             alignment: .leading
         )
         .background(RuneSurfaceBackground(kind: .editor))
+        .background { matchStepShortcuts }
         .runePointerCursor()
         .onChange(of: focusRequestID) { _, _ in
             isSearchFocused = true
@@ -2338,6 +2360,22 @@ struct ResourceLogsSearchBar: View {
         .popover(isPresented: $isJumpPopoverPresented, arrowEdge: .bottom) {
             if jumpMatchCount > 0 { jumpToMatchPopover(matchCount: jumpMatchCount) }
         }
+    }
+
+    /// ⌘G and ⇧⌘G step through matches, as in every Mac find bar; the
+    /// buttons carry only the shortcuts and take no space.
+    private var matchStepShortcuts: some View {
+        ZStack {
+            Button(language.text(.findNextMatch), action: selectNextMatch)
+                .keyboardShortcut("g", modifiers: [.command])
+            Button(language.text(.findPreviousMatch), action: selectPreviousMatch)
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+        }
+        .buttonStyle(.plain)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func selectPreviousMatch() {

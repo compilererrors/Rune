@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Đi tới kết quả",
   "logsGoToMatchNumber": "Đi tới kết quả số",
   "logsHideInsights": "Ẩn phân tích nhật ký",
+  "logsShowInsights": "Hiện phân tích nhật ký",
   "logsIncludePreviousContainer": "Gồm container trước đó",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Đi",

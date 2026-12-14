@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Ir a la coincidencia",
   "logsGoToMatchNumber": "Ir al número de coincidencia",
   "logsHideInsights": "Ocultar el análisis de logs",
+  "logsShowInsights": "Mostrar el análisis de logs",
   "logsIncludePreviousContainer": "Incluir el contenedor anterior",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ir",

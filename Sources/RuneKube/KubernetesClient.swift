@@ -1274,23 +1274,42 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             return taggedLines(from: logs, podName: podName, containerName: nil, keepTimestamps: showTimestamps)
         }
 
+        // Every container is asked at once; the answers are read back in
+        // container order, so the merge is the same as fetching one by one.
+        let fetched = await withTaskGroup(of: (Int, Result<String, Error>).self) { group in
+            for (index, container) in containers.enumerated() {
+                group.addTask { [self] in
+                    do {
+                        return (index, .success(try await podLogs(
+                            from: sources,
+                            context: context,
+                            namespace: namespace,
+                            podName: podName,
+                            container: container,
+                            filter: filter,
+                            previous: previous,
+                            timeoutOverride: timeoutOverride,
+                            profile: profile,
+                            timestamps: true
+                        )))
+                    } catch {
+                        return (index, .failure(error))
+                    }
+                }
+            }
+            var results = [Result<String, Error>?](repeating: nil, count: containers.count)
+            for await (index, result) in group { results[index] = result }
+            return results
+        }
+        try Task.checkCancellation()
+
         var collectedLines: [TaggedLogLine] = []
         var failures: [(container: String, error: Error)] = []
         var successfulContainerFetches = 0
-        for container in containers {
+        for (container, result) in zip(containers, fetched) {
             do {
-                let logs = try await podLogs(
-                    from: sources,
-                    context: context,
-                    namespace: namespace,
-                    podName: podName,
-                    container: container,
-                    filter: filter,
-                    previous: previous,
-                    timeoutOverride: timeoutOverride,
-                    profile: profile,
-                    timestamps: true
-                )
+                guard let result else { throw CancellationError() }
+                let logs = try result.get()
                 successfulContainerFetches += 1
                 collectedLines.append(
                     contentsOf: taggedLines(

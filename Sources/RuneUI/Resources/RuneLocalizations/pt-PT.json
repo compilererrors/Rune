@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Ir para o resultado",
   "logsGoToMatchNumber": "Ir para o resultado número",
   "logsHideInsights": "Ocultar análise dos registos",
+  "logsShowInsights": "Mostrar análise dos registos",
   "logsIncludePreviousContainer": "Incluir contentor anterior",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ir",

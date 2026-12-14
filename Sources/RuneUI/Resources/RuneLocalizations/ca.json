@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Ves a la coincidència",
   "logsGoToMatchNumber": "Ves al número de coincidència",
   "logsHideInsights": "Amaga l'anàlisi dels registres",
+  "logsShowInsights": "Mostra l'anàlisi dels registres",
   "logsIncludePreviousContainer": "Inclou el contenidor anterior",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ves",

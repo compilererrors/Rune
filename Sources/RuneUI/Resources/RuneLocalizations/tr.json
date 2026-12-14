@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Eşleşmeye git",
   "logsGoToMatchNumber": "Eşleşme numarasına git",
   "logsHideInsights": "Günlük içgörülerini gizle",
+  "logsShowInsights": "Günlük içgörülerini göster",
   "logsIncludePreviousContainer": "Önceki kapsayıcıyı dahil et",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Git",

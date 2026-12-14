@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "ไปที่รายการที่ตรงกัน",
   "logsGoToMatchNumber": "ไปที่หมายเลขรายการที่ตรงกัน",
   "logsHideInsights": "ซ่อนข้อมูลเชิงลึกของล็อก",
+  "logsShowInsights": "แสดงข้อมูลเชิงลึกของล็อก",
   "logsIncludePreviousContainer": "รวมคอนเทนเนอร์ก่อนหน้า",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "ไป",

@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Gå til resultat",
   "logsGoToMatchNumber": "Gå til resultat nummer",
   "logsHideInsights": "Skjul logindsigt",
+  "logsShowInsights": "Vis logindsigt",
   "logsIncludePreviousContainer": "Medtag forrige container",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Gå",

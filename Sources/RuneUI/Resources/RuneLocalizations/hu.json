@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Ugrás találatra",
   "logsGoToMatchNumber": "Ugrás a megadott sorszámú találatra",
   "logsHideInsights": "Naplóelemzések elrejtése",
+  "logsShowInsights": "Naplóelemzések megjelenítése",
   "logsIncludePreviousContainer": "Előző konténer is",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Ugrás",

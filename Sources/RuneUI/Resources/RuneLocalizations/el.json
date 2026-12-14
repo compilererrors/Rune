@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Μετάβαση σε αποτέλεσμα",
   "logsGoToMatchNumber": "Μετάβαση σε αποτέλεσμα με αριθμό",
   "logsHideInsights": "Απόκρυψη αναλύσεων logs",
+  "logsShowInsights": "Εμφάνιση αναλύσεων logs",
   "logsIncludePreviousContainer": "Συμπερίληψη προηγούμενου κοντέινερ",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Μετάβαση",

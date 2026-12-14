@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Siirry osumaan",
   "logsGoToMatchNumber": "Siirry osumaan numeron mukaan",
   "logsHideInsights": "Piilota lokianalyysi",
+  "logsShowInsights": "Näytä lokianalyysi",
   "logsIncludePreviousContainer": "Sisällytä edellinen kontti",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Siirry",

@@ -1936,6 +1936,7 @@
   "logsGoToMatch": "Mergi la potrivire",
   "logsGoToMatchNumber": "Mergi la potrivirea cu numărul",
   "logsHideInsights": "Ascunde analiza jurnalelor",
+  "logsShowInsights": "Afișează analiza jurnalelor",
   "logsIncludePreviousContainer": "Include containerul anterior",
   "logsInsightsTitleWithSummary": "{title}, {summary}",
   "logsJumpGo": "Mergi",
