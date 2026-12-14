@@ -97,6 +97,24 @@ The only network traffic is the traffic required for Rune to communicate with th
 
 See [PRIVACY.md](PRIVACY.md) for the full privacy policy.
 
+## Install with Homebrew
+
+On Apple silicon, install the GitHub edition with Homebrew:
+
+```sh
+brew tap compilererrors/rune https://github.com/compilererrors/Rune.git
+brew install --cask compilererrors/rune/rune
+```
+
+To get a newer build through Homebrew, run:
+
+```sh
+brew update
+brew upgrade --cask compilererrors/rune/rune
+```
+
+The GitHub edition is signed with Developer ID and notarized by Apple. It also supports kubeconfig exec plugins, which the App Store edition disables.
+
 ## Requirements
 
 - macOS 14 or later
