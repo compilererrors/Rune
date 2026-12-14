@@ -79,7 +79,9 @@ final class InspectorControlGridTests: XCTestCase {
             to: "private var navigationControls: some View"
         )
 
-        XCTAssertTrue(logSearch.contains("RuneInspectorControlGridRow"))
+        // The log search row is a plain stack: its options menu (magnifier
+        // and chevron) is wider than the grid's accessory column.
+        XCTAssertTrue(logSearch.contains("optionsMenu"))
         XCTAssertTrue(logSummary.contains("RuneInspectorControlGridRow"))
         XCTAssertTrue(logExplore.contains("RuneUILayoutMetrics.inspectorControlRowSpacing"))
         XCTAssertTrue(logExplore.contains("RuneUILayoutMetrics.inspectorControlContentInset"))

@@ -447,6 +447,25 @@ final class ResourceLogLineToolsControlsTests: XCTestCase {
                        Set(ResourceLogSearchAccessories.Controls().buttons.keys).union([.jump]))
     }
 
+    /// All levels is the default and checks nothing but "All Levels"; a
+    /// choice narrows, more choices add, and clearing the last shows all.
+    func testLevelsNarrowFromAllAndReturnToAll() {
+        typealias Items = ResourceLogLevelsMenuItems
+        XCTAssertFalse(Items.isNarrowed(to: .error, in: .all), "no level is checked while all show")
+        var shown = Items.toggling(.error, in: .all)
+        XCTAssertEqual(shown, .error)
+        shown = Items.toggling(.warning, in: shown)
+        XCTAssertEqual(shown, [.error, .warning])
+        XCTAssertTrue(Items.isNarrowed(to: .warning, in: shown))
+        XCTAssertFalse(Items.isNarrowed(to: .info, in: shown))
+        shown = Items.toggling(.error, in: shown)
+        shown = Items.toggling(.warning, in: shown)
+        XCTAssertEqual(shown, .all, "clearing the last level shows all again")
+        XCTAssertEqual(Items.summary(.all, language: .english), "All")
+        XCTAssertEqual(Items.summary([.error, .warning], language: .english), "Errors and Warnings")
+        XCTAssertEqual(RuneLanguage.english.text(.logsMenuValueTitle, ["title": "Levels", "value": "All"]), "Levels: All")
+    }
+
     func testStatusExplainsAnUnusablePattern() throws {
         let view = ResourceLogSearchAccessories.Controls()
         let help = RuneLanguage.current.text(.logsPatternUnsafe)

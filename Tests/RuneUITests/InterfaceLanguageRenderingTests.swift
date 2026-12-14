@@ -39,11 +39,12 @@ final class InterfaceLanguageRenderingTests: XCTestCase {
             RuneTestWindow.close(window)
 
             // Inspector tabs, then text that used to be written in English in
-            // the views: AppKit table headers, toolbar menus, and a row's
-            // accessibility label with its name filled in.
+            // the views: AppKit table headers and a row's accessibility label
+            // with its name filled in. Toolbar menus draw their labels in
+            // SwiftUI now, which this AppKit walk cannot read.
             let keys: [RuneLocalizedStringKey] = [
                 .overview, .logs, .describe, .portForward,
-                .columnName, .columnRestarts, .columnAge, .sortMenuSort, .resourceTypePicker
+                .columnName, .columnRestarts, .columnAge, .resourceTypePicker
             ]
             for key in keys {
                 let expected = strings.string(key, language: language)

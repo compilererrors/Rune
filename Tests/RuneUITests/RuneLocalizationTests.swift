@@ -347,7 +347,7 @@ final class RuneLocalizationTests: XCTestCase {
         XCTAssertTrue(source.contains("RuneLocalizedStrings.shared.string(key, language: language)"))
         XCTAssertTrue(source.contains("Label(t(.saveLogs), systemImage: \"square.and.arrow.down\")"))
         XCTAssertTrue(source.contains("toolbarIconLabel(t(.previous), systemImage: \"clock.arrow.circlepath\""))
-        XCTAssertTrue(source.contains("placeholder: t(.searchLogs)"))
+        XCTAssertTrue(source.contains("placeholder: t(.logsSearchPlaceholder)"))
         XCTAssertTrue(source.contains("RuneFieldOptionsMenu(title: language.text(.logsSearchOptions)"))
     }
 

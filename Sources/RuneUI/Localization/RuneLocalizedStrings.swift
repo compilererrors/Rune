@@ -198,6 +198,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case saveCurrentLogsHelp
     case saveLogs
     case searchLogs
+    case logsSearchPlaceholder
     case secrets
     case serviceAccounts
     case services
@@ -2088,6 +2089,11 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case logsTintLinesByLevel
     case logsAllLevelsShown
     case logsSomeLevelsHidden
+    case logsMenuValueTitle
+    case logsLineFilterShortHighlight
+    case logsLineFilterShortOnlyMatching
+    case logsLineFilterShortHideMatching
+    case logsLevelsAllShort
     case logsShowAllLines
     case logsNoLinesShownTitle
     case logsAllLinesHiddenMessage

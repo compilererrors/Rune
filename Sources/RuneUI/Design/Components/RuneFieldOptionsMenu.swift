@@ -19,10 +19,17 @@ struct RuneFieldOptionsMenu<Content: View>: View {
                 .buttonStyle(.automatic)
                 .toggleStyle(.automatic)
         } label: {
-            Image(systemName: "magnifyingglass")
+            HStack(spacing: RuneSpacing.hairline) {
+                Image(systemName: "magnifyingglass")
+                RuneMenuChevron()
+            }
+            .foregroundStyle(isActive ? (palette?.accent ?? Color.accentColor) : (palette?.secondaryText ?? Color.secondary))
+            .padding(.horizontal, RuneSpacing.tight)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
         .frame(minWidth: RuneUILayoutMetrics.iconButtonSize, minHeight: RuneUILayoutMetrics.iconButtonSize)
         .background(

@@ -311,39 +311,32 @@ struct RuneBulkSelectionBar<Actions: View>: View {
             RuneToolbarButtonGroup(isSelected: selectedCount > 0) {
                 // The count is a menu whose items say what they do (Select
                 // Visible, Deselect Visible), so the group has no glyph to
-                // decode. AppKit sizes a menu to its title, so a hidden copy
-                // of the widest count, with room for the chevron, fixes the
-                // group's width as rows are picked.
-                ZStack(alignment: .leading) {
+                // decode. The title reserves its widest count, so the group
+                // keeps its size as rows are picked.
+                Menu {
+                    Button(language.text(.bulkSelectVisible), action: onToggleVisibleSelection)
+                        .disabled(visibleCount == 0 || allVisibleSelected)
+                    Button(language.text(.bulkDeselectVisible), action: onToggleVisibleSelection)
+                        .disabled(!allVisibleSelected || selectedCount == 0)
+                } label: {
                     RuneToolbarGroupLabel {
-                        Label {
-                            Text(language.text(.bulkSelectedCount, count: 888)).monospacedDigit()
-                        } icon: {
-                            Image(systemName: "checkmark.circle.fill")
+                        HStack(spacing: RuneSpacing.tight) {
+                            Label {
+                                RuneStableLabel(selectedCountText, reserving: [language.text(.bulkSelectedCount, count: 888)])
+                                    .monospacedDigit()
+                            } icon: {
+                                Image(systemName: selectedCount > 0 ? "checkmark.circle.fill" : "checkmark.circle")
+                            }
+                            .labelStyle(.titleAndIcon)
+                            RuneMenuChevron()
                         }
-                        .labelStyle(.titleAndIcon)
                     }
-                    .padding(.trailing, RuneSpacing.lg)
-                    .hidden()
-                    Menu {
-                        Button(language.text(.bulkSelectVisible), action: onToggleVisibleSelection)
-                            .disabled(visibleCount == 0 || allVisibleSelected)
-                        Button(language.text(.bulkDeselectVisible), action: onToggleVisibleSelection)
-                            .disabled(!allVisibleSelected || selectedCount == 0)
-                    } label: {
-                        Label {
-                            Text(selectedCountText).monospacedDigit()
-                        } icon: {
-                            Image(systemName: selectedCount > 0 ? "checkmark.circle.fill" : "checkmark.circle")
-                        }
-                        .labelStyle(.titleAndIcon)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.visible)
-                    .padding(.horizontal, RuneSpacing.xs)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .help(language.text(allVisibleSelected ? .bulkDeselectAllVisibleHelp : .bulkSelectAllVisibleHelp))
                 .accessibilityLabel(selectedCountText)
                 .accessibilityIdentifier("bulk-selection-menu")

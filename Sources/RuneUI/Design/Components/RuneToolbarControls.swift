@@ -409,6 +409,20 @@ struct RuneToolbarToggleStyle: ToggleStyle {
     }
 }
 
+/// The one menu indicator: a semibold chevron after the label, in the
+/// label's colour, so every pull-down reads as a menu at a glance. AppKit's
+/// own indicator is a few points wide and easy to miss.
+struct RuneMenuChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.down")
+            .imageScale(.small)
+            .fontWeight(.semibold)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A pull-down on the toolbar surface. SwiftUI draws the label (the button
+/// menu style), so the label keeps Rune's type, colour and the chevron.
 struct RuneToolbarMenu<Content: View, Label: View>: View {
     var fillsWidth = false
     @ViewBuilder let content: Content
@@ -421,10 +435,16 @@ struct RuneToolbarMenu<Content: View, Label: View>: View {
                 .buttonStyle(.automatic)
                 .toggleStyle(.automatic)
         } label: {
-            label
+            HStack(spacing: RuneSpacing.tight) {
+                label
+                    .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
+                RuneMenuChevron()
+            }
+            .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .frame(maxWidth: fillsWidth ? .infinity : nil)
         .modifier(RuneToolbarControlSurface(fillsWidth: fillsWidth))
         .fixedSize(horizontal: !fillsWidth, vertical: true)

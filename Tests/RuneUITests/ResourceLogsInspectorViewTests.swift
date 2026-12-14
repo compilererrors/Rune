@@ -297,7 +297,7 @@ final class ResourceLogsInspectorViewTests: XCTestCase {
             let searchFrame = searchField.accessibilityFrame()
             XCTAssertGreaterThanOrEqual(searchFrame.minX, window.frame.minX - 0.5)
             XCTAssertLessThanOrEqual(searchFrame.maxX, window.frame.maxX + 0.5)
-            XCTAssertGreaterThanOrEqual(searchFrame.width, width == 248 ? 100 : 160)
+            XCTAssertGreaterThanOrEqual(searchFrame.width, width == 248 ? 80 : 160)
 
             // The options are one menu on the magnifier; nothing in the
             // field's trailing end is a menu.

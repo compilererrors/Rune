@@ -25,9 +25,9 @@ struct ResourceLogsLayoutMetrics {
     static let searchChromeHeight: CGFloat = RuneUILayoutMetrics.inspectorControlRowHeight
     static let searchChromeMinimumWidth: CGFloat = 210
     static let searchChromeIdealWidth: CGFloat = 420
-    static let searchFieldMinimumWidth: CGFloat = 60
+    static let searchFieldMinimumWidth: CGFloat = 48
     static let searchFieldIdealWidth: CGFloat = 200
-    static let searchMatchStatusWidth: CGFloat = 56
+    static let searchMatchStatusWidth: CGFloat = 52
     static let insightsRowHeight: CGFloat = RuneUILayoutMetrics.inspectorControlRowHeight
     static let querySearchDebounceNanoseconds: UInt64 = 25_000_000
     static let streamedTextSearchDebounceNanoseconds: UInt64 = 0
@@ -321,6 +321,9 @@ struct ResourceLogsToolbar: View {
     /// Shows or hides the insights line under the log; nil when the log has
     /// no insights to show.
     var showsInsights: Binding<Bool>? = nil
+    /// Tints error and warning lines; a view option, so it sits with the
+    /// other view options in "…", not with the filters.
+    var tintsLogLevels: Binding<Bool>? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.runeInterfaceFontSize) private var interfaceFontSize
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
@@ -581,6 +584,11 @@ struct ResourceLogsToolbar: View {
             Divider()
 
             RuneTextSizeMenu()
+            if let tintsLogLevels {
+                Toggle(isOn: tintsLogLevels) {
+                    Label(t(.logsTintLinesByLevel), systemImage: "paintbrush")
+                }
+            }
             Toggle(isOn: $includePreviousLogs) {
                 Label(t(.logsIncludePreviousContainer), systemImage: "clock.arrow.circlepath")
             }
@@ -1791,7 +1799,8 @@ private struct ResourceLogsInspectorPaneCore: View {
                 onToggleStreamPause: actions.onToggleStreamPause,
                 interfaceLanguageRaw: interfaceLanguageRaw,
                 searchField: AnyView(logSearchBar(activeSearchResult: activeSearchResult)),
-                showsInsights: hasInsights ? $showsInsightsSetting : nil
+                showsInsights: hasInsights ? $showsInsightsSetting : nil,
+                tintsLogLevels: $tintsLogLevels
             )
             .id(interfaceLanguageRaw)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1950,11 +1959,10 @@ private struct ResourceLogsInspectorPaneCore: View {
             usesRegex: $searchUsesRegex,
             lineFilter: $lineFilterMode,
             shownLevels: $shownLevels,
-            tintsLevels: $tintsLogLevels,
             selectedMatchIndex: $selectedSearchMatchIndex,
             focusRequestID: searchFocusRequestID,
             searchSummary: activeSearchResult,
-            placeholder: t(.searchLogs),
+            placeholder: t(.logsSearchPlaceholder),
             findHelp: t(.findInLogs),
             matchCaseHelp: t(.matchCase),
             onNavigate: {
@@ -2383,7 +2391,6 @@ struct ResourceLogsSearchBar: View {
     /// The levels whose lines show, and whether lines are tinted by level;
     /// nil where the log has no level controls.
     var shownLevels: Binding<RuneLogLevelSet>? = nil
-    var tintsLevels: Binding<Bool>? = nil
     @Binding var selectedMatchIndex: Int
     let focusRequestID: Int
     let searchSummary: ResourceLogSearchResult?
@@ -2400,9 +2407,10 @@ struct ResourceLogsSearchBar: View {
     @Environment(\.runeThemePalette) private var runeThemePalette
 
     var body: some View {
-        RuneInspectorControlGridRow {
+        // The options menu is wider than the grid's 24 pt accessory column
+        // (magnifier and chevron), so the row is a plain stack.
+        HStack(alignment: .center, spacing: RuneSpacing.tight) {
             optionsMenu
-        } content: {
             HStack(spacing: RuneSpacing.hairline) {
                 TextField(
                     "",
@@ -2421,7 +2429,7 @@ struct ResourceLogsSearchBar: View {
                     maxWidth: .infinity
                 )
                 .layoutPriority(1)
-                .accessibilityLabel(placeholder)
+                .accessibilityLabel(language.text(.searchLogs))
                 .accessibilityIdentifier("resource-log-search-input")
                 .onSubmit {
                     selectNextMatch()
@@ -2468,14 +2476,16 @@ struct ResourceLogsSearchBar: View {
         .accessibilityIdentifier("resource-log-search-chrome")
     }
 
-    /// Match case, regular expression, the line filter and levels: each a
-    /// named item, in one menu on the field's magnifier.
+    /// Match case and regular expression, then the line filter and levels as
+    /// submenus whose titles say the current choice ("Line filter:
+    /// Highlight", "Levels: All"). Nothing is checked by default: a checkmark
+    /// means an option is in effect (HIG, Menus), as in Console and Mail.
     private var optionsMenu: some View {
         RuneFieldOptionsMenu(title: language.text(.logsSearchOptions), isActive: hasActiveOptions) {
             Toggle(language.text(.matchCase), isOn: $matchCase)
             Toggle(language.text(.logsRegularExpression), isOn: usesRegex)
             Divider()
-            Section(language.text(.logsLineFilter)) {
+            Menu(menuValueTitle(.logsLineFilter, lineFilterShortTitle)) {
                 Picker(language.text(.logsLineFilter), selection: lineFilter) {
                     Text(language.text(.logsHighlightMatches)).tag(ResourceLogLineFilterMode.highlight)
                     Text(language.text(.logsShowMatchingLines)).tag(ResourceLogLineFilterMode.showMatching)
@@ -2484,14 +2494,25 @@ struct ResourceLogsSearchBar: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
-            if let shownLevels, let tintsLevels {
-                Divider()
-                Section(language.text(.logsLevels)) {
-                    ResourceLogLevelsMenuItems(shownLevels: shownLevels, tintsLines: tintsLevels)
+            if let shownLevels {
+                Menu(menuValueTitle(.logsLevels, ResourceLogLevelsMenuItems.summary(shownLevels.wrappedValue, language: language))) {
+                    ResourceLogLevelsMenuItems(shownLevels: shownLevels)
                 }
             }
         }
         .accessibilityIdentifier("resource-log-search-options")
+    }
+
+    private func menuValueTitle(_ title: RuneLocalizedStringKey, _ value: String) -> String {
+        language.text(.logsMenuValueTitle, ["title": language.text(title), "value": value])
+    }
+
+    private var lineFilterShortTitle: String {
+        switch lineFilter.wrappedValue {
+        case .highlight: language.text(.logsLineFilterShortHighlight)
+        case .showMatching: language.text(.logsLineFilterShortOnlyMatching)
+        case .hideMatching: language.text(.logsLineFilterShortHideMatching)
+        }
     }
 
     private var hasActiveOptions: Bool {
@@ -2742,10 +2763,12 @@ private struct ResourceLogsEmptyPlaceholder: View {
 
 /// Shows or hides lines by the level they report, and turns the level tints
 /// on or off. The symbol fills while some level is hidden.
-/// The level toggles of the log search options menu.
+/// The Levels submenu. "All Levels" is the default and the only item
+/// checked then; choosing a level narrows to it, further levels add to it,
+/// and clearing the last one returns to all, as in Things' and Proxyman's
+/// filters. A checkmark therefore always means a filter is in effect.
 struct ResourceLogLevelsMenuItems: View {
     @Binding var shownLevels: RuneLogLevelSet
-    @Binding var tintsLines: Bool
     @Environment(\.runeLanguage) private var language
 
     static let levels: [(RuneLogLevelSet, RuneLocalizedStringKey)] = [
@@ -2757,20 +2780,38 @@ struct ResourceLogLevelsMenuItems: View {
     ]
 
     var body: some View {
-        Group {
-            ForEach(Self.levels, id: \.0.rawValue) { level, key in
-                Toggle(language.text(key), isOn: Binding(
-                    get: { shownLevels.contains(level) },
-                    set: { isOn in
-                        if isOn { shownLevels.insert(level) } else { shownLevels.remove(level) }
-                    }
-                ))
-            }
-            Button(language.text(.logsShowAllLevels)) {
-                shownLevels = .all
-            }
-            .disabled(shownLevels == .all)
-            Toggle(language.text(.logsTintLinesByLevel), isOn: $tintsLines)
+        Toggle(language.text(.logsShowAllLevels), isOn: Binding(
+            get: { shownLevels == .all },
+            set: { if $0 { shownLevels = .all } }
+        ))
+        Divider()
+        ForEach(Self.levels, id: \.0.rawValue) { level, key in
+            Toggle(language.text(key), isOn: Binding(
+                get: { Self.isNarrowed(to: level, in: shownLevels) },
+                set: { _ in shownLevels = Self.toggling(level, in: shownLevels) }
+            ))
         }
+    }
+
+    static func isNarrowed(to level: RuneLogLevelSet, in shown: RuneLogLevelSet) -> Bool {
+        shown != .all && shown.contains(level)
+    }
+
+    /// From all levels a choice narrows to that level; otherwise it adds or
+    /// removes it, and removing the last one shows all levels again.
+    static func toggling(_ level: RuneLogLevelSet, in shown: RuneLogLevelSet) -> RuneLogLevelSet {
+        if shown == .all { return level }
+        var next = shown
+        if next.contains(level) { next.remove(level) } else { next.insert(level) }
+        return next.isEmpty || next == .all ? .all : next
+    }
+
+    /// "All", or the chosen levels as a list in the interface language.
+    static func summary(_ shown: RuneLogLevelSet, language: RuneLanguage) -> String {
+        guard shown != .all else { return language.text(.logsLevelsAllShort) }
+        let names = levels.filter { shown.contains($0.0) }.map { language.text($0.1) }
+        let formatter = ListFormatter()
+        formatter.locale = language.numberLocale
+        return formatter.string(from: names) ?? names.joined(separator: ", ")
     }
 }
