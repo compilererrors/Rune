@@ -2659,7 +2659,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(appKitPodTableSource.contains("headerView.frame = NSRect(x: 0, y: 0, width: 0, height: headerHeight)"))
         XCTAssertTrue(appKitPodTableSource.contains("let headerSize = NSSize(width: tableWidth, height: headerHeight)"))
         XCTAssertTrue(appKitPodTableSource.contains("return max(minimumContentWidth, viewportWidth.rounded(.toNearestOrAwayFromZero))"))
-        XCTAssertTrue(appKitPodTableSource.contains("final class RuneAppKitResourceListScrollView: NSScrollView"))
+        XCTAssertTrue(appKitPodTableSource.contains("final class RuneAppKitResourceListScrollView: RuneScrollView"))
         XCTAssertTrue(appKitPodTableSource.contains("override func setFrameSize(_ newSize: NSSize)"))
         XCTAssertTrue(appKitPodTableSource.contains("override func setBoundsSize(_ newSize: NSSize)"))
         XCTAssertTrue(appKitPodTableSource.contains("override func viewWillStartLiveResize()"))

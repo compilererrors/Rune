@@ -6004,7 +6004,7 @@ final class RuneHorizontalTableOverflowIndicatorView: NSView {
 }
 
 @MainActor
-final class RuneAppKitResourceListScrollView: NSScrollView {
+final class RuneAppKitResourceListScrollView: RuneScrollView {
     var onVisibleWidthChanged: (() -> Void)?
 
     override func scrollWheel(with event: NSEvent) {

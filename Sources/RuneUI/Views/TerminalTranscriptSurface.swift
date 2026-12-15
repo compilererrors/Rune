@@ -567,7 +567,7 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView(frame: .zero)
+        let scrollView = RuneScrollView(frame: .zero)
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
@@ -896,6 +896,28 @@ private final class TerminalTranscriptInteractionTextView: NSTextView, RuneKeybo
 
     override var acceptsFirstResponder: Bool {
         true
+    }
+
+    override func resetCursorRects() {
+        if !resetTextCursorRectsAroundScrollers() {
+            super.resetCursorRects()
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !isPointerOverReachableScroller(event) else {
+            NSCursor.arrow.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard !isPointerOverReachableScroller(event) else {
+            NSCursor.arrow.set()
+            return
+        }
+        super.cursorUpdate(with: event)
     }
 
     override func keyDown(with event: NSEvent) {

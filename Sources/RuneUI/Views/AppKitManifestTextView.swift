@@ -225,7 +225,7 @@ final class ManifestTextClipView: NSClipView {
     }
 }
 
-final class ManifestTextScrollView: NSScrollView {
+final class ManifestTextScrollView: RuneScrollView {
     let lineNumberGutterView = YAMLLineNumberGutterOverlayView(frame: .zero)
     private weak var manifestTextView: PlainManifestTextView?
 
@@ -381,6 +381,28 @@ final class YAMLLineNumberGutterOverlayView: NSView {
 private final class PlainManifestTextView: NSTextView {
     private static let yamlIndentWidth = 2
     private static let largeDocumentRenderPadding = 8_000
+
+    override func resetCursorRects() {
+        if !resetTextCursorRectsAroundScrollers() {
+            super.resetCursorRects()
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !isPointerOverReachableScroller(event) else {
+            NSCursor.arrow.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard !isPointerOverReachableScroller(event) else {
+            NSCursor.arrow.set()
+            return
+        }
+        super.cursorUpdate(with: event)
+    }
 
     private struct DocumentLineMetrics {
         let lineCount: Int
