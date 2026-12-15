@@ -102,7 +102,7 @@
   "settingsSafety": "Biztonság",
   "settingsSafetySubtitle": "Megerősítés írási műveletek és visszagörgetések előtt.",
   "settingsShowDemoClusterContext": "Bemutató klaszter kontextusának megjelenítése",
-  "settingsShowDemoClusterContextHelp": "Hozzáadja a rune-demo kontextust a listához, és elérhetővé teszi a bemutató műveletet a Rune menüben képernyőképekhez és az első kipróbáláshoz. Nem indít kiszolgálót, és nem futtat erőforrásokat a háttérben.",
+  "settingsShowDemoClusterContextHelp": "Hozzáadja a rune-demo kontextust a listához, és elérhetővé teszi a bemutató műveletet a Klaszter menüben képernyőképekhez és az első kipróbáláshoz. Nem indít kiszolgálót, és nem futtat erőforrásokat a háttérben.",
   "settingsShowHoverTooltips": "Súgószövegek a mutató alatt",
   "settingsShowHoverTooltipsHelp": "Rövid magyarázatot mutat, amikor a mutató kevésbé egyértelmű címkék, lapok és vezérlők, például a Cluster Signals fölött áll. Kapcsolja ki, ha zavarják a súgószövegek.",
   "settingsShowResourceTableScrollEdgeGlow": "Fény a táblázatok szélén",

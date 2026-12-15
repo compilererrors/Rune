@@ -102,7 +102,7 @@
   "settingsSafety": "Bezpečnosť",
   "settingsSafetySubtitle": "Potvrdzovanie zápisov a rollbackov.",
   "settingsShowDemoClusterContext": "Zobrazovať kontext ukážkového klastra",
-  "settingsShowDemoClusterContextHelp": "Pridá rune-demo do zoznamu kontextov a ponechá ukážkovú akciu v ponuke Rune dostupnú pre snímky obrazovky a prvé vyskúšanie. Nespúšťa žiadny server ani neudržiava prostriedky na pozadí.",
+  "settingsShowDemoClusterContextHelp": "Pridá rune-demo do zoznamu kontextov a ponechá ukážkovú akciu v ponuke Klaster dostupnú pre snímky obrazovky a prvé vyskúšanie. Nespúšťa žiadny server ani neudržiava prostriedky na pozadí.",
   "settingsShowHoverTooltips": "Zobrazovať tipy pri ukazovateli",
   "settingsShowHoverTooltipsHelp": "Zobrazuje krátke vysvetlenia, keď ukazovateľ spočinie na menej zrejmých menovkách, kartách a ovládacích prvkoch, napríklad Cluster Signals. Ak tipy prekážajú, vypnite ich.",
   "settingsShowResourceTableScrollEdgeGlow": "Zobrazovať žiaru na okrajoch tabuliek",

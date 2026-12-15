@@ -102,7 +102,7 @@
   "settingsSafety": "Sikkerhed",
   "settingsSafetySubtitle": "Bekræftelser ved skrivninger og rollbacks.",
   "settingsShowDemoClusterContext": "Vis demoklyngens kontekst",
-  "settingsShowDemoClusterContextHelp": "Føjer rune-demo til kontekstlisten og holder demohandlingen i Rune-menuen tilgængelig til skærmbilleder og en første afprøvning. Starter ingen server og holder ingen ressourcer kørende i baggrunden.",
+  "settingsShowDemoClusterContextHelp": "Føjer rune-demo til kontekstlisten og holder demohandlingen i menuen Klynge tilgængelig til skærmbilleder og en første afprøvning. Starter ingen server og holder ingen ressourcer kørende i baggrunden.",
   "settingsShowHoverTooltips": "Vis hjælpetekster ved markøren",
   "settingsShowHoverTooltipsHelp": "Viser korte forklaringer, når markøren hviler på mindre oplagte etiketter, faner og betjeningselementer som Cluster Signals. Slå fra, hvis hjælpeteksterne er i vejen.",
   "settingsShowResourceTableScrollEdgeGlow": "Vis glød ved tabelkanterne",

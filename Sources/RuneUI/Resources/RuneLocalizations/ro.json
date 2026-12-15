@@ -102,7 +102,7 @@
   "settingsSafety": "Siguranță",
   "settingsSafetySubtitle": "Confirmări pentru scrieri și rollback-uri.",
   "settingsShowDemoClusterContext": "Afișează contextul clusterului demonstrativ",
-  "settingsShowDemoClusterContextHelp": "Adaugă rune-demo în lista de contexte și păstrează disponibilă acțiunea demonstrativă din meniul Rune pentru capturi de ecran și o primă încercare. Nu pornește niciun server și nu ține resurse active în fundal.",
+  "settingsShowDemoClusterContextHelp": "Adaugă rune-demo în lista de contexte și păstrează disponibilă acțiunea demonstrativă din meniul Cluster pentru capturi de ecran și o primă încercare. Nu pornește niciun server și nu ține resurse active în fundal.",
   "settingsShowHoverTooltips": "Afișează sfaturi la trecerea cursorului",
   "settingsShowHoverTooltipsHelp": "Afișează explicații scurte când cursorul stă pe etichete, file și comenzi mai puțin evidente, cum ar fi Cluster Signals. Dezactivați dacă sfaturile vă deranjează.",
   "settingsShowResourceTableScrollEdgeGlow": "Strălucire la marginile tabelelor",

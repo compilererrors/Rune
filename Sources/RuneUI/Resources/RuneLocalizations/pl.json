@@ -102,7 +102,7 @@
   "settingsSafety": "Bezpieczeństwo",
   "settingsSafetySubtitle": "Potwierdzenia zapisów i wycofań.",
   "settingsShowDemoClusterContext": "Pokazuj kontekst klastra demonstracyjnego",
-  "settingsShowDemoClusterContextHelp": "Dodaje rune-demo do listy kontekstów i pozostawia akcję demo w menu Rune na potrzeby zrzutów ekranu i pierwszego wypróbowania. Nie uruchamia serwera ani nie utrzymuje zasobów w tle.",
+  "settingsShowDemoClusterContextHelp": "Dodaje rune-demo do listy kontekstów i pozostawia akcję demo w menu Klaster na potrzeby zrzutów ekranu i pierwszego wypróbowania. Nie uruchamia serwera ani nie utrzymuje zasobów w tle.",
   "settingsShowHoverTooltips": "Pokazuj podpowiedzi po najechaniu",
   "settingsShowHoverTooltipsHelp": "Pokazuje krótkie objaśnienia po najechaniu wskaźnikiem na mniej oczywiste etykiety, karty i elementy sterujące, takie jak Cluster Signals. Wyłącz, jeśli podpowiedzi przeszkadzają.",
   "settingsShowResourceTableScrollEdgeGlow": "Pokazuj poświatę na krawędziach tabel",

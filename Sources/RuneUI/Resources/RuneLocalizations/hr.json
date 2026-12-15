@@ -102,7 +102,7 @@
   "settingsSafety": "Sigurnost",
   "settingsSafetySubtitle": "Potvrde za upisivanja i vraćanja.",
   "settingsShowDemoClusterContext": "Prikaži kontekst pokaznog klastera",
-  "settingsShowDemoClusterContextHelp": "Dodaje rune-demo na popis konteksta i ostavlja pokaznu radnju u izborniku Rune dostupnom za snimke zaslona i prvo isprobavanje. Ne pokreće poslužitelj niti drži resurse aktivnima u pozadini.",
+  "settingsShowDemoClusterContextHelp": "Dodaje rune-demo na popis konteksta i ostavlja pokaznu radnju u izborniku Klaster dostupnom za snimke zaslona i prvo isprobavanje. Ne pokreće poslužitelj niti drži resurse aktivnima u pozadini.",
   "settingsShowHoverTooltips": "Prikaži savjete pod pokazivačem",
   "settingsShowHoverTooltipsHelp": "Prikazuje kratka objašnjenja kad je pokazivač na manje očitim oznakama, karticama i kontrolama, poput Cluster Signals. Isključite ako vam savjeti smetaju.",
   "settingsShowResourceTableScrollEdgeGlow": "Prikaži sjaj na rubovima tablica",

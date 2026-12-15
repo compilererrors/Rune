@@ -102,7 +102,7 @@
   "settingsSafety": "Safety",
   "settingsSafetySubtitle": "Write and rollback confirmation behavior.",
   "settingsShowDemoClusterContext": "Show demo cluster context",
-  "settingsShowDemoClusterContextHelp": "Adds rune-demo to the context list and keeps the Rune menu demo action available for screenshots and first-run evaluation. It does not start a server or keep background resources alive.",
+  "settingsShowDemoClusterContextHelp": "Adds rune-demo to the context list and keeps the demo action in the Cluster menu available for screenshots and first-run evaluation. It does not start a server or keep background resources alive.",
   "settingsShowHoverTooltips": "Show hover tooltips",
   "settingsShowHoverTooltipsHelp": "Shows short native hover explanations for less obvious labels, tabs, and controls such as Cluster Signals. Turn this off if tooltips get in the way.",
   "settingsShowResourceTableScrollEdgeGlow": "Show table scroll-edge glow",

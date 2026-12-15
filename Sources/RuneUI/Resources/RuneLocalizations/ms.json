@@ -102,7 +102,7 @@
   "settingsSafety": "Keselamatan",
   "settingsSafetySubtitle": "Pengesahan untuk penulisan dan rollback.",
   "settingsShowDemoClusterContext": "Tunjukkan konteks kluster demo",
-  "settingsShowDemoClusterContextHelp": "Menambah rune-demo pada senarai konteks dan mengekalkan tindakan demo dalam menu Rune untuk tangkapan skrin dan percubaan pertama. Tidak memulakan pelayan atau menjalankan sumber di latar belakang.",
+  "settingsShowDemoClusterContextHelp": "Menambah rune-demo pada senarai konteks dan mengekalkan tindakan demo dalam menu Kluster untuk tangkapan skrin dan percubaan pertama. Tidak memulakan pelayan atau menjalankan sumber di latar belakang.",
   "settingsShowHoverTooltips": "Tunjukkan petua apabila dihalakan",
   "settingsShowHoverTooltipsHelp": "Menunjukkan penerangan ringkas apabila penuding berada di atas label, tab dan kawalan yang kurang jelas seperti Cluster Signals. Matikan jika petua mengganggu.",
   "settingsShowResourceTableScrollEdgeGlow": "Tunjukkan cahaya di tepi jadual",

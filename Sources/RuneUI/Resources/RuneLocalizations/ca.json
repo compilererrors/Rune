@@ -102,7 +102,7 @@
   "settingsSafety": "Seguretat",
   "settingsSafetySubtitle": "Confirmacions per a escriptures i rollbacks.",
   "settingsShowDemoClusterContext": "Mostra el context del clúster de demostració",
-  "settingsShowDemoClusterContextHelp": "Afegeix rune-demo a la llista de contextos i manté disponible l'acció de demostració del menú del Rune per a captures de pantalla i una primera prova. No inicia cap servidor ni manté recursos actius en segon pla.",
+  "settingsShowDemoClusterContextHelp": "Afegeix rune-demo a la llista de contextos i manté disponible l'acció de demostració del menú Clúster per a captures de pantalla i una primera prova. No inicia cap servidor ni manté recursos actius en segon pla.",
   "settingsShowHoverTooltips": "Mostra consells en passar el punter",
   "settingsShowHoverTooltipsHelp": "Mostra breus explicacions quan el punter és sobre etiquetes, pestanyes i controls poc evidents, com Cluster Signals. Desactiva-ho si els consells molesten.",
   "settingsShowResourceTableScrollEdgeGlow": "Mostra una lluïssor a les vores de les taules",

@@ -102,7 +102,7 @@
   "settingsSafety": "Sécurité",
   "settingsSafetySubtitle": "Confirmations pour les écritures et les rollbacks.",
   "settingsShowDemoClusterContext": "Afficher le contexte du cluster de démonstration",
-  "settingsShowDemoClusterContextHelp": "Ajoute rune-demo à la liste des contextes et garde l'action de démonstration du menu Rune disponible pour les captures d'écran et un premier essai. Ne démarre aucun serveur et ne garde aucune ressource active en arrière-plan.",
+  "settingsShowDemoClusterContextHelp": "Ajoute rune-demo à la liste des contextes et garde l'action de démonstration du menu Cluster disponible pour les captures d'écran et un premier essai. Ne démarre aucun serveur et ne garde aucune ressource active en arrière-plan.",
   "settingsShowHoverTooltips": "Afficher les infobulles au survol",
   "settingsShowHoverTooltipsHelp": "Affiche de courtes explications au survol des libellés, onglets et commandes moins évidents, comme Cluster Signals. Désactivez-les si elles vous gênent.",
   "settingsShowResourceTableScrollEdgeGlow": "Afficher une lueur aux bords des tableaux",

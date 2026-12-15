@@ -102,7 +102,7 @@
   "settingsSafety": "Keamanan",
   "settingsSafetySubtitle": "Konfirmasi untuk penulisan dan rollback.",
   "settingsShowDemoClusterContext": "Tampilkan konteks kluster demo",
-  "settingsShowDemoClusterContextHelp": "Menambahkan rune-demo ke daftar konteks dan menjaga tindakan demo di menu Rune tetap tersedia untuk tangkapan layar dan percobaan pertama. Tidak memulai server atau menjalankan sumber daya di latar belakang.",
+  "settingsShowDemoClusterContextHelp": "Menambahkan rune-demo ke daftar konteks dan menjaga tindakan demo di menu Kluster tetap tersedia untuk tangkapan layar dan percobaan pertama. Tidak memulai server atau menjalankan sumber daya di latar belakang.",
   "settingsShowHoverTooltips": "Tampilkan tip saat penunjuk diarahkan",
   "settingsShowHoverTooltipsHelp": "Menampilkan penjelasan singkat saat penunjuk berada di atas label, tab, dan kontrol yang kurang jelas, seperti Cluster Signals. Matikan jika tip mengganggu.",
   "settingsShowResourceTableScrollEdgeGlow": "Tampilkan cahaya di tepi tabel",

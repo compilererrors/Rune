@@ -102,7 +102,7 @@
   "settingsSafety": "Turvallisuus",
   "settingsSafetySubtitle": "Kirjoitusten ja palautusten vahvistukset.",
   "settingsShowDemoClusterContext": "Näytä demoklusterin konteksti",
-  "settingsShowDemoClusterContextHelp": "Lisää kontekstin rune-demo kontekstiluetteloon ja pitää Rune-valikon demotoiminnon käytettävissä kuvakaappauksia ja ensimmäistä kokeilua varten. Ei käynnistä palvelinta eikä pidä resursseja käynnissä taustalla.",
+  "settingsShowDemoClusterContextHelp": "Lisää kontekstin rune-demo kontekstiluetteloon ja pitää Klusteri-valikon demotoiminnon käytettävissä kuvakaappauksia ja ensimmäistä kokeilua varten. Ei käynnistä palvelinta eikä pidä resursseja käynnissä taustalla.",
   "settingsShowHoverTooltips": "Näytä vihjeet osoittimen kohdalla",
   "settingsShowHoverTooltipsHelp": "Näyttää lyhyet selitykset, kun osoitin on vähemmän ilmeisten nimiöiden, välilehtien ja säätimien, kuten Cluster Signalsin, päällä. Laita tämä pois päältä, jos vihjeet häiritsevät.",
   "settingsShowResourceTableScrollEdgeGlow": "Näytä hehku taulukon reunoilla",

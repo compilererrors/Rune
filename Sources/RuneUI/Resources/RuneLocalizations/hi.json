@@ -102,7 +102,7 @@
   "settingsSafety": "सुरक्षा",
   "settingsSafetySubtitle": "बदलाव लिखने और rollback की पुष्टि।",
   "settingsShowDemoClusterContext": "डेमो क्लस्टर का कॉन्टेक्स्ट दिखाएँ",
-  "settingsShowDemoClusterContextHelp": "कॉन्टेक्स्ट सूची में rune-demo जोड़ता है और स्क्रीनशॉट व पहली बार आज़माने के लिए Rune मेनू का डेमो ऐक्शन उपलब्ध रखता है। यह कोई सर्वर शुरू नहीं करता और बैकग्राउंड में कोई रिसोर्स चालू नहीं रखता।",
+  "settingsShowDemoClusterContextHelp": "कॉन्टेक्स्ट सूची में rune-demo जोड़ता है और स्क्रीनशॉट व पहली बार आज़माने के लिए क्लस्टर मेनू का डेमो ऐक्शन उपलब्ध रखता है। यह कोई सर्वर शुरू नहीं करता और बैकग्राउंड में कोई रिसोर्स चालू नहीं रखता।",
   "settingsShowHoverTooltips": "होवर टूलटिप दिखाएँ",
   "settingsShowHoverTooltipsHelp": "कम स्पष्ट लेबल, टैब और कंट्रोल (जैसे Cluster Signals) पर पॉइंटर रखने पर छोटी व्याख्या दिखाता है। टूलटिप बाधा बनें तो इसे बंद करें।",
   "settingsShowResourceTableScrollEdgeGlow": "टेबल के स्क्रॉल किनारों पर ग्लो दिखाएँ",

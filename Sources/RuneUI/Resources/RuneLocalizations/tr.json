@@ -102,7 +102,7 @@
   "settingsSafety": "Güvenlik",
   "settingsSafetySubtitle": "Yazma ve geri alma işlemleri için onaylar.",
   "settingsShowDemoClusterContext": "Demo kümesi bağlamını göster",
-  "settingsShowDemoClusterContextHelp": "rune-demo'yu bağlam listesine ekler ve ekran görüntüleri ile ilk deneme için Rune menüsündeki demo eylemini kullanılabilir tutar. Sunucu başlatmaz ve arka planda kaynak çalıştırmaz.",
+  "settingsShowDemoClusterContextHelp": "rune-demo'yu bağlam listesine ekler ve ekran görüntüleri ile ilk deneme için Küme menüsündeki demo eylemini kullanılabilir tutar. Sunucu başlatmaz ve arka planda kaynak çalıştırmaz.",
   "settingsShowHoverTooltips": "Üzerine gelince ipuçlarını göster",
   "settingsShowHoverTooltipsHelp": "Cluster Signals gibi daha az belirgin etiket, sekme ve denetimlerin üzerine gelindiğinde kısa açıklamalar gösterir. İpuçları rahatsız ederse kapatın.",
   "settingsShowResourceTableScrollEdgeGlow": "Tablo kenarlarında parıltı göster",

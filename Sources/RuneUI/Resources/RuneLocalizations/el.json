@@ -102,7 +102,7 @@
   "settingsSafety": "Ασφάλεια",
   "settingsSafetySubtitle": "Επιβεβαιώσεις για εγγραφές και rollbacks.",
   "settingsShowDemoClusterContext": "Εμφάνιση context του cluster επίδειξης",
-  "settingsShowDemoClusterContextHelp": "Προσθέτει το rune-demo στη λίστα contexts και κρατά διαθέσιμη την ενέργεια επίδειξης στο μενού Rune για στιγμιότυπα οθόνης και μια πρώτη δοκιμή. Δεν ξεκινά διακομιστή ούτε κρατά πόρους ενεργούς στο παρασκήνιο.",
+  "settingsShowDemoClusterContextHelp": "Προσθέτει το rune-demo στη λίστα contexts και κρατά διαθέσιμη την ενέργεια επίδειξης στο μενού Cluster για στιγμιότυπα οθόνης και μια πρώτη δοκιμή. Δεν ξεκινά διακομιστή ούτε κρατά πόρους ενεργούς στο παρασκήνιο.",
   "settingsShowHoverTooltips": "Εμφάνιση συμβουλών στον δείκτη",
   "settingsShowHoverTooltipsHelp": "Εμφανίζει σύντομες εξηγήσεις όταν ο δείκτης βρίσκεται πάνω σε λιγότερο προφανείς ετικέτες, καρτέλες και στοιχεία ελέγχου, όπως το Cluster Signals. Απενεργοποιήστε το αν οι συμβουλές σας ενοχλούν.",
   "settingsShowResourceTableScrollEdgeGlow": "Λάμψη στις άκρες των πινάκων",

@@ -102,7 +102,7 @@
   "settingsSafety": "安全性",
   "settingsSafetySubtitle": "書き込みとロールバックの確認方法。",
   "settingsShowDemoClusterContext": "デモクラスタのコンテキストを表示",
-  "settingsShowDemoClusterContextHelp": "rune-demo をコンテキストリストに追加し、スクリーンショットや最初のお試し用に Rune メニューのデモ操作を使えるようにします。サーバを起動したり、バックグラウンドでリソースを動かし続けたりはしません。",
+  "settingsShowDemoClusterContextHelp": "rune-demo をコンテキストリストに追加し、スクリーンショットや最初のお試し用に クラスタメニューのデモ操作を使えるようにします。サーバを起動したり、バックグラウンドでリソースを動かし続けたりはしません。",
   "settingsShowHoverTooltips": "ポインタを置いたときにヒントを表示",
   "settingsShowHoverTooltipsHelp": "Cluster Signals など、わかりにくいラベル、タブ、コントロールにポインタを置くと短い説明を表示します。ヒントが邪魔な場合はオフにしてください。",
   "settingsShowResourceTableScrollEdgeGlow": "テーブルのスクロール端を光らせる",

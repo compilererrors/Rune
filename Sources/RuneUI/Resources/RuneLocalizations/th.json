@@ -102,7 +102,7 @@
   "settingsSafety": "ความปลอดภัย",
   "settingsSafetySubtitle": "การยืนยันสำหรับการเขียนและการ rollback",
   "settingsShowDemoClusterContext": "แสดงบริบทของคลัสเตอร์สาธิต",
-  "settingsShowDemoClusterContextHelp": "เพิ่ม rune-demo ลงในรายการบริบทและคงการทำงานสาธิตในเมนู Rune ไว้สำหรับภาพหน้าจอและการลองใช้ครั้งแรก ไม่เริ่มเซิร์ฟเวอร์หรือเปิดทรัพยากรไว้เบื้องหลัง",
+  "settingsShowDemoClusterContextHelp": "เพิ่ม rune-demo ลงในรายการบริบทและคงการทำงานสาธิตในเมนูคลัสเตอร์ ไว้สำหรับภาพหน้าจอและการลองใช้ครั้งแรก ไม่เริ่มเซิร์ฟเวอร์หรือเปิดทรัพยากรไว้เบื้องหลัง",
   "settingsShowHoverTooltips": "แสดงคำแนะนำเมื่อชี้",
   "settingsShowHoverTooltipsHelp": "แสดงคำอธิบายสั้นๆ เมื่อตัวชี้อยู่บนป้ายกำกับ แท็บ และตัวควบคุมที่ไม่ชัดเจน เช่น Cluster Signals ปิดได้หากคำแนะนำรบกวน",
   "settingsShowResourceTableScrollEdgeGlow": "แสดงแสงที่ขอบตาราง",

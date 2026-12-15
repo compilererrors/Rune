@@ -102,7 +102,7 @@
   "settingsSafety": "安全",
   "settingsSafetySubtitle": "寫入與回滾的確認方式。",
   "settingsShowDemoClusterContext": "顯示示範叢集情境",
-  "settingsShowDemoClusterContextHelp": "將 rune-demo 加入情境列表，並保留 Rune 選單中的示範動作，方便截圖和首次試用。不會啟動伺服器，也不會在背景保留資源。",
+  "settingsShowDemoClusterContextHelp": "將 rune-demo 加入情境列表，並保留 「叢集」選單中的示範動作，方便截圖和首次試用。不會啟動伺服器，也不會在背景保留資源。",
   "settingsShowHoverTooltips": "顯示游標停留提示",
   "settingsShowHoverTooltipsHelp": "指標停留在較不明顯的標籤、標籤頁和控制項（例如 Cluster Signals）上時顯示簡短說明。如果提示造成干擾，可以關閉。",
   "settingsShowResourceTableScrollEdgeGlow": "顯示表格捲動邊緣光暈",

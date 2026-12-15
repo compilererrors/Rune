@@ -102,7 +102,7 @@
   "settingsSafety": "Segurança",
   "settingsSafetySubtitle": "Confirmações para gravações e rollbacks.",
   "settingsShowDemoClusterContext": "Mostrar o contexto do cluster de demonstração",
-  "settingsShowDemoClusterContextHelp": "Adiciona rune-demo à lista de contextos e mantém a ação de demonstração do menu do Rune disponível para capturas de tela e um primeiro teste. Não inicia servidor nem mantém recursos ativos em segundo plano.",
+  "settingsShowDemoClusterContextHelp": "Adiciona rune-demo à lista de contextos e mantém a ação de demonstração do menu Cluster disponível para capturas de tela e um primeiro teste. Não inicia servidor nem mantém recursos ativos em segundo plano.",
   "settingsShowHoverTooltips": "Mostrar dicas ao passar o ponteiro",
   "settingsShowHoverTooltipsHelp": "Mostra explicações curtas ao passar o ponteiro sobre rótulos, abas e controles menos óbvios, como Cluster Signals. Desative se as dicas atrapalharem.",
   "settingsShowResourceTableScrollEdgeGlow": "Mostrar brilho nas bordas das tabelas",

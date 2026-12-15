@@ -102,7 +102,7 @@
   "settingsSafety": "안전",
   "settingsSafetySubtitle": "쓰기 및 롤백 확인 방식.",
   "settingsShowDemoClusterContext": "데모 클러스터 컨텍스트 보기",
-  "settingsShowDemoClusterContextHelp": "컨텍스트 목록에 rune-demo를 추가하고, 스크린샷과 처음 사용해 볼 때를 위해 Rune 메뉴의 데모 동작을 유지합니다. 서버를 시작하거나 백그라운드에서 리소스를 유지하지 않습니다.",
+  "settingsShowDemoClusterContextHelp": "컨텍스트 목록에 rune-demo를 추가하고, 스크린샷과 처음 사용해 볼 때를 위해 클러스터 메뉴의 데모 동작을 유지합니다. 서버를 시작하거나 백그라운드에서 리소스를 유지하지 않습니다.",
   "settingsShowHoverTooltips": "포인터를 올리면 도움말 보기",
   "settingsShowHoverTooltipsHelp": "Cluster Signals처럼 덜 분명한 레이블, 탭, 컨트롤에 포인터를 올리면 짧은 설명을 보여 줍니다. 방해가 되면 끄십시오.",
   "settingsShowResourceTableScrollEdgeGlow": "표 스크롤 가장자리 빛 효과 보기",

@@ -102,7 +102,7 @@
   "settingsSafety": "Безпека",
   "settingsSafetySubtitle": "Підтвердження записів і відкатів.",
   "settingsShowDemoClusterContext": "Показувати контекст демокластера",
-  "settingsShowDemoClusterContextHelp": "Додає rune-demo до списку контекстів і залишає дію демо в меню Rune доступною для знімків екрана й першого знайомства. Не запускає сервер і не тримає ресурси у фоні.",
+  "settingsShowDemoClusterContextHelp": "Додає rune-demo до списку контекстів і залишає дію демо в меню «Кластер» доступною для знімків екрана й першого знайомства. Не запускає сервер і не тримає ресурси у фоні.",
   "settingsShowHoverTooltips": "Показувати підказки під вказівником",
   "settingsShowHoverTooltipsHelp": "Показує короткі пояснення, коли вказівник наведено на менш очевидні мітки, вкладки й елементи керування, як-от Cluster Signals. Вимкніть, якщо підказки заважають.",
   "settingsShowResourceTableScrollEdgeGlow": "Показувати світіння на краях таблиць",

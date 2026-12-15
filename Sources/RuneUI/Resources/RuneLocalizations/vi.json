@@ -102,7 +102,7 @@
   "settingsSafety": "An toàn",
   "settingsSafetySubtitle": "Xác nhận khi ghi và rollback.",
   "settingsShowDemoClusterContext": "Hiển thị ngữ cảnh cụm demo",
-  "settingsShowDemoClusterContextHelp": "Thêm rune-demo vào danh sách ngữ cảnh và giữ thao tác demo trong menu Rune để chụp màn hình và dùng thử lần đầu. Không khởi động máy chủ hay giữ tài nguyên chạy nền.",
+  "settingsShowDemoClusterContextHelp": "Thêm rune-demo vào danh sách ngữ cảnh và giữ thao tác demo trong menu Cụm để chụp màn hình và dùng thử lần đầu. Không khởi động máy chủ hay giữ tài nguyên chạy nền.",
   "settingsShowHoverTooltips": "Hiển thị gợi ý khi di con trỏ",
   "settingsShowHoverTooltipsHelp": "Hiển thị giải thích ngắn khi con trỏ dừng trên nhãn, tab và điều khiển khó hiểu hơn như Cluster Signals. Tắt nếu gợi ý gây vướng.",
   "settingsShowResourceTableScrollEdgeGlow": "Hiển thị ánh sáng ở mép bảng",

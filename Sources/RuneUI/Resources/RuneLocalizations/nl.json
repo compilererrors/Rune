@@ -102,7 +102,7 @@
   "settingsSafety": "Veiligheid",
   "settingsSafetySubtitle": "Bevestigingen voor schrijfacties en rollbacks.",
   "settingsShowDemoClusterContext": "Toon context van democluster",
-  "settingsShowDemoClusterContextHelp": "Voegt rune-demo toe aan de contextlijst en houdt de demo-actie in het Rune-menu beschikbaar voor schermafbeeldingen en een eerste kennismaking. Start geen server en houdt geen bronnen actief op de achtergrond.",
+  "settingsShowDemoClusterContextHelp": "Voegt rune-demo toe aan de contextlijst en houdt de demo-actie in het Cluster-menu beschikbaar voor schermafbeeldingen en een eerste kennismaking. Start geen server en houdt geen bronnen actief op de achtergrond.",
   "settingsShowHoverTooltips": "Toon hulplabels bij aanwijzen",
   "settingsShowHoverTooltipsHelp": "Toont korte uitleg wanneer de aanwijzer op minder duidelijke labels, tabbladen en regelaars staat, zoals Cluster Signals. Zet dit uit als de hulplabels in de weg zitten.",
   "settingsShowResourceTableScrollEdgeGlow": "Toon gloed aan tabelranden",

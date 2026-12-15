@@ -102,7 +102,7 @@
   "settingsSafety": "安全",
   "settingsSafetySubtitle": "写入和回滚的确认方式。",
   "settingsShowDemoClusterContext": "显示演示集群上下文",
-  "settingsShowDemoClusterContextHelp": "将 rune-demo 添加到上下文列表，并保留 Rune 菜单中的演示操作，便于截图和首次试用。不会启动服务器，也不会在后台保留资源。",
+  "settingsShowDemoClusterContextHelp": "将 rune-demo 添加到上下文列表，并保留 “集群”菜单中的演示操作，便于截图和首次试用。不会启动服务器，也不会在后台保留资源。",
   "settingsShowHoverTooltips": "显示悬停提示",
   "settingsShowHoverTooltipsHelp": "指针悬停在不太明显的标签、标签页和控件（例如 Cluster Signals）上时显示简短说明。如果提示碍事，可以关闭。",
   "settingsShowResourceTableScrollEdgeGlow": "显示表格滚动边缘光晕",
