@@ -11,13 +11,23 @@ import XCTest
 final class LogsTabLayoutLoopTests: XCTestCase {
     func testLogsTabWithALongLogLaysOutWithoutLooping() async throws {
         let defaults = UserDefaults.standard
-        let savedAppState = defaults.object(forKey: RuneSettingsKeys.saveLastAppState)
-        defaults.set(false, forKey: RuneSettingsKeys.saveLastAppState)
+        // A wide inspector, so the log's lines fit; the width otherwise comes
+        // from whatever an earlier test left in the shared defaults.
+        let pinned: [String: Any] = [
+            RuneSettingsKeys.saveLastAppState: false,
+            RuneSettingsKeys.layoutDetailWidth: 640.0
+        ]
+        let saved = pinned.keys.map { ($0, defaults.object(forKey: $0)) }
+        for (key, value) in pinned {
+            defaults.set(value, forKey: key)
+        }
         defer {
-            if let savedAppState {
-                defaults.set(savedAppState, forKey: RuneSettingsKeys.saveLastAppState)
-            } else {
-                defaults.removeObject(forKey: RuneSettingsKeys.saveLastAppState)
+            for (key, value) in saved {
+                if let value {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
             }
         }
 

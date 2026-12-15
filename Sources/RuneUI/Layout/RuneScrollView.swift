@@ -46,13 +46,9 @@ class RuneScrollView: NSScrollView {
 
     override func tile() {
         super.tile()
-        // Only when a scroller appears, goes or moves: tile runs on every
-        // layout pass, and the strips rarely change.
-        let strips = reachableScrollers.map(\.frame)
-        guard strips != trackedScrollerStrips else { return }
-        trackedScrollerStrips = strips
-        updateScrollerStripTrackingAreas()
-        guard let window else { return }
+        // Cursor rects follow the strips; only when a scroller appears, goes
+        // or moves, since tile runs on every layout pass.
+        guard syncScrollerStripTrackingAreas(), let window else { return }
         window.invalidateCursorRects(for: self)
         if let documentView {
             window.invalidateCursorRects(for: documentView)
@@ -68,18 +64,24 @@ class RuneScrollView: NSScrollView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        updateScrollerStripTrackingAreas()
+        syncScrollerStripTrackingAreas()
     }
 
     /// Tracks only the scroller strips, so the pointer moving over the
-    /// content costs nothing extra.
-    private func updateScrollerStripTrackingAreas() {
+    /// content costs nothing extra. AppKit asks for tracking areas again on
+    /// every scroll; they are rebuilt only when the strips changed. Returns
+    /// whether they did.
+    @discardableResult
+    private func syncScrollerStripTrackingAreas() -> Bool {
+        let strips = reachableScrollers.map(\.frame)
+        guard strips != trackedScrollerStrips || scrollerStripTrackingAreas.count != strips.count else { return false }
+        trackedScrollerStrips = strips
         for trackingArea in scrollerStripTrackingAreas {
             removeTrackingArea(trackingArea)
         }
-        scrollerStripTrackingAreas = reachableScrollers.map { scroller in
+        scrollerStripTrackingAreas = strips.map { strip in
             let trackingArea = NSTrackingArea(
-                rect: scroller.frame,
+                rect: strip,
                 options: [.mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow],
                 owner: self,
                 userInfo: nil
@@ -87,6 +89,7 @@ class RuneScrollView: NSScrollView {
             addTrackingArea(trackingArea)
             return trackingArea
         }
+        return true
     }
 
     private func isScrollerStripEvent(_ event: NSEvent) -> Bool {
