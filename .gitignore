@@ -25,7 +25,7 @@ test-reports/
 # Full UI smoke screenshot runs are local review artifacts. Only the
 # screenshots embedded in README.md are kept as narrow exceptions.
 assets/screenshot/ui/*
-!assets/screenshot/ui/3.0/
+!assets/screenshot/ui/3.3/
 
 # Local environment files.
 .env
