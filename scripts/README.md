@@ -20,6 +20,19 @@ Open it with:
 open dist/Rune.app
 ```
 
+## Homebrew cask
+
+`update-homebrew-cask.sh` points `Casks/rune.rb` at the latest published
+GitHub release. It downloads the release zip, checks it against the digest
+GitHub reports, and changes only the cask's version and sha256 lines.
+
+```bash
+scripts/update-homebrew-cask.sh --check
+scripts/update-homebrew-cask.sh
+```
+
+With `--check` it changes nothing and exits with 1 when the cask is behind.
+
 ## Process UI checks
 
 The process UI helper `rune-ui-smoke-ax.swift` also checks changes to Settings
