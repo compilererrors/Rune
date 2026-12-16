@@ -11,51 +11,11 @@ import XCTest
 @MainActor
 final class ScrollerReachTests: XCTestCase {
     func testFadedOverlayScrollersStillTakeTheClickInLogsAndLists() async throws {
-        let defaults = UserDefaults.standard
-        let savedAppState = defaults.object(forKey: RuneSettingsKeys.saveLastAppState)
-        defaults.set(false, forKey: RuneSettingsKeys.saveLastAppState)
-        defer {
-            if let savedAppState {
-                defaults.set(savedAppState, forKey: RuneSettingsKeys.saveLastAppState)
-            } else {
-                defaults.removeObject(forKey: RuneSettingsKeys.saveLastAppState)
-            }
-        }
+        try await Self.withAppStateSavingOff { try await checkFadedOverlayScrollers() }
+    }
 
-        let state = RuneAppState()
-        state.setContexts([KubeContext(name: "sample-cluster")])
-        state.selectedContext = KubeContext(name: "sample-cluster")
-        state.setNamespaces(["team-alpha"])
-        state.selectedNamespace = "team-alpha"
-        state.selectedSection = .workloads
-        let pods = (0..<50).map {
-            PodSummary(name: "sample-api-\($0)-7c9db", namespace: "team-alpha", status: "Running", ageDescription: "2h", containerNamesLine: "app")
-        }
-        state.setPods(pods)
-        state.selectedPod = pods[0]
-        state.setPodLogs((0..<2_000).map { "2026-01-01T10:00:00Z level=info message=\"request \($0)\"" }.joined(separator: "\n"))
-        let viewModel = RuneAppViewModel(state: state, bookmarkManager: .inMemory())
-        viewModel.isSidebarVisible = true
-        viewModel.isDetailPaneVisible = true
-
-        let host = NSHostingController(rootView: RuneRootView(
-            viewModel: viewModel,
-            onLayoutSnapshotChange: nil,
-            debugDisableBootstrap: true,
-            debugDisableLayoutPersistence: true,
-            initialPodInspectorTab: .logs
-        ))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1500, height: 900),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.isReleasedWhenClosed = false
-        host.sizingOptions = []
-        window.contentViewController = host
-        window.setContentSize(NSSize(width: 1500, height: 900))
-        window.makeKeyAndOrderFront(nil)
+    private func checkFadedOverlayScrollers() async throws {
+        let window = Self.makeLogWindow()
         defer { RuneTestWindow.close(window) }
 
         for _ in 0..<100 where Self.views(NSTextView.self, in: window.contentView).allSatisfy({ $0.string.count < 1_000 }) {
@@ -118,6 +78,113 @@ final class ScrollerReachTests: XCTestCase {
         scrollView.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
         scrollView.tile()
         XCTAssertTrue(scrollView.reachableScrollers.isEmpty, "a document that fits needs no scroller strip")
+    }
+
+    /// Scrolling a long log stays one cheap step at a time with the scroller
+    /// strips tracked: the tracking areas are never rebuilt while the content
+    /// scrolls, and deciding whether a click belongs to the scroller is
+    /// instant.
+    func testScrollingALogKeepsScrollerTrackingStillKPI() async throws {
+        try await Self.withAppStateSavingOff {
+            let window = Self.makeLogWindow()
+            defer { RuneTestWindow.close(window) }
+            for _ in 0..<100 where Self.views(NSTextView.self, in: window.contentView).allSatisfy({ $0.string.count < 1_000 }) {
+                Self.settle(window)
+            }
+            let logView = try XCTUnwrap(Self.views(NSTextView.self, in: window.contentView).first { $0.string.contains("request 1999") })
+            let scrollView = try XCTUnwrap(logView.enclosingScrollView as? RuneScrollView)
+            scrollView.scrollerStyle = .overlay
+            Self.settle(window)
+            let rebuildsBefore = scrollView.scrollerStripRebuildCountForTesting
+
+            let steps = 240
+            var samples: [Double] = []
+            samples.reserveCapacity(steps)
+            let clip = scrollView.contentView
+            let maxY = max(0, (scrollView.documentView?.frame.height ?? 0) - clip.bounds.height)
+            for step in 0..<steps {
+                let started = ContinuousClock.now
+                let y = min(maxY, CGFloat(step) * 42)
+                clip.scroll(to: NSPoint(x: 0, y: y))
+                scrollView.reflectScrolledClipView(clip)
+                window.displayIfNeeded()
+                samples.append(RuneBenchmarkRecord.seconds(started.duration(to: .now)))
+            }
+            RuneBenchmarkRecord.emit("scroller_reach_log_scroll_step", samplesSeconds: samples)
+            XCTAssertEqual(scrollView.scrollerStripRebuildCountForTesting, rebuildsBefore, "scrolling never rebuilds the scroller tracking")
+
+            let sorted = samples.sorted()
+            let p95 = sorted[Int(Double(sorted.count - 1) * 0.95)]
+            XCTAssertLessThan(p95 * 1000, 16.7, "KPI: a scroll step of a long log fits in a frame (p95 \(p95 * 1000) ms)")
+
+            let scroller = try XCTUnwrap(scrollView.verticalScroller)
+            let overScroller = scrollView.superview!.convert(scroller.convert(NSPoint(x: scroller.bounds.midX, y: scroller.bounds.midY), to: scrollView), from: scrollView)
+            let overText = scrollView.superview!.convert(NSPoint(x: scrollView.bounds.midX, y: scrollView.bounds.midY), from: scrollView)
+            var hitSamples: [Double] = []
+            for _ in 0..<20 {
+                let started = ContinuousClock.now
+                for index in 0..<1_000 {
+                    _ = scrollView.hitTest(index.isMultiple(of: 2) ? overScroller : overText)
+                }
+                hitSamples.append(RuneBenchmarkRecord.seconds(started.duration(to: .now)))
+            }
+            RuneBenchmarkRecord.emit("scroller_reach_hit_test", samplesSeconds: hitSamples, iterations: 1_000)
+            let hitMedian = hitSamples.sorted()[hitSamples.count / 2]
+            XCTAssertLessThan(hitMedian * 1000, 10, "KPI: 1,000 clicks are routed to the scroller or the text in under 10 ms (median \(hitMedian * 1000) ms)")
+        }
+    }
+
+    /// The real root view with a pod's long log in the inspector.
+    private static func makeLogWindow() -> NSWindow {
+        let state = RuneAppState()
+        state.setContexts([KubeContext(name: "sample-cluster")])
+        state.selectedContext = KubeContext(name: "sample-cluster")
+        state.setNamespaces(["team-alpha"])
+        state.selectedNamespace = "team-alpha"
+        state.selectedSection = .workloads
+        let pods = (0..<50).map {
+            PodSummary(name: "sample-api-\($0)-7c9db", namespace: "team-alpha", status: "Running", ageDescription: "2h", containerNamesLine: "app")
+        }
+        state.setPods(pods)
+        state.selectedPod = pods[0]
+        state.setPodLogs((0..<2_000).map { "2026-01-01T10:00:00Z level=info message=\"request \($0)\"" }.joined(separator: "\n"))
+        let viewModel = RuneAppViewModel(state: state, bookmarkManager: .inMemory())
+        viewModel.isSidebarVisible = true
+        viewModel.isDetailPaneVisible = true
+
+        let host = NSHostingController(rootView: RuneRootView(
+            viewModel: viewModel,
+            onLayoutSnapshotChange: nil,
+            debugDisableBootstrap: true,
+            debugDisableLayoutPersistence: true,
+            initialPodInspectorTab: .logs
+        ))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1500, height: 900),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        host.sizingOptions = []
+        window.contentViewController = host
+        window.setContentSize(NSSize(width: 1500, height: 900))
+        window.makeKeyAndOrderFront(nil)
+        return window
+    }
+
+    private static func withAppStateSavingOff<T>(_ body: () async throws -> T) async rethrows -> T {
+        let defaults = UserDefaults.standard
+        let savedAppState = defaults.object(forKey: RuneSettingsKeys.saveLastAppState)
+        defaults.set(false, forKey: RuneSettingsKeys.saveLastAppState)
+        defer {
+            if let savedAppState {
+                defaults.set(savedAppState, forKey: RuneSettingsKeys.saveLastAppState)
+            } else {
+                defaults.removeObject(forKey: RuneSettingsKeys.saveLastAppState)
+            }
+        }
+        return try await body()
     }
 
     private static func settle(_ window: NSWindow) {

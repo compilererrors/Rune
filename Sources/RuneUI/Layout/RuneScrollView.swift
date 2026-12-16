@@ -11,6 +11,7 @@ import AppKit
 class RuneScrollView: NSScrollView {
     private var scrollerStripTrackingAreas: [NSTrackingArea] = []
     private var trackedScrollerStrips: [NSRect] = []
+    private(set) var scrollerStripRebuildCountForTesting = 0
 
     /// Scrollers the pointer can use right now: shown, enabled and with
     /// content to scroll.
@@ -76,6 +77,7 @@ class RuneScrollView: NSScrollView {
         let strips = reachableScrollers.map(\.frame)
         guard strips != trackedScrollerStrips || scrollerStripTrackingAreas.count != strips.count else { return false }
         trackedScrollerStrips = strips
+        scrollerStripRebuildCountForTesting += 1
         for trackingArea in scrollerStripTrackingAreas {
             removeTrackingArea(trackingArea)
         }

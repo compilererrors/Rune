@@ -78,6 +78,8 @@ fast_kpi_filters=(
   "RuneDocumentFlowKPITests/testYAMLEditorTypingInALargeManifestKPI"
   "TextSizeChangeCostTests/testStepsOnALongLogStayInstant"
   "RuneScrollSmoothnessBenchmarkTests/testScrollingLargeTablesAndDocumentsStaysInsideFrameBudgetKPI"
+  "ScrollerReachTests/testScrollingALogKeepsScrollerTrackingStillKPI"
+  "ExecCredentialQualityGateTests/testWatchRenewalAfterHTTP401ReconnectsWithinKPI"
   "RuneResourceTableScaleBenchmarkTests/testLargePodTableMountFilterAndLiveResizeBenchmarkKPI"
   "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI"
   "RunePerformanceBenchmarksTests/testFakeRESTRapidViewSwitchBenchmarkKPI"

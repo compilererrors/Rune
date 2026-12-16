@@ -484,6 +484,59 @@ final class ExecCredentialQualityGateTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: counter, encoding: .utf8), "2", "The retry must use a fresh ExecCredential")
     }
 
+    /// A watch whose exec token was rotated is back at once: one plugin run
+    /// and one request more, not the reconnect backoff or the rest of the
+    /// cached token's lifetime.
+    func testWatchRenewalAfterHTTP401ReconnectsWithinKPI() async throws {
+        var samples: [Double] = []
+        for _ in 0..<8 {
+            let server = try await UnauthorizedThenSuccessServer.start(unauthorizedResponses: 1)
+            defer { server.stop() }
+            let (fixture, _) = try writeUnauthorizedFixture(server: server)
+            defer { fixture.remove() }
+
+            let started = ContinuousClock.now
+            let events = try await KubernetesRESTClient().watchCollection(
+                environment: ["KUBECONFIG": fixture.kubeconfig.path],
+                contextName: Fixture.contextName,
+                resource: "pods",
+                namespace: "synthetic-namespace",
+                resourceVersion: nil,
+                timeoutSeconds: 30,
+                includeConnectionEvent: true
+            )
+            var iterator = events.makeAsyncIterator()
+            let first = try await iterator.next()
+            let elapsed = started.duration(to: .now)
+            samples.append(Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
+
+            XCTAssertEqual(first?.type, .connected)
+            XCTAssertEqual(server.requestCount, 2)
+        }
+        Self.emitBenchmark("watch_credential_renewal_reconnect", samplesSeconds: samples)
+
+        let sorted = samples.sorted()
+        XCTAssertLessThan(sorted[sorted.count / 2], 0.5, "KPI: a rejected watch is back within half a second (median)")
+        XCTAssertLessThan(sorted[sorted.count - 1], 2, "KPI: no rejected watch takes two seconds to come back")
+    }
+
+    /// The `RUNE_BENCHMARK` record `scripts/compare-kpi-benchmarks.py` reads.
+    private static func emitBenchmark(_ name: String, samplesSeconds: [Double]) {
+        #if DEBUG
+        let configuration = "debug"
+        #else
+        let configuration = "release"
+        #endif
+        let record: [String: Any] = [
+            "name": name,
+            "samples_seconds": samplesSeconds.map { max($0, 1e-9) },
+            "iterations": 1,
+            "configuration": configuration,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else { return }
+        print("RUNE_BENCHMARK \(String(decoding: data, as: UTF8.self))")
+    }
+
     func testWatchWithAStaticTokenIsNotSentAgainAfterHTTP401() async throws {
         let server = try await UnauthorizedThenSuccessServer.start(unauthorizedResponses: .max)
         defer { server.stop() }
