@@ -461,6 +461,57 @@ final class ExecCredentialQualityGateTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: counter, encoding: .utf8), "2", "The retry must use a fresh ExecCredential")
     }
 
+    func testWatchRejectedWithHTTP401ReconnectsOnceWithARenewedExecCredential() async throws {
+        let server = try await UnauthorizedThenSuccessServer.start(unauthorizedResponses: 1)
+        defer { server.stop() }
+        let (fixture, counter) = try writeUnauthorizedFixture(server: server)
+        defer { fixture.remove() }
+
+        let events = try await KubernetesRESTClient().watchCollection(
+            environment: ["KUBECONFIG": fixture.kubeconfig.path],
+            contextName: Fixture.contextName,
+            resource: "pods",
+            namespace: "synthetic-namespace",
+            resourceVersion: nil,
+            timeoutSeconds: 30,
+            includeConnectionEvent: true
+        )
+        var iterator = events.makeAsyncIterator()
+        let first = try await iterator.next()
+
+        XCTAssertEqual(first?.type, .connected, "The watch connects with the renewed credential instead of failing")
+        XCTAssertEqual(server.requestCount, 2, "One 401, then one watch request with the renewed credential")
+        XCTAssertEqual(try String(contentsOf: counter, encoding: .utf8), "2", "The retry must use a fresh ExecCredential")
+    }
+
+    func testWatchWithAStaticTokenIsNotSentAgainAfterHTTP401() async throws {
+        let server = try await UnauthorizedThenSuccessServer.start(unauthorizedResponses: .max)
+        defer { server.stop() }
+        let fixture = try makeFixture()
+        defer { fixture.remove() }
+        try fixture.writeKubeconfig(
+            userYAML: "token: synthetic-static-token",
+            serverURL: "http://127.0.0.1:\(server.port)"
+        )
+
+        let events = try await KubernetesRESTClient().watchCollection(
+            environment: ["KUBECONFIG": fixture.kubeconfig.path],
+            contextName: Fixture.contextName,
+            resource: "pods",
+            namespace: "synthetic-namespace",
+            resourceVersion: nil,
+            timeoutSeconds: 30,
+            includeConnectionEvent: true
+        )
+        do {
+            for try await _ in events {}
+            XCTFail("Expected HTTP 401")
+        } catch {
+            XCTAssertTrue(String(describing: error).contains("401"), String(describing: error))
+        }
+        XCTAssertEqual(server.requestCount, 1)
+    }
+
     func testACredentialTheServerKeepsRejectingIsRetriedAtMostOnceAMinute() async throws {
         let server = try await UnauthorizedThenSuccessServer.start(unauthorizedResponses: .max)
         defer { server.stop() }

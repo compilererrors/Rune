@@ -305,34 +305,64 @@ final class KubernetesRESTClient: @unchecked Sendable {
             throw RuneError.invalidInput(message: "Invalid Kubernetes watch path.")
         }
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = TimeInterval(min(max(timeoutSeconds, 30), 600) + 15)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        switch resolved.authentication {
-        case let .bearer(token):
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        case let .basic(username, password):
-            let encoded = Data("\(username):\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(encoded)", forHTTPHeaderField: "Authorization")
-        case .none:
-            break
+        let requestTimeout = TimeInterval(min(max(timeoutSeconds, 30), 600) + 15)
+        @Sendable func watchRequest(for context: ResolvedRESTContext) -> URLRequest {
+            var request = URLRequest(
+                url: KubernetesRESTServerPath.url(server: context.serverURL, apiPath: apiPath) ?? url
+            )
+            request.httpMethod = "GET"
+            request.timeoutInterval = requestTimeout
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            switch context.authentication {
+            case let .bearer(token):
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            case let .basic(username, password):
+                let encoded = Data("\(username):\(password)".utf8).base64EncodedString()
+                request.setValue("Basic \(encoded)", forHTTPHeaderField: "Authorization")
+            case .none:
+                break
+            }
+            return request
         }
 
-        let finalRequest = request
         return AsyncThrowingStream { continuation in
             let task = Task {
-                let restSession = self.makeSession(for: resolved)
-                let streamToken = self.sessionPool.registerStream(restSession.session)
+                var context = resolved
+                var restSession = self.makeSession(for: context)
+                var streamToken = self.sessionPool.registerStream(restSession.session)
                 defer {
                     self.sessionPool.unregisterStream(streamToken)
                     restSession.session.invalidateAndCancel()
                 }
                 do {
-                    let (bytes, response) = try await restSession.session.bytes(for: finalRequest)
+                    var (bytes, response) = try await restSession.session.bytes(for: watchRequest(for: context))
+                    // A rotated exec or native credential is renewed and the
+                    // watch opened once more at once, as other requests do,
+                    // instead of reconnecting with the cached, rejected one.
+                    if (response as? HTTPURLResponse)?.statusCode == 401,
+                       let renewal = await self.renewedContextAfterRejection(
+                           of: context,
+                           environment: environment,
+                           contextName: contextName
+                       ) {
+                        self.sessionPool.unregisterStream(streamToken)
+                        restSession.session.invalidateAndCancel()
+                        context = renewal.context
+                        restSession = self.makeSession(for: context)
+                        streamToken = self.sessionPool.registerStream(restSession.session)
+                        (bytes, response) = try await restSession.session.bytes(for: watchRequest(for: context))
+                        if (response as? HTTPURLResponse)?.statusCode == 401 {
+                            self.authenticationRetryLimiter.recordFailedRetry(renewal.source)
+                        } else {
+                            self.authenticationRetryLimiter.recordSuccess(renewal.source)
+                        }
+                    }
                     guard let httpResponse = response as? HTTPURLResponse,
                           (200..<300).contains(httpResponse.statusCode) else {
                         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        if status == 401 {
+                            await self.invalidateRejectedCredential(of: context)
+                        }
                         if status == 410 { throw KubernetesResourceWatchError.resourceVersionExpired }
                         throw RuneError.commandFailed(
                             command: "kubernetes REST watch",
@@ -1630,6 +1660,48 @@ final class KubernetesRESTClient: @unchecked Sendable {
         }
     }
 
+    /// Drops a cached exec or native credential the server rejected, so the
+    /// next request runs the plugin or refreshes the token again.
+    private func invalidateRejectedCredential(of resolved: ResolvedRESTContext) async {
+        switch resolved.credentialInvalidationKey {
+        case let .exec(cacheKey, generation):
+            await execCredentialCache.invalidate(for: cacheKey, generation: generation)
+        case let .native(bindingID, revision):
+            await nativeCredentialProvider.invalidateCredential(for: bindingID, matchingRevision: revision)
+        case nil:
+            break
+        }
+    }
+
+    /// After a 401: the context with a renewed exec or native credential, or
+    /// nil when the credential cannot be renewed, renewal gave the same one,
+    /// or this source was retried in vain within the last minute.
+    private func renewedContextAfterRejection(
+        of rejected: ResolvedRESTContext,
+        environment: [String: String],
+        contextName: String
+    ) async -> (context: ResolvedRESTContext, source: String)? {
+        guard let key = rejected.credentialInvalidationKey,
+              let rejectedFingerprint = RESTCredentialFingerprint.make(
+                  authentication: rejected.authentication,
+                  clientTLSIdentity: rejected.clientTLSIdentity
+              )
+        else { return nil }
+        await invalidateRejectedCredential(of: rejected)
+        guard authenticationRetryLimiter.mayRetry(key.source) else { return nil }
+        guard let renewed = try? await resolvedContext(environment: environment, contextName: contextName),
+              let renewedFingerprint = RESTCredentialFingerprint.make(
+                  authentication: renewed.authentication,
+                  clientTLSIdentity: renewed.clientTLSIdentity
+              ),
+              renewedFingerprint != rejectedFingerprint
+        else {
+            authenticationRetryLimiter.recordFailedRetry(key.source)
+            return nil
+        }
+        return (renewed, key.source)
+    }
+
     /// Thrown before sending when renewal gave back the credential that was
     /// just rejected.
     private struct RESTSameCredentialAfterRenewal: Error {}
@@ -1852,19 +1924,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
                 "response method=\(method) context=<redacted-context> path=\(apiPath) status=\(http.statusCode)"
             )
             guard (200..<300).contains(http.statusCode) else {
-                if http.statusCode == 401, let key = resolved.credentialInvalidationKey {
-                    switch key {
-                    case .exec(let cacheKey, let generation):
-                        await execCredentialCache.invalidate(
-                            for: cacheKey,
-                            generation: generation
-                        )
-                    case .native(let bindingID, let revision):
-                        await nativeCredentialProvider.invalidateCredential(
-                            for: bindingID,
-                            matchingRevision: revision
-                        )
-                    }
+                if http.statusCode == 401 {
+                    await invalidateRejectedCredential(of: resolved)
                 }
                 let retryDecision = KubernetesRequestRetryPolicy.classifyHTTPStatus(
                     http.statusCode,
