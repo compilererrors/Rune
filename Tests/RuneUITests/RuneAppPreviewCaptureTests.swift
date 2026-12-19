@@ -122,6 +122,142 @@ final class RuneAppPreviewCaptureTests: XCTestCase {
         }
     }
 
+    /// Finding what failed in a busy log: lines stream in, errors stand out,
+    /// the Levels menu leaves only them, and a search with a regular
+    /// expression leaves one kind. Needs the `checkout-api` Deployment, a
+    /// made-up shop, freshly started in alpha-zone: it writes 12 lines, and
+    /// then a few a second once /tmp/go exists.
+    func testRecordLogFiltersDemoFootage() async throws {
+        try await record("log-filters", steps: [(.workloadPodLogs, 0)], prepare: { fixture in
+            // The lines carry their own time.
+            fixture.setSetting(false, forKey: RuneSettingsKeys.logsShowTimestamps)
+            setenv("RUNE_DEBUG_LAYOUT_DETAIL_WIDTH", "850", 1)
+        }) { _, take in
+            let viewModel = take.viewModel
+            let state = take.state
+            viewModel.isSidebarVisible = false
+            state.resourceSearchQuery = "checkout"
+            guard let pod = state.pods.first(where: { $0.name.hasPrefix("checkout-api") }) else {
+                return XCTFail("The checkout-api demo pod is missing")
+            }
+            viewModel.selectPod(pod)
+            viewModel.reloadLogsForSelection()
+            try? await take.fixture.waitUntil(timeout: 15) { state.podLogs.contains("/checkout") && !state.isLoadingLogs }
+            viewModel.isLogTailModeEnabled = true
+            await take.pause(4)
+
+            // The shop waits with its next lines until this file is there, so
+            // they all come in while the log still fits in the window.
+            take.mark("follow")
+            let admin = RuneAppStoreCaptureFixture.repoRoot
+                .appendingPathComponent("docker-compose/generated/rune-fake-kubeconfig.yaml").path
+            let go = ["--kubeconfig", admin, "--context", "fake-orbit-mesh", "-n", "alpha-zone", "exec", pod.name, "--", "touch", "/tmp/go"]
+            Task.detached { _ = try? await PreviewViewer.kubectl(go) }
+            await take.pause(8)
+
+            take.mark("levels")
+            await take.pause(0.5)
+            take.chooseInLogSearchOptions("Levels", "Errors")
+            await take.pause(0.2)
+            take.mark("errors")
+            await take.pause(7)
+
+            take.chooseInLogSearchOptions("Levels", "Show All Levels", quickly: true)
+            take.chooseInLogSearchOptions("Regular expression", quickly: true)
+            take.chooseInLogSearchOptions("Line filter", "Show Only Matching Lines", quickly: true)
+            await take.pause(1.5)
+            take.mark("search")
+            take.press("f", keyCode: 3, modifiers: .command)
+            await take.pause(0.6)
+            await take.typeSlowly("order \\d+ (created|paid)", every: 0.09)
+            await take.pause(6)
+        } after: { take in
+            take.mark("closing")
+            await take.pause(5)
+        }
+    }
+
+    /// From a restart to its fix: Overview shows which pod restarted, the pod
+    /// says why, the previous run's log shows what led to it, and the memory
+    /// limit is raised in the YAML with a review first. Needs the made-up
+    /// shop in the namespace `shop`, where `checkout` has run out of memory.
+    func testRecordRestartStoryFootage() async throws {
+        try await record("restart-story", steps: [(.overview, 0)], prepare: { fixture in
+            fixture.setSetting(false, forKey: RuneSettingsKeys.logsShowTimestamps)
+            setenv("RUNE_DEBUG_LAYOUT_NAMESPACE", "shop", 1)
+        }) { _, take in
+            let viewModel = take.viewModel
+            let state = take.state
+            viewModel.setNamespace("shop")
+            viewModel.setSection(.overview)
+            try? await take.fixture.waitUntil(timeout: 30) {
+                state.overviewPods.contains { $0.totalRestarts > 0 && $0.name.hasPrefix("checkout") } && !state.isLoading
+            }
+            await take.pause(2)
+            take.mark("restarts")
+            await take.pause(1.4)
+            take.scroll(at: 530, 600, to: 528, over: 1.3)
+            await take.pause(2.4)
+            await take.click(350, 412)
+            await take.pause(2.8)
+            await take.click(400, 446)
+            try? await take.fixture.waitUntil(timeout: 10) { state.selectedPod?.totalRestarts == 3 && !state.isLoading }
+            await take.pause(0.8)
+            take.mark("reason")
+            await take.pause(1.8)
+            await take.click(944, 286)
+            await take.pause(4.4)
+            await take.click(1017, 385)
+            try? await take.fixture.waitUntil(timeout: 10) { state.podLogs.contains("63 of 64 MB") && !state.isLoadingLogs }
+            take.mark("previousLog")
+            await take.pause(6.5)
+
+            take.mark("deployment")
+            await take.pause(1.2)
+            await take.click(378, 150)
+            try? await take.fixture.waitUntil(timeout: 20) { !state.deployments.isEmpty && !state.isLoading }
+            viewModel.includePreviousLogs = false
+            await take.pause(1.1)
+            await take.click(330, 311)
+            // The table takes no selection from a click made here.
+            viewModel.selectDeployment(state.deployments.first { $0.name == "checkout" })
+            try? await take.fixture.waitUntil(timeout: 10) { state.selectedDeployment?.name == "checkout" }
+            await take.pause(1.1)
+            await take.click(1167, 150)
+            try? await take.fixture.waitUntil(timeout: 20) { state.resourceYAML.contains("memory: 64Mi") }
+            await take.pause(1.2)
+            await take.click(1014, 194)
+            await take.pause(0.6)
+            let editor = try? XCTUnwrap(take.showInEditor("memory: 64Mi"))
+            await take.pause(1)
+
+            take.mark("fix")
+            await take.pause(1.6)
+            if let editor {
+                let limit = (editor.string as NSString).range(of: "memory: 64Mi")
+                editor.setSelectedRange(NSRange(location: limit.location + 8, length: 4))
+                await take.pause(0.5)
+                for character in "256Mi" {
+                    editor.insertText(String(character), replacementRange: editor.selectedRange())
+                    await take.pause(0.16)
+                }
+            }
+            await take.pause(2)
+            await take.click(881, 194)
+            try? await take.fixture.waitUntil(timeout: 15) { viewModel.pendingWriteAction != nil }
+            await take.pause(0.6)
+            take.mark("review")
+            await take.pause(5.6)
+            await take.click(887, 559)
+            // The dialog is a window of its own, which the click doesn't reach.
+            if viewModel.pendingWriteAction != nil { viewModel.confirmPendingWriteAction() }
+            await take.pause(3)
+        } after: { take in
+            take.mark("closing")
+            await take.pause(5)
+        }
+    }
+
     /// One story about access, as a user who may read but not exec: the
     /// shell is refused, Auth Doctor shows the login is fine, and RBAC Can I,
     /// filled in on camera, says exec is denied and logs are allowed.
@@ -330,7 +466,8 @@ enum PreviewViewer {
         return url
     }
 
-    private static func kubectl(_ arguments: [String], input: String? = nil) throws -> String {
+    @discardableResult
+    static func kubectl(_ arguments: [String], input: String? = nil) throws -> String {
         guard let path = ["/opt/homebrew/bin/kubectl", "/usr/local/bin/kubectl"]
             .first(where: FileManager.default.isExecutableFile(atPath:)) else {
             throw XCTSkip("kubectl is needed to make the read-only preview user.")
@@ -396,6 +533,89 @@ final class PreviewTake {
         }
     }
 
+    /// Scrolls the document under a point to an offset, as a steady wheel would.
+    func scroll(at x: CGFloat, _ y: CGFloat, to offset: CGFloat, over seconds: TimeInterval) {
+        guard let content = window.contentView else { return }
+        let point = NSPoint(x: x, y: content.bounds.height - y)
+        guard let clip = (Self.views(in: content, where: {
+            $0 is NSScrollView && $0.convert($0.bounds, to: nil).contains(point)
+        }).last as? NSScrollView)?.contentView else {
+            return XCTFail("Nothing to scroll at \(x), \(y)")
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = seconds
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: offset))
+        }
+    }
+
+    /// A click at a point of the window, counted from its top left, marked
+    /// in the recording.
+    func click(_ x: CGFloat, _ y: CGFloat) async {
+        let point = NSPoint(x: x, y: window.frame.height - y)
+        func send(_ type: NSEvent.EventType, later: Bool = false) {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ) else { return }
+            if later { NSApp.postEvent(event, atStart: false) } else { window.sendEvent(event) }
+        }
+        // The film draws a pointer, so it needs to know where and when.
+        recorder.mark("click \(Int(x)) \(Int(y))")
+        // An AppKit control waits for the release inside the press. Anything
+        // else leaves it in the queue, which nothing empties here.
+        send(.leftMouseUp, later: true)
+        send(.leftMouseDown)
+        while let left = NSApp.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) {
+            window.sendEvent(left)
+        }
+        await pause(0.05)
+    }
+
+    /// Opens the menu in the log search field with a click and chooses an
+    /// item by the start of its title, through a submenu if two are named.
+    /// Returns once the menu has closed.
+    func chooseInLogSearchOptions(_ titles: String..., quickly: Bool = false) {
+        guard let field = Self.views(in: window.contentView, where: { ($0 as? NSTextField)?.placeholderString == "Search" }).last else {
+            return XCTFail("The log search field is missing")
+        }
+        // The magnifying glass with its chevron is right before the text.
+        let point = field.convert(NSPoint(x: -26, y: field.bounds.midY), to: nil)
+        let chooser = MenuChooser(titles: titles, step: quickly ? 0.05 : 0.9)
+        defer { chooser.stop() }
+        // The menu opens on the press and then reads the release itself.
+        for type in [NSEvent.EventType.leftMouseUp, .leftMouseDown] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) else { continue }
+            if type == .leftMouseUp { NSApp.postEvent(event, atStart: false) } else { window.sendEvent(event) }
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertTrue(chooser.opened, "the search options menu opened")
+    }
+
+    /// Brings a line of the YAML editor to the middle of its pane.
+    func showInEditor(_ text: String) -> NSTextView? {
+        guard let editor = Self.views(in: window.contentView, where: {
+            ($0 as? NSTextView)?.string.contains(text) == true
+        }).last as? NSTextView, let layout = editor.layoutManager, let container = editor.textContainer,
+            let clip = editor.enclosingScrollView?.contentView else { return nil }
+        window.makeFirstResponder(editor)
+        let range = (editor.string as NSString).range(of: text)
+        layout.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
+        let line = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+        clip.scroll(to: NSPoint(x: 0, y: max(0, line.midY - clip.bounds.height * 0.45)))
+        editor.enclosingScrollView?.reflectScrolledClipView(clip)
+        return editor
+    }
+
+    private static func views(in view: NSView?, where matches: (NSView) -> Bool) -> [NSView] {
+        guard let view else { return [] }
+        return (matches(view) ? [view] : []) + view.subviews.flatMap { views(in: $0, where: matches) }
+    }
+
     /// A key press delivered to the window that has keyboard focus, as if
     /// typed: needs no accessibility permission because it stays in process.
     /// A shortcut with modifiers goes through the window's key equivalents
@@ -420,6 +640,72 @@ final class PreviewTake {
             }
             target.sendEvent(event)
         }
+    }
+}
+
+/// Points at and chooses items in the next menu that opens, at a pace one
+/// can follow. A menu runs its own event loop, so this works from timers.
+@MainActor
+private final class MenuChooser: NSObject {
+    private var titles: [String]
+    private let step: TimeInterval
+    private var root: NSMenu?
+    private var menu: NSMenu?
+    private var chosen: Int?
+    var opened: Bool { root != nil }
+
+    init(titles: [String], step: TimeInterval) {
+        self.titles = titles
+        self.step = step
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(didOpen), name: NSMenu.didBeginTrackingNotification, object: nil
+        )
+    }
+
+    func stop() { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func didOpen(_ note: Notification) {
+        guard root == nil, let opened = note.object as? NSMenu else { return }
+        root = opened
+        menu = opened
+        next()
+    }
+
+    private func next() {
+        let timer = Timer(timeInterval: step, target: self, selector: #selector(advance), userInfo: nil, repeats: false)
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @objc private func advance() {
+        guard let menu else { return }
+        if let chosen {
+            menu.performActionForItem(at: chosen)
+            root?.cancelTracking()
+            return
+        }
+        let title = titles.removeFirst()
+        guard let index = menu.items.firstIndex(where: { $0.title.hasPrefix(title) }) else {
+            XCTFail("No menu item \(title) in \(menu.items.map(\.title))")
+            root?.cancelTracking()
+            return
+        }
+        menu.perform(NSSelectorFromString("highlightItem:"), with: menu.items[index])
+        if !titles.isEmpty, let submenu = menu.items[index].submenu {
+            // Right arrow opens it on screen, as it does for a person.
+            if let arrow = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                characters: "\u{F703}", charactersIgnoringModifiers: "\u{F703}", isARepeat: false, keyCode: 124
+            ) {
+                NSApp.postEvent(arrow, atStart: false)
+            }
+            submenu.update()
+            self.menu = submenu
+        } else {
+            chosen = index
+        }
+        next()
     }
 }
 
