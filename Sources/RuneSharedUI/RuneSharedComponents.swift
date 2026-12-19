@@ -47,11 +47,15 @@ public struct RuneLargeTextSurface: View {
     private let showsLineNumbers: Bool
     private let fontSize: CGFloat
     private let tintsLineLevels: Bool
+    private let followsEnd: Bool
     private let lineStyle: ((String) -> AttributedString)?
     private let onNearBottomChange: (Bool) -> Void
     @State private var verticalOffset: CGFloat = 0
     @State private var pendingProgrammaticScrollLine: Int?
     @State private var pendingSearchScrollTask: Task<Void, Never>?
+    /// A followed text keeps its end in view until someone scrolls away.
+    @State private var staysAtEnd = true
+    @State private var pendingEndScrollTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     public init(
@@ -67,6 +71,7 @@ public struct RuneLargeTextSurface: View {
         showsLineNumbers: Bool = true,
         fontSize: CGFloat = 12,
         tintsLineLevels: Bool = false,
+        followsEnd: Bool = false,
         lineStyle: ((String) -> AttributedString)? = nil,
         onNearBottomChange: @escaping (Bool) -> Void = { _ in }
     ) {
@@ -82,6 +87,7 @@ public struct RuneLargeTextSurface: View {
         self.showsLineNumbers = showsLineNumbers
         self.fontSize = fontSize
         self.tintsLineLevels = tintsLineLevels
+        self.followsEnd = followsEnd
         self.lineStyle = lineStyle
         self.onNearBottomChange = onNearBottomChange
     }
@@ -99,6 +105,7 @@ public struct RuneLargeTextSurface: View {
         showsLineNumbers: Bool = true,
         fontSize: CGFloat = 12,
         tintsLineLevels: Bool = false,
+        followsEnd: Bool = false,
         lineStyle: ((String) -> AttributedString)? = nil,
         onNearBottomChange: @escaping (Bool) -> Void = { _ in }
     ) {
@@ -114,6 +121,7 @@ public struct RuneLargeTextSurface: View {
         self.showsLineNumbers = showsLineNumbers
         self.fontSize = fontSize
         self.tintsLineLevels = tintsLineLevels
+        self.followsEnd = followsEnd
         self.lineStyle = lineStyle
         self.onNearBottomChange = onNearBottomChange
     }
@@ -157,16 +165,27 @@ public struct RuneLargeTextSurface: View {
                     if pendingProgrammaticScrollLine == nil, verticalOffset != renderOffset {
                         verticalOffset = renderOffset
                     }
-                    onNearBottomChange(isNearBottom(verticalOffset: normalizedOffset, viewportHeight: viewportHeight))
+                    let isNearBottom = isNearBottom(verticalOffset: normalizedOffset, viewportHeight: viewportHeight)
+                    if followsEnd, pendingProgrammaticScrollLine == nil, staysAtEnd != isNearBottom {
+                        staysAtEnd = isNearBottom
+                    }
+                    onNearBottomChange(isNearBottom)
                 }
                 .onChange(of: index.lineCount) { _, _ in
                     clampScrollIfNeeded(proxy: proxy, viewportHeight: viewportHeight)
+                    scrollToEndIfFollowed(proxy: proxy, viewportHeight: viewportHeight)
+                }
+                .onChange(of: followsEnd, initial: true) { _, follows in
+                    guard follows else { return }
+                    staysAtEnd = true
+                    scrollToEndIfFollowed(proxy: proxy, viewportHeight: viewportHeight)
                 }
                 .onChange(of: index.utf16Length) { _, _ in
                     clampScrollIfNeeded(proxy: proxy, viewportHeight: viewportHeight)
                 }
                 .onChange(of: outerProxy.size.height) { _, height in
                     clampScrollIfNeeded(proxy: proxy, viewportHeight: Self.clampedFiniteViewportHeight(height))
+                    scrollToEndIfFollowed(proxy: proxy, viewportHeight: Self.clampedFiniteViewportHeight(height))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -184,6 +203,7 @@ public struct RuneLargeTextSurface: View {
             }
             .onDisappear {
                 pendingSearchScrollTask?.cancel()
+                pendingEndScrollTask?.cancel()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -246,13 +266,22 @@ public struct RuneLargeTextSurface: View {
                 )
             }
 
+            if followsEnd {
+                scrollAnchor(
+                    y: CGFloat(contentHeight) - 1,
+                    contentHeight: CGFloat(contentHeight),
+                    id: endScrollTargetID
+                )
+            }
+
             VStack(alignment: .leading, spacing: 0) {
                 // Keep the render window at its real layout position. A visual `offset` leaves the stack's
                 // layout frame at the top, so SwiftUI can cull every row when the scroll view moves deep.
                 Color.clear
                     .frame(width: 1, height: yOffset(for: visible.startLine))
 
-                ForEach(visible.lines, id: \.number) { line in
+                ForEach(visible.lines.map { Row(id: rowID(for: $0.number, viewportHeight: viewportHeight), line: $0) }) { row in
+                    let line = row.line
                     RuneLargeTextLineRow(
                         line: line,
                         lineStyle: lineStyle,
@@ -272,6 +301,31 @@ public struct RuneLargeTextSurface: View {
         .frame(minWidth: 1, minHeight: CGFloat(contentHeight), alignment: .topLeading)
     }
 
+    private struct Row: Identifiable {
+        let id: Int
+        let line: RuneLargeTextLine
+    }
+
+    /// A row is the line it shows. In a followed text all of them move on
+    /// with every batch, and a selectable row is costly to make: there the
+    /// rows that leave are given the lines that come.
+    private func rowID(for lineNumber: Int, viewportHeight: CGFloat) -> Int {
+        followsEnd ? lineNumber % (visibleLineLimit(viewportHeight: viewportHeight) + Self.overscan * 2) : lineNumber
+    }
+
+    private static let overscan = 24
+
+    /// Lines mounted outside the view on either side. At the end of a followed
+    /// text every one of them is drawn anew with each batch, so only as many
+    /// as the render window moves at a time are kept there.
+    private var mountedOverscan: Int {
+        followsEnd && staysAtEnd ? Self.renderWindowStrideInLines : Self.overscan
+    }
+
+    private func visibleLineLimit(viewportHeight: CGFloat) -> Int {
+        max(1, Int(ceil(max(1, viewportHeight) / rowHeight)))
+    }
+
     private func scrollAnchor(y: CGFloat, contentHeight: CGFloat, id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear
@@ -285,13 +339,14 @@ public struct RuneLargeTextSurface: View {
     }
 
     private func visibleViewport(viewportHeight: CGFloat) -> RuneLargeTextViewport {
-        let overscan = 24
-        let visibleLimit = max(1, Int(ceil(max(1, viewportHeight) / rowHeight)))
         let startLine = layout(viewportHeight: viewportHeight).viewportStartLine(
             verticalOffset: Double(verticalOffset),
-            overscan: overscan
+            overscan: mountedOverscan
         )
-        return index.viewport(startLine: startLine, lineLimit: visibleLimit + overscan * 2)
+        return index.viewport(
+            startLine: startLine,
+            lineLimit: visibleLineLimit(viewportHeight: viewportHeight) + mountedOverscan * 2
+        )
     }
 
     private func layout(viewportHeight: CGFloat) -> RuneLargeTextViewportLayout {
@@ -373,6 +428,9 @@ public struct RuneLargeTextSurface: View {
         pendingSearchScrollTask?.cancel()
         pendingProgrammaticScrollLine = nil
         guard let line = scrollTargetLine, line > 0, line <= index.lineCount else { return }
+        // A match to look at comes before the end of a followed text.
+        pendingEndScrollTask?.cancel()
+        staysAtEnd = false
         // The old measured offset can arrive before `scrollTo` runs. Keep the target window mounted until
         // geometry confirms that the scroll view has actually reached it.
         pendingProgrammaticScrollLine = line
@@ -392,6 +450,32 @@ public struct RuneLargeTextSurface: View {
             } else {
                 proxy.scrollTo(targetID, anchor: .center)
             }
+        }
+    }
+
+    private var endScrollTargetID: String {
+        "end-anchor-\(index.lineCount)"
+    }
+
+    /// Brings the end of a followed text into view, unless someone scrolled
+    /// away from it.
+    private func scrollToEndIfFollowed(proxy: ScrollViewProxy, viewportHeight: CGFloat) {
+        guard followsEnd, staysAtEnd, index.lineCount > 0 else { return }
+        // Mount the last lines first, as for a search match.
+        pendingProgrammaticScrollLine = index.lineCount
+        // The offset the scroll will report, so its arrival draws nothing anew.
+        let textLayout = layout(viewportHeight: viewportHeight)
+        let renderOffset = CGFloat(textLayout.renderWindowOffset(
+            verticalOffset: max(0, textLayout.contentHeight - Double(viewportHeight)),
+            strideInLines: Self.renderWindowStrideInLines
+        ))
+        if verticalOffset != renderOffset { verticalOffset = renderOffset }
+        let targetID = endScrollTargetID
+        pendingEndScrollTask?.cancel()
+        pendingEndScrollTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            proxy.scrollTo(targetID, anchor: .bottomLeading)
         }
     }
 

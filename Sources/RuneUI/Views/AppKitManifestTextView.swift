@@ -25,6 +25,9 @@ struct AppKitManifestTextView: NSViewRepresentable {
     var searchNavigationRevision = 0
     /// Logs: a faint band behind error and warning lines.
     var tintsLogLevels = false
+    /// A followed log: stays at its end while lines are added, until someone
+    /// scrolls away from it.
+    var followsEnd = false
     var editorRestorationRequest: ResourceYAMLEditorRestorationRequest?
     var onEditorEdit: ((String, ResourceYAMLEditorPresentation?) -> Void)?
     var onUndoCommand: (() -> Void)?
@@ -95,6 +98,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
         textView.setTintsLogLevels(tintsLogLevels)
 
         scrollView.documentView = textView
+        scrollView.followsEnd = followsEnd
         scrollView.configureLineNumberGutter(textView: textView, isVisible: contentStyle == .yaml && showsLineNumbers)
         applyEditorRestorationIfNeeded(
             to: textView,
@@ -114,6 +118,9 @@ struct AppKitManifestTextView: NSViewRepresentable {
         context.coordinator.parent = self
 
         guard let textView = scrollView.documentView as? PlainManifestTextView else { return }
+        let manifestScrollView = scrollView as? ManifestTextScrollView
+        manifestScrollView?.followsEnd = followsEnd
+        manifestScrollView?.isChangingDocument = true
         textView.onUndoCommand = onUndoCommand
         textView.configure(
             isEditable: isEditable,
@@ -138,6 +145,8 @@ struct AppKitManifestTextView: NSViewRepresentable {
         textView.setTintsLogLevels(tintsLogLevels)
         // Keep scroll/document geometry in sync even when the text itself is unchanged.
         textView.refreshViewportGeometry()
+        manifestScrollView?.isChangingDocument = false
+        manifestScrollView?.keepAtEnd()
         applyEditorRestorationIfNeeded(
             to: textView,
             coordinator: context.coordinator
@@ -233,6 +242,47 @@ final class ManifestTextScrollView: RuneScrollView {
     let lineNumberGutterView = YAMLLineNumberGutterOverlayView(frame: .zero)
     private weak var manifestTextView: PlainManifestTextView?
 
+    /// Whether the document is a followed log. Turning it on goes to the end.
+    var followsEnd = false {
+        didSet {
+            guard followsEnd != oldValue else { return }
+            staysAtEnd = followsEnd
+        }
+    }
+    /// The document's own changes move or clamp the view too; only a scroll
+    /// says where someone wants to be.
+    var isChangingDocument = false
+    private var staysAtEnd = false
+    private var navigations = 0
+    private var lastOffset: CGFloat = 0
+
+    /// Shows the end of a followed log, unless someone scrolled away from it.
+    func keepAtEnd() {
+        guard followsEnd, staysAtEnd, !isChangingDocument, let documentView else { return }
+        let end = max(0, documentView.frame.maxY - contentView.bounds.height)
+        guard abs(contentView.bounds.minY - end) > 0.5 else { return }
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: end))
+        reflectScrolledClipView(contentView)
+    }
+
+    /// A jump to a search match leaves the end; where it lands decides
+    /// whether the log is followed from there.
+    func beginNavigation() {
+        navigations += 1
+        staysAtEnd = false
+    }
+
+    func endNavigation() {
+        navigations -= 1
+        noteScrollPosition()
+    }
+
+    private func noteScrollPosition() {
+        guard followsEnd, navigations == 0, let documentView else { return }
+        // The margin below the last line, and a line of slack.
+        staysAtEnd = documentView.frame.maxY - contentView.bounds.maxY < 40
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         contentView = ManifestTextClipView()
@@ -277,10 +327,15 @@ final class ManifestTextScrollView: RuneScrollView {
     override func layout() {
         super.layout()
         refreshLineNumberGutter()
+        keepAtEnd()
     }
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
+        if clipView.bounds.minY != lastOffset {
+            lastOffset = clipView.bounds.minY
+            if !isChangingDocument { noteScrollPosition() }
+        }
         manifestTextView?.scheduleViewportHighlighting()
         lineNumberGutterView.needsDisplay = true
     }
@@ -1060,14 +1115,19 @@ private final class PlainManifestTextView: NSTextView {
             max(documentBounds.minY, documentBounds.maxY - visibleBounds.height)
         )
 
+        let manifestScrollView = scrollView as? ManifestTextScrollView
+        manifestScrollView?.beginNavigation()
         if animated, window != nil {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
                 context.allowsImplicitAnimation = true
                 clipView.animator().setBoundsOrigin(targetOrigin)
+            } completionHandler: {
+                MainActor.assumeIsolated { manifestScrollView?.endNavigation() }
             }
         } else {
             clipView.scroll(to: targetOrigin)
+            manifestScrollView?.endNavigation()
         }
         scrollView.reflectScrolledClipView(clipView)
     }
@@ -1473,6 +1533,7 @@ private final class PlainManifestTextView: NSTextView {
     private func applyDocumentSizeIfNeeded(_ size: NSSize) {
         if abs(frame.width - size.width) > 1 || abs(frame.height - size.height) > 1 {
             frame.size = size
+            (enclosingScrollView as? ManifestTextScrollView)?.keepAtEnd()
         }
     }
 

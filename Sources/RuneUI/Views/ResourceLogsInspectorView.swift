@@ -1824,7 +1824,8 @@ private struct ResourceLogsInspectorPaneCore: View {
                 readOnlyResetID: readOnlyResetID,
                 onReload: actions.onReload,
                 presentationStyle: presentationStyle,
-                tintsLogLevels: tintsLogLevels
+                tintsLogLevels: tintsLogLevels,
+                followsEnd: isTailModeEnabled && !isStreamPaused
             )
             .frame(maxWidth: .infinity, alignment: .leading)
         } status: {
@@ -2259,6 +2260,8 @@ struct ResourceLogsOutputSurface: View {
     let onReload: () -> Void
     let presentationStyle: ResourceLogsPresentationStyle
     var tintsLogLevels = false
+    /// Following the log: the newest line stays in view.
+    var followsEnd = false
     @Environment(\.runeLanguage) private var language
 
     var body: some View {
@@ -2328,7 +2331,8 @@ struct ResourceLogsOutputSurface: View {
             selectedSearchMatchIndex: selectedSearchMatchIndex,
             searchMatchRanges: navigationSearchResult?.matchRanges ?? [],
             searchNavigationRevision: searchNavigationSequence,
-            tintsLogLevels: tintsLogLevels
+            tintsLogLevels: tintsLogLevels,
+            followsEnd: followsEnd
         )
     }
 }

@@ -17,7 +17,7 @@ final class RuneDocumentFlowKPITests: XCTestCase {
         @ObservedObject var model: TextModel
         var tintsLogLevels = false
         var body: some View {
-            AppKitManifestTextView(text: .constant(model.text), isEditable: false, contentStyle: .ansiLogs, tintsLogLevels: tintsLogLevels)
+            AppKitManifestTextView(text: .constant(model.text), isEditable: false, contentStyle: .ansiLogs, tintsLogLevels: tintsLogLevels, followsEnd: true)
                 .frame(width: 900, height: 500)
                 .environment(\.runeResolvedTheme, RuneAppearanceTheme.fjord.resolvedTheme)
                 .environment(\.runeThemePalette, RuneAppearanceTheme.fjord.palette)

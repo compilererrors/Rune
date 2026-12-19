@@ -80,6 +80,8 @@ struct InspectorReadOnlyTextView: View {
     var searchNavigationRevision = 0
     /// Logs: tint error and warning lines.
     var tintsLogLevels = false
+    /// A followed log, kept at its end unless someone scrolls away from it.
+    var followsEnd = false
     @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeLanguage) private var language
 
@@ -123,6 +125,7 @@ struct InspectorReadOnlyTextView: View {
                         showsLineNumbers: largeTextShowsLineNumbers,
                         fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize)),
                         tintsLineLevels: tintsLogLevels,
+                        followsEnd: followsEnd,
                         lineStyle: lineStyle
                     )
                 } else if searchMatchRanges != nil {
@@ -142,6 +145,7 @@ struct InspectorReadOnlyTextView: View {
                         showsLineNumbers: largeTextShowsLineNumbers,
                         fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize)),
                         tintsLineLevels: tintsLogLevels,
+                        followsEnd: followsEnd,
                         lineStyle: lineStyle
                     )
                 }
@@ -159,7 +163,8 @@ struct InspectorReadOnlyTextView: View {
                     selectedSearchMatchIndex: selectedSearchMatchIndex,
                     searchMatchRanges: resolvedSearchRanges,
                     searchNavigationRevision: searchNavigationRevision,
-                    tintsLogLevels: tintsLogLevels
+                    tintsLogLevels: tintsLogLevels,
+                    followsEnd: followsEnd
                 )
             }
         }
