@@ -51,23 +51,25 @@ final class RuneTerminalTypingSafeguardTests: XCTestCase {
     }
 
     func testKeystrokesStayFastKPI() async throws {
+        try await startSystemTextInput()
         let harness = try await makeHarness()
         defer { RuneTestWindow.close(harness.window) }
         harness.prompt.string = ""
 
         let text = String(repeating: "kubectl get pods -L app ", count: 8)
-        var slowest = Duration.zero
+        var samples: [Double] = []
         let started = ContinuousClock.now
         for character in text {
             let keyStarted = ContinuousClock.now
             harness.window.sendEvent(try keyEvent(String(character), window: harness.window))
-            slowest = max(slowest, keyStarted.duration(to: .now))
+            samples.append(RuneBenchmarkRecord.seconds(keyStarted.duration(to: .now)))
         }
         let total = started.duration(to: .now)
         XCTAssertEqual(harness.prompt.string, text)
         let perKeyMilliseconds = Double(total.components.attoseconds) / 1e15 / Double(text.count)
             + Double(total.components.seconds) * 1_000 / Double(text.count)
-        let slowestMilliseconds = Double(slowest.components.attoseconds) / 1e15 + Double(slowest.components.seconds) * 1_000
+        let slowestMilliseconds = (samples.max() ?? 0) * 1_000
+        RuneBenchmarkRecord.emit("shell_input_keystroke", samplesSeconds: samples)
         #if DEBUG
         let averageBudget = 8.0
         let slowestBudget = 50.0
@@ -77,6 +79,23 @@ final class RuneTerminalTypingSafeguardTests: XCTestCase {
         #endif
         XCTAssertLessThan(perKeyMilliseconds, averageBudget, "KPI: a keystroke is handled in under \(averageBudget) ms on average")
         XCTAssertLessThan(slowestMilliseconds, slowestBudget, "KPI: no keystroke takes longer than \(slowestBudget) ms")
+    }
+
+    /// The first key typed into any text view of a process starts the
+    /// system's text input, which takes 25 ms in a window of its own. Take
+    /// that with a plain text view, so the first key into the shell is
+    /// measured for what Rune does with it.
+    private func startSystemTextInput() async throws {
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        let window = NSWindow(contentRect: textView.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { RuneTestWindow.close(window) }
+        window.contentView = textView
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(textView)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        window.sendEvent(try keyEvent("a", window: window))
+        XCTAssertEqual(textView.string, "a")
     }
 
     /// What "+" does: open a tab for the pod, which connects at once
