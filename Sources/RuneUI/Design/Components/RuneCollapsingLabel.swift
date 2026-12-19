@@ -24,3 +24,20 @@ struct RuneCollapsingLabel: View {
         .accessibilityLabel(text)
     }
 }
+
+/// A word beside a symbol that says the same: shown whole or not at all.
+struct RuneCollapsingText: View {
+    private let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1)
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .accessibilityLabel(text)
+    }
+}

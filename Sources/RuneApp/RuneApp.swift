@@ -251,6 +251,7 @@ struct RuneApplication: App {
         RuneSettingsKeys.registerDefaults()
         RuneLanguage.registerSystemDefault()
         RuneLaunchEnvironment.applyProcessOverrides()
+        RuneScrollBars.showAlways()
         _viewModel = StateObject(
             wrappedValue: RuneAppViewModel(
                 terminalBackend: RuneDebugShell.fromEnvironment(),

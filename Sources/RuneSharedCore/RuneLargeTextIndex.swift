@@ -119,6 +119,9 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
     public let lineStartUTF16Offsets: [Int]
     public let lineContentEndUTF16Offsets: [Int]
     public let utf16Length: Int
+    /// The length of the longest line, for a width that stays the same
+    /// whichever lines are in view.
+    public let longestLineUTF16Length: Int
 
     public init(text: String) {
         self.text = text
@@ -127,6 +130,7 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         let indexed = Self.buildLineIndex(nsText, cancellationCheck: {})
         self.lineStartUTF16Offsets = indexed.starts
         self.lineContentEndUTF16Offsets = indexed.contentEnds
+        self.longestLineUTF16Length = Self.longestLine(indexed.starts, indexed.contentEnds)
     }
 
     public init(
@@ -143,16 +147,30 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         )
         self.lineStartUTF16Offsets = indexed.starts
         self.lineContentEndUTF16Offsets = indexed.contentEnds
+        self.longestLineUTF16Length = Self.longestLine(indexed.starts, indexed.contentEnds)
         try cancellationCheck()
     }
 
     /// An index whose line offsets are already known, such as the kept
     /// lines of a `RuneLargeTextLineSelection`.
-    init(text: String, utf16Length: Int, lineStartUTF16Offsets: [Int], lineContentEndUTF16Offsets: [Int]) {
+    init(
+        text: String, utf16Length: Int, lineStartUTF16Offsets: [Int], lineContentEndUTF16Offsets: [Int],
+        longestLineUTF16Length: Int? = nil
+    ) {
         self.text = text
         self.utf16Length = utf16Length
         self.lineStartUTF16Offsets = lineStartUTF16Offsets
         self.lineContentEndUTF16Offsets = lineContentEndUTF16Offsets
+        self.longestLineUTF16Length = longestLineUTF16Length
+            ?? Self.longestLine(lineStartUTF16Offsets, lineContentEndUTF16Offsets)
+    }
+
+    private static func longestLine(_ starts: [Int], _ contentEnds: [Int]) -> Int {
+        var longest = 0
+        for index in 0..<min(starts.count, contentEnds.count) {
+            longest = max(longest, contentEnds[index] - starts[index])
+        }
+        return longest
     }
 
     /// Lengths first, and the text by its bytes: an index of a log is
@@ -188,7 +206,8 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
             text: text,
             utf16Length: offset + tail.utf16Length,
             lineStartUTF16Offsets: starts,
-            lineContentEndUTF16Offsets: contentEnds
+            lineContentEndUTF16Offsets: contentEnds,
+            longestLineUTF16Length: max(longestLineUTF16Length, tail.longestLineUTF16Length)
         )
     }
 

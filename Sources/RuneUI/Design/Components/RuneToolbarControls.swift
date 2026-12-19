@@ -93,6 +93,7 @@ struct RuneToolbarControlSurface: ViewModifier {
     var isProminent = false
     var isIconOnly = false
     var fillsWidth = false
+    var collapses = false
     var tint: Color? = nil
     var role: RuneButtonRole? = nil
     @Environment(\.isEnabled) private var isEnabled
@@ -123,7 +124,7 @@ struct RuneToolbarControlSurface: ViewModifier {
             .runeInterfaceFont(relativeSize: RuneControlSize.large.labelRelativeSize, weight: .medium)
             .imageScale(.medium)
             .lineLimit(1)
-            .fixedSize(horizontal: !fillsWidth, vertical: true)
+            .fixedSize(horizontal: !fillsWidth && !collapses, vertical: true)
             .frame(width: isIconOnly ? height - 2 * RuneUILayoutMetrics.inspectorControlContentInset : nil)
             .padding(.horizontal, RuneUILayoutMetrics.inspectorControlContentInset)
             .frame(maxWidth: fillsWidth ? .infinity : nil)
@@ -191,6 +192,9 @@ struct RuneToolbarButtonStyle: ButtonStyle {
     /// Fills the width offered instead of hugging the label; long labels
     /// truncate (list rows such as terminal commands).
     var fillsWidth = false
+    /// Lets a `RuneCollapsingLabel` become its symbol where the text does not
+    /// fit; otherwise the button is always as wide as its whole label.
+    var collapses = false
     var tint: Color? = nil
     var role: RuneButtonRole? = nil
     @Environment(\.runeThemePalette) private var palette
@@ -203,6 +207,7 @@ struct RuneToolbarButtonStyle: ButtonStyle {
             isProminent: isProminent,
             isIconOnly: isIconOnly,
             fillsWidth: fillsWidth,
+            collapses: collapses,
             tint: isDestructive ? RuneSemanticColorRole.danger.color(in: palette) : tint,
             role: isDestructive ? .destructive : isProminent ? .primary : role
         ))

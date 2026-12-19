@@ -24,7 +24,6 @@ struct TerminalTranscriptSurface: View {
     @State private var searchLifecycleGeneration = 0
     @State private var searchWorkLane =
         RuneSingleFlightLatestPendingWorkLane<TerminalTranscriptRenderModel>()
-    @State private var isLargeTextPinnedToBottom = true
     @State private var gridReporter = TerminalGridReporter()
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.runeThemePalette) private var runeThemePalette
@@ -59,8 +58,6 @@ struct TerminalTranscriptSurface: View {
                 selectedIndex: resolvedSearchMatchIndex,
                 isPinnedToBottom: false
             )
-        } else if isLargeTextPinnedToBottom {
-            displayedTextIndex?.lineCount
         } else {
             nil
         }
@@ -85,9 +82,7 @@ struct TerminalTranscriptSurface: View {
                             verticalContentInset: RuneUILayoutMetrics.inspectorDocumentVerticalInset,
                             showsLineNumbers: false,
                             fontSize: fontSize,
-                            onNearBottomChange: { isNearBottom in
-                                isLargeTextPinnedToBottom = isNearBottom
-                            }
+                            followsEnd: true
                         )
                     } else {
                         ProgressView()
@@ -631,8 +626,31 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
         context.coordinator.lastFontSize = fontSize
         context.coordinator.lastTextColor = textView.textColor
         context.coordinator.displayedText = text
+        context.coordinator.lineBreakCount = Self.lineBreaks(in: text.utf8)
         scrollView.documentView = textView
+        applyDocumentHeight(to: textView, coordinator: context.coordinator)
         return scrollView
+    }
+
+    /// Only the lines on screen are laid out, and AppKit guesses how tall the
+    /// rest is: the scroll bar's knob then changed size and place under the
+    /// pointer. No line wraps and all are as high, so the height is known.
+    private func applyDocumentHeight(to textView: NSTextView, coordinator: Coordinator) {
+        guard let layoutManager = textView.layoutManager, let font = textView.font else { return }
+        let height = CGFloat(coordinator.lineBreakCount + 1) * layoutManager.defaultLineHeight(for: font)
+            + textView.textContainerInset.height * 2
+        let previous = textView.minSize.height
+        guard previous != height else { return }
+        textView.minSize = NSSize(width: 0, height: height)
+        // Taller text needs the room now; a cleared shell gives it back.
+        if textView.frame.height < height || height < previous {
+            let visible = textView.enclosingScrollView?.contentSize.height ?? 0
+            textView.setFrameSize(NSSize(width: textView.frame.width, height: max(height, visible)))
+        }
+    }
+
+    private static func lineBreaks(in text: some Sequence<UInt8>) -> Int {
+        text.reduce(into: 0) { count, byte in if byte == 0x0A { count += 1 } }
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
@@ -648,6 +666,7 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
             textView.textColor = textColor
         }
         updateFontIfNeeded(in: textView, coordinator: coordinator)
+        applyDocumentHeight(to: textView, coordinator: coordinator)
 
         if let container = textView.textContainer {
             let contentSize = NSSize(
@@ -678,10 +697,13 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
                         ]
                     )
                 )
+                coordinator.lineBreakCount += Self.lineBreaks(in: suffix.utf8)
             } else {
                 textView.string = text
+                coordinator.lineBreakCount = Self.lineBreaks(in: text.utf8)
             }
             coordinator.displayedText = text
+            applyDocumentHeight(to: textView, coordinator: coordinator)
             let hasActiveSearchMatch = applySearchHighlights(
                 in: textView,
                 coordinator: coordinator
@@ -866,6 +888,8 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
         /// The text the view shows, so an update compares strings that share
         /// storage (cheap) instead of bridging the whole NSTextView string.
         var displayedText: String?
+        /// Line breaks in `displayedText`, counted as the text arrives.
+        var lineBreakCount = 0
 
         func resetSearchHighlights() {
             appliedSearchResultRevision = nil

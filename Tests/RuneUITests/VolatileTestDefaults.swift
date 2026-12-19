@@ -42,7 +42,8 @@ final class VolatileTestDefaults {
         UserDefaults.standard.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
     }
 
-    private func applyScrollerStyle(_ style: NSScroller.Style) async throws {
+    /// Makes AppKit read the setting again after something else changed it.
+    func applyScrollerStyle(_ style: NSScroller.Style) async throws {
         DistributedNotificationCenter.default().postNotificationName(
             Notification.Name("AppleShowScrollBarsSettingChanged"),
             object: nil,

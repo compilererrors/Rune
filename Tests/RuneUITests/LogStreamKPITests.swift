@@ -262,6 +262,12 @@ final class LogStreamKPITests: XCTestCase {
         let budget = 0.10
         #endif
         XCTAssertLessThan(longestStall, budget, "the main thread stalled for \(Int(longestStall * 1_000)) ms while a long log was followed")
+
+        // It is cheap to stand still: the end must have been in view.
+        func scrollViews(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews) }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let log = try XCTUnwrap(window.contentView.map(scrollViews)?.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+        XCTAssertEqual(log.contentView.bounds.maxY, log.documentView?.frame.height ?? 0, accuracy: 40, "the newest line is in view")
     }
 
     // MARK: Levels and filters

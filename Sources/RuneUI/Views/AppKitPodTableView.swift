@@ -1106,7 +1106,7 @@ enum RuneAppKitResourceTableStyle {
         let minimumContentWidth = columnContentWidth(in: tableView)
             + (rowHorizontalInset * 2)
             + actionColumnTrailingPadding
-        let viewportWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? 0
+        let viewportWidth = tableView.enclosingScrollView?.widthBesideScroller ?? 0
         return max(minimumContentWidth, viewportWidth.rounded(.toNearestOrAwayFromZero))
     }
 
@@ -2204,7 +2204,7 @@ struct AppKitPodTableView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.podColumnWidths(
                 visibleWidth: visibleWidth,
                 minimumNameWidth: parent.nameColumnWidth
@@ -2782,7 +2782,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.deploymentColumnWidths(visibleWidth: visibleWidth)
             let projectedWidth = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
             let storedReplicas = RuneAppKitColumnWidthStore.shared.width(tableID: tableID, columnID: DeploymentColumn.replicas.rawValue)
@@ -3288,7 +3288,7 @@ struct AppKitServiceListView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.serviceColumnWidths(visibleWidth: visibleWidth)
             let projectedWidth = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
             let storedType = RuneAppKitColumnWidthStore.shared.width(tableID: tableID, columnID: ServiceColumn.type.rawValue)
@@ -3849,7 +3849,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.genericColumnWidths(visibleWidth: visibleWidth)
             let projectedWidth = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
             let presentation = parent.columnPresentation
@@ -4319,7 +4319,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.helmColumnWidths(visibleWidth: visibleWidth)
             let projectedWidth = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
             let storedStatus = RuneAppKitColumnWidthStore.shared.width(tableID: tableID, columnID: HelmReleaseColumn.status.rawValue)
@@ -4810,7 +4810,7 @@ struct AppKitEventListView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.eventColumnWidths(visibleWidth: visibleWidth)
             let projectedWidth = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
             let storedType = RuneAppKitColumnWidthStore.shared.width(tableID: tableID, columnID: EventColumn.type.rawValue)
@@ -5360,7 +5360,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
         }
 
         private func updateColumnWidths(on tableView: NSTableView) {
-            let visibleWidth = tableView.enclosingScrollView?.contentView.bounds.width ?? tableView.bounds.width
+            let visibleWidth = tableView.enclosingScrollView?.widthBesideScroller ?? tableView.bounds.width
             let widths = RuneAppKitResourceListLayout.operatorColumnWidths(visibleWidth: visibleWidth)
             let projectedWidth = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
             let storedFamily = RuneAppKitColumnWidthStore.shared.width(tableID: tableID, columnID: OperatorResourceColumn.family.rawValue)
@@ -6003,6 +6003,14 @@ final class RuneHorizontalTableOverflowIndicatorView: NSView {
     }
 }
 
+private extension NSScrollView {
+    /// The width content can use. A table's clip view goes on under the
+    /// vertical scroller and has an inset there instead.
+    var widthBesideScroller: CGFloat {
+        contentView.bounds.width - contentView.contentInsets.left - contentView.contentInsets.right
+    }
+}
+
 @MainActor
 final class RuneAppKitResourceListScrollView: RuneScrollView {
     var onVisibleWidthChanged: (() -> Void)?
@@ -6054,6 +6062,12 @@ final class RuneAppKitResourceListScrollView: RuneScrollView {
         notifyVisibleWidthChangedIfNeeded()
     }
 
+    override func tile() {
+        super.tile()
+        // The vertical scroller comes and goes with the number of rows.
+        notifyVisibleWidthChangedIfNeeded()
+    }
+
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         updateHorizontalOverflowIndicator()
@@ -6093,7 +6107,7 @@ final class RuneAppKitResourceListScrollView: RuneScrollView {
         let visibleRect = contentView.documentVisibleRect
         let input = HorizontalOverflowInput(
             visibleOriginX: visibleRect.minX.rounded(.toNearestOrAwayFromZero),
-            visibleWidth: visibleRect.width.rounded(.toNearestOrAwayFromZero),
+            visibleWidth: widthBesideScroller.rounded(.toNearestOrAwayFromZero),
             documentWidth: (documentView?.frame.width ?? visibleRect.width)
                 .rounded(.toNearestOrAwayFromZero)
         )
@@ -6119,7 +6133,7 @@ final class RuneAppKitResourceListScrollView: RuneScrollView {
 
     private func notifyVisibleWidthChangedIfNeeded(force: Bool = false) {
         guard !isSendingVisibleWidthChange else { return }
-        let visibleWidth = contentView.bounds.width.rounded(.toNearestOrAwayFromZero)
+        let visibleWidth = widthBesideScroller.rounded(.toNearestOrAwayFromZero)
         guard force || abs(visibleWidth - lastVisibleWidth) >= 1 else { return }
         lastVisibleWidth = visibleWidth
         isSendingVisibleWidthChange = true

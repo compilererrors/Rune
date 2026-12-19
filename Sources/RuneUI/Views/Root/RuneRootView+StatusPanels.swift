@@ -221,10 +221,15 @@ extension RuneRootView {
     }
 
     func authDoctorHeader(runLabel: String) -> some View {
+        // The row must not be wider than a narrow pane: that pushed
+        // Overview's scroll bar out of view. The button's text gives way
+        // first, then the status's.
         HStack(spacing: RuneSpacing.xs) {
             authDoctorDisclosureButton
+                .fixedSize(horizontal: true, vertical: false)
             authDoctorSummaryChip
                 .lineLimit(1)
+                .layoutPriority(1)
             Spacer(minLength: 0)
             authDoctorActions(runLabel: runLabel)
         }
@@ -246,7 +251,6 @@ extension RuneRootView {
                 .runeText(.microEmphasis)
                 .labelStyle(.titleAndIcon)
         }
-        .frame(minWidth: 154, alignment: .leading)
     }
 
     func authDoctorActions(runLabel: String) -> some View {
@@ -257,6 +261,7 @@ extension RuneRootView {
             } label: {
                 RuneCollapsingLabel(runLabel, systemImage: "play.fill")
             }
+            .buttonStyle(RuneToolbarButtonStyle(collapses: true))
             .disabled(viewModel.state.isRunningAuthDoctor)
             .help(interfaceLanguage.text(.authDoctorRunHelp))
 
@@ -496,9 +501,9 @@ extension RuneRootView {
         HStack(spacing: RuneSpacing.tight) {
             RuneStatusDot(color)
             if failed + warnings > 0 {
-                Text(detail)
+                RuneCollapsingText(detail)
             } else {
-                Text(text)
+                RuneCollapsingText(text)
             }
         }
         .runeText(.microEmphasis)

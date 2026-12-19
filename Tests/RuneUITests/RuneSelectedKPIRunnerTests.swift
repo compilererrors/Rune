@@ -55,6 +55,8 @@ final class RuneSelectedKPIRunnerTests: XCTestCase {
             "LogStreamKPITests/testFollowingALongLogInThePaneKeepsTheMainThreadFreeKPI",
             "LogStreamKPITests/testSnapshotChecksOnALongFollowedLogKPI",
             "RuneDocumentFlowKPITests/testYAMLEditorTypingInALargeManifestKPI",
+            "ScrollBarsAlwaysShownTests/testDraggingTheScrollBarOfALongLogKPI",
+            "ScrollBarsAlwaysShownTests/testClickingInTheScrollBarOfALongLogKPI",
             "RuneScrollSmoothnessBenchmarkTests/testScrollingLargeTablesAndDocumentsStaysInsideFrameBudgetKPI",
             "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI",
             "RuneFakeClusterViewModelIntegrationTests/testOverviewFinishesWhileClusterUsageIsWaiting",
