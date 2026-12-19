@@ -115,6 +115,7 @@ struct AppKitTripleSplitView: NSViewControllerRepresentable {
     let sidebar: AnyView
     let content: AnyView
     let detail: AnyView
+    var showsHandles = true
     let sidebarVisible: Bool
     let detailVisible: Bool
     let sidebarWidth: CGFloat
@@ -127,6 +128,7 @@ struct AppKitTripleSplitView: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ controller: Controller, context: Context) {
+        controller.showsHandles = showsHandles
         controller.update(
             sidebar: sidebar,
             content: content,
@@ -171,6 +173,7 @@ extension AppKitTripleSplitView {
             return item
         }()
 
+        private let grips = [RunePanelGrip(), RunePanelGrip()]
         private var widthState = AppKitTripleSplitWidthState()
         private var onSidebarWidthChange: ((CGFloat) -> Void)?
         private var onDetailWidthChange: ((CGFloat) -> Void)?
@@ -205,8 +208,33 @@ extension AppKitTripleSplitView {
             addSplitViewItem(detailItem)
         }
 
+        override func splitView(
+            _ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect,
+            forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int
+        ) -> NSRect {
+            let native = super.splitView(splitView, effectiveRect: proposedEffectiveRect, forDrawnRect: drawnRect, ofDividerAt: dividerIndex)
+            guard !native.isEmpty else { return native }
+            return native.union(RunePanelGrip.hitArea(for: drawnRect))
+        }
+
+        var showsHandles = true {
+            didSet { if oldValue != showsHandles, isViewLoaded { positionGrips() } }
+        }
+
+        private func positionGrips() {
+            guard splitViewItems.count == 3, splitView.arrangedSubviews.count == 3 else { return }
+            for index in grips.indices {
+                let left = splitView.arrangedSubviews[index]
+                let rect = NSRect(x: left.frame.maxX, y: splitView.bounds.minY,
+                                  width: splitView.dividerThickness, height: splitView.bounds.height)
+                let hidden = !showsHandles || splitViewItems[index == 0 ? 0 : 2].isCollapsed
+                grips[index].position(on: splitView, divider: hidden ? nil : rect)
+            }
+        }
+
         override func viewDidLayout() {
             super.viewDidLayout()
+            defer { positionGrips() }
             guard hasReceivedInitialConfiguration else { return }
             guard widthState.shouldApplyOnLayout(
                 containerWidth: splitView.bounds.width,
@@ -272,6 +300,7 @@ extension AppKitTripleSplitView {
         }
 
         override func splitViewDidResizeSubviews(_ notification: Notification) {
+            defer { positionGrips() }
             guard !pendingRestore else { return }
             guard !isUpdatingHostedContent || isUserDraggingDivider else { return }
             // Only a divider drag is the user's choice of widths. A window

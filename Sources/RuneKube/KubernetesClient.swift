@@ -3,6 +3,14 @@ import Foundation
 import RuneCore
 import RuneDiagnostics
 import RuneSecurity
+import Yams
+
+/// One immutable, version-guarded patch for preview and confirmation.
+package struct DeploymentRollbackPlan: Sendable {
+    let contextName: String
+    let path: String
+    let patch: String
+}
 
 public enum DeploymentRolloutVerificationStatus: String, Sendable, Equatable {
     case ready
@@ -1998,6 +2006,27 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         )
     }
 
+    package func prepareDeploymentRollback(
+        from sources: [KubeConfigSource],
+        context: KubeContext,
+        namespace: String,
+        deploymentName: String,
+        revision: Int?
+    ) async throws -> DeploymentRollbackPlan {
+        try await restClient.prepareDeploymentRollback(
+            environment: kubeconfigEnvironment(from: sources), contextName: context.name,
+            namespace: namespace, deploymentName: deploymentName, revision: revision, timeout: 90
+        )
+    }
+
+    package func executeDeploymentRollback(
+        _ plan: DeploymentRollbackPlan, from sources: [KubeConfigSource], dryRun: Bool
+    ) async throws {
+        try await restClient.executeDeploymentRollback(
+            plan, environment: kubeconfigEnvironment(from: sources), dryRun: dryRun, timeout: 90
+        )
+    }
+
     public func rollbackDeploymentRollout(
         from sources: [KubeConfigSource],
         context: KubeContext,
@@ -2005,15 +2034,10 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         deploymentName: String,
         revision: Int?
     ) async throws {
-        let env = try kubeconfigEnvironment(from: sources)
-        try await restClient.rollbackDeploymentRollout(
-            environment: env,
-            contextName: context.name,
-            namespace: namespace,
-            deploymentName: deploymentName,
-            revision: revision,
-            timeout: 90
+        let plan = try await prepareDeploymentRollback(
+            from: sources, context: context, namespace: namespace, deploymentName: deploymentName, revision: revision
         )
+        try await executeDeploymentRollback(plan, from: sources, dryRun: false)
     }
 
     public func dryRunRollbackDeploymentRollout(
@@ -2023,16 +2047,10 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         deploymentName: String,
         revision: Int?
     ) async throws {
-        let env = try kubeconfigEnvironment(from: sources)
-        try await restClient.rollbackDeploymentRollout(
-            environment: env,
-            contextName: context.name,
-            namespace: namespace,
-            deploymentName: deploymentName,
-            revision: revision,
-            timeout: 90,
-            dryRun: true
+        let plan = try await prepareDeploymentRollback(
+            from: sources, context: context, namespace: namespace, deploymentName: deploymentName, revision: revision
         )
+        try await executeDeploymentRollback(plan, from: sources, dryRun: true)
     }
 
     public func verifyDeploymentRollout(
@@ -2289,8 +2307,17 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         namespace: String,
         yaml: String
     ) async throws {
+        _ = try await applyYAMLReturningVersion(from: sources, context: context, namespace: namespace, yaml: yaml)
+    }
+
+    public func applyYAMLReturningVersion(
+        from sources: [KubeConfigSource],
+        context: KubeContext,
+        namespace: String,
+        yaml: String
+    ) async throws -> KubernetesManifestVersionChange? {
         let env = try kubeconfigEnvironment(from: sources)
-        try await restClient.applyYAML(
+        return try await restClient.applyYAML(
             environment: env,
             contextName: context.name,
             defaultNamespace: namespace,
@@ -2769,6 +2796,10 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         if !typedPatchIssues.isEmpty {
             return typedPatchIssues
         }
+        let decodingIssues = parseDecodingValidationIssues(from: output, yaml: yaml)
+        if !decodingIssues.isEmpty {
+            return decodingIssues
+        }
 
         let pattern = #"ValidationError\(([^)]+)\):\s*([^;\n\]]+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
@@ -2817,7 +2848,10 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         }
 
         let nsOutput = output as NSString
-        return regex.matches(in: output, range: NSRange(location: 0, length: nsOutput.length)).compactMap { match in
+        let matches = regex.matches(in: output, range: NSRange(location: 0, length: nsOutput.length))
+        guard !matches.isEmpty else { return [] }
+        let root = try? Yams.compose(yaml: yaml)
+        return matches.compactMap { match in
             guard match.numberOfRanges >= 3 else { return nil }
             let fieldPath = nsOutput.substring(with: match.range(at: 1))
             let expected = nsOutput.substring(with: match.range(at: 2)).lowercased()
@@ -2830,7 +2864,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             default:
                 advice = "must be a \(expected). Fix the field before applying."
             }
-            let location = validationLocation(forFieldPath: fieldPath, in: yaml)
+            let location = validationLocation(forFieldPath: fieldPath, root: root, in: yaml)
             return YAMLValidationIssue(
                 source: .kubernetes,
                 severity: .error,
@@ -2842,44 +2876,140 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         }
     }
 
-    private static func validationLocation(
-        forFieldPath fieldPath: String,
-        in yaml: String
-    ) -> (line: Int, column: Int, range: YAMLValidationRange?)? {
-        let components = fieldPath.split(separator: ".").map(String.init)
-        guard !components.isEmpty else { return nil }
-        let lines = yaml.split(
-            omittingEmptySubsequences: false,
-            whereSeparator: \.isNewline
-        ).map(String.init)
+    /// An update the API server cannot read: "... cannot be handled as a
+    /// Deployment: json: cannot unmarshal string into Go struct field
+    /// DeploymentSpec.spec.replicas of type int32", or "... strict decoding
+    /// error: unknown field "spec.replica", unknown field "spec.foo"". The
+    /// server's words are the message; the field only gives the line.
+    private static func parseDecodingValidationIssues(
+        from output: String,
+        yaml: String
+    ) -> [YAMLValidationIssue] {
+        guard let start = output.range(of: "cannot be handled as a") else { return [] }
+        let message = normalizeValidationMessage(output)
+        let detail = String(output[start.upperBound...])
 
-        // The key is the last component, unless the key itself has dots in
-        // it (an annotation such as `example.test/count`): then it is the
-        // last few. Try the shortest first.
-        for start in stride(from: components.count - 1, through: 0, by: -1) {
-            let key = components[start...].joined(separator: ".")
-            guard !key.isEmpty else { continue }
-            let pattern = #"^([ \t]*)"# + NSRegularExpression.escapedPattern(for: key) + #"\s*:"#
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            for (index, line) in lines.enumerated() {
-                let nsLine = line as NSString
-                guard let match = regex.firstMatch(
-                    in: line,
-                    range: NSRange(location: 0, length: nsLine.length)
-                ) else {
-                    continue
-                }
-
-                let lineNumber = index + 1
-                return (
-                    line: lineNumber,
-                    column: match.range(at: 1).length + 1,
-                    range: validationRange(in: yaml, line: lineNumber)
-                )
+        func firstGroups(of pattern: String) -> [String] {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+            let text = detail as NSString
+            return regex.matches(in: detail, range: NSRange(location: 0, length: text.length)).map {
+                text.substring(with: $0.range(at: 1))
             }
         }
+        let root = try? Yams.compose(yaml: yaml)
+        func issue(_ message: String, fieldPath: String?) -> YAMLValidationIssue {
+            let location = fieldPath.flatMap { validationLocation(forFieldPath: $0, root: root, in: yaml) }
+            return YAMLValidationIssue(
+                source: .kubernetes,
+                severity: .error,
+                message: message,
+                line: location?.line,
+                column: location?.column,
+                range: location?.range
+            )
+        }
 
-        return nil
+        let unknownFields = firstGroups(of: #"unknown field "([^"]+)""#)
+        if !unknownFields.isEmpty {
+            return unknownFields.map { issue("unknown field \"\($0)\"", fieldPath: $0) }
+        }
+        // The first part names the Go type, not a field.
+        let fieldPath = firstGroups(of: #"Go struct field [A-Za-z0-9_]+\.(\S+) of type"#).first
+        return [issue(message, fieldPath: fieldPath)]
+    }
+
+    private static func validationLocation(
+        forFieldPath fieldPath: String,
+        root: Yams.Node?,
+        in yaml: String
+    ) -> (line: Int, column: Int, range: YAMLValidationRange?)? {
+        // Follow the entire server path. A dot may also belong to a literal
+        // annotation key. An ambiguous path is safer without a highlight.
+        // A list item is named by its index, or by server-side apply by its
+        // keys: `containers[name="web"]`.
+        var marks: [Yams.Mark] = []
+        func visit(_ node: Yams.Node, path: Substring) {
+            guard marks.count < 2 else { return }
+            if let sequence = node.sequence, let (selector, rest) = listItemSelector(in: path) {
+                for (index, item) in sequence.enumerated() where selector.selects(item, at: index) {
+                    if rest.isEmpty, let mark = item.mark {
+                        marks.append(mark)
+                    } else {
+                        visit(item, path: rest.first == "." ? rest.dropFirst() : rest)
+                    }
+                }
+                return
+            }
+            guard let mapping = node.mapping else { return }
+            for (key, value) in mapping {
+                guard let name = key.scalar?.string, !name.isEmpty, path.hasPrefix(name) else { continue }
+                let rest = path.dropFirst(name.count)
+                if rest.isEmpty, let mark = key.mark {
+                    marks.append(mark)
+                } else if rest.first == "." {
+                    visit(value, path: rest.dropFirst())
+                } else if rest.first == "[" {
+                    visit(value, path: rest)
+                }
+            }
+        }
+        guard let root else { return nil }
+        visit(root, path: fieldPath[...])
+        guard marks.count == 1, let mark = marks.first else { return nil }
+        return (mark.line, mark.column, validationRange(in: yaml, line: mark.line))
+    }
+
+    private enum ListItemSelector {
+        case index(Int)
+        case keys([(name: String, value: String)])
+
+        func selects(_ item: Yams.Node, at position: Int) -> Bool {
+            switch self {
+            case let .index(index):
+                return index == position
+            case let .keys(keys):
+                // The server fills in a key the manifest leaves out, such as
+                // a port's protocol. One that is there has to match.
+                let given = keys.compactMap { key in item[key.name].map { $0.scalar?.string == key.value } }
+                return !given.isEmpty && given.allSatisfy { $0 }
+            }
+        }
+    }
+
+    /// `[1]` or `[containerPort=80,protocol="TCP"]` at the start of `path`,
+    /// and what follows it. A quoted value may hold any character.
+    private static func listItemSelector(in path: Substring) -> (ListItemSelector, rest: Substring)? {
+        guard path.first == "[" else { return nil }
+        var parts = [""]
+        var quoted = false
+        var escaped = false
+        var end: Substring.Index?
+        for index in path.indices.dropFirst() {
+            let character = path[index]
+            if quoted {
+                if !escaped, character == "\"" { quoted = false }
+                escaped = !escaped && character == "\\"
+            } else if character == "]" {
+                end = index
+                break
+            } else if character == "," {
+                parts.append("")
+                continue
+            } else if character == "\"" {
+                quoted = true
+            }
+            parts[parts.count - 1].append(character)
+        }
+        guard let end else { return nil }
+        let rest = path[path.index(after: end)...]
+        if parts.count == 1, let index = Int(parts[0]) { return (.index(index), rest) }
+        let keys = parts.compactMap { part -> (name: String, value: String)? in
+            guard let equals = part.firstIndex(of: "="), equals > part.startIndex else { return nil }
+            let value = String(part[part.index(after: equals)...])
+            let text = value.first == "\"" ? try? JSONDecoder().decode(String.self, from: Data(value.utf8)) : value
+            return text.map { (String(part[..<equals]), $0) }
+        }
+        return keys.count == parts.count ? (.keys(keys), rest) : nil
     }
 
     private static func validationRange(in yaml: String, line: Int) -> YAMLValidationRange? {
@@ -2975,12 +3105,16 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
     }
 
     private static func mergePodSummaryPreservingMetrics(base: PodSummary, detail: PodSummary) -> PodSummary {
-        PodSummary(
+        if let uid = base.uid, let incoming = detail.uid, uid != incoming { return base }
+        return PodSummary(
             name: base.name,
             namespace: base.namespace,
             status: base.status,
             statusReason: base.statusReason,
+            uid: base.uid ?? detail.uid,
+            readyCondition: base.readyCondition ?? detail.readyCondition,
             totalRestarts: base.totalRestarts,
+            containerRestarts: detail.containerRestarts ?? base.containerRestarts,
             ageDescription: base.ageDescription,
             cpuUsage: base.cpuUsage,
             memoryUsage: base.memoryUsage,
@@ -2995,7 +3129,8 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             labels: detail.labels.isEmpty ? base.labels : detail.labels,
             containerImagesLine: detail.containerImagesLine ?? base.containerImagesLine,
             ownerReferencesLine: detail.ownerReferencesLine ?? base.ownerReferencesLine,
-            defaultContainerName: detail.defaultContainerName ?? base.defaultContainerName
+            defaultContainerName: detail.defaultContainerName ?? base.defaultContainerName,
+            staticPodUID: detail.staticPodUID ?? base.staticPodUID
         )
     }
 
@@ -3159,7 +3294,10 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                 namespace: pod.namespace,
                 status: pod.status,
                 statusReason: pod.statusReason,
+                uid: pod.uid,
+                readyCondition: pod.readyCondition,
                 totalRestarts: pod.totalRestarts,
+                containerRestarts: pod.containerRestarts,
                 ageDescription: pod.ageDescription,
                 cpuUsage: m.cpu,
                 memoryUsage: m.memory,
@@ -3174,7 +3312,8 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                 labels: pod.labels,
                 containerImagesLine: pod.containerImagesLine,
                 ownerReferencesLine: pod.ownerReferencesLine,
-                defaultContainerName: pod.defaultContainerName
+                defaultContainerName: pod.defaultContainerName,
+                staticPodUID: pod.staticPodUID
             )
         }
     }
@@ -3191,7 +3330,10 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                 namespace: pod.namespace,
                 status: pod.status,
                 statusReason: pod.statusReason,
+                uid: pod.uid,
+                readyCondition: pod.readyCondition,
                 totalRestarts: pod.totalRestarts,
+                containerRestarts: pod.containerRestarts,
                 ageDescription: pod.ageDescription,
                 cpuUsage: m.cpu,
                 memoryUsage: m.memory,
@@ -3206,7 +3348,8 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                 labels: pod.labels,
                 containerImagesLine: pod.containerImagesLine,
                 ownerReferencesLine: pod.ownerReferencesLine,
-                defaultContainerName: pod.defaultContainerName
+                defaultContainerName: pod.defaultContainerName,
+                staticPodUID: pod.staticPodUID
             )
         }
     }

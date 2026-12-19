@@ -707,16 +707,14 @@ final class RuneCoreTests: XCTestCase {
         XCTAssertTrue(defaults.runeShowResourceTableScrollEdgeGlow)
     }
 
-    func testSplitResizeHandlesDefaultOffAndPersist() {
+    func testSplitResizeHandlesDefaultOnAndPersist() {
         let suiteName = TestDefaultsSuite.name("RuneCoreTests.splitResizeHandles.\(UUID().uuidString)")
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removeTestSuite(named: suiteName) }
 
-        XCTAssertFalse(defaults.runeShowSplitResizeHandles)
-
-        defaults.runeShowSplitResizeHandles = true
-
         XCTAssertTrue(defaults.runeShowSplitResizeHandles)
+        defaults.runeShowSplitResizeHandles = false
+        XCTAssertFalse(defaults.runeShowSplitResizeHandles)
     }
 
     func testDemoClusterSettingAcceptsCommandLineStyleBooleanStrings() {

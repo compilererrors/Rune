@@ -7,6 +7,16 @@ import RuneSecurity
 import RuneStore
 
 extension RuneAppViewModel {
+    /// The inspector will join this read when it switches to Logs.
+    func openPreviousLogs(podID: String, container: String) -> Bool {
+        guard state.selectedWorkloadKind == .pod, let pod = state.selectedPod, pod.id == podID,
+              pod.logContainerNames.contains(container) else { return false }
+        if selectedLogContainer != container { selectedLogContainer = container }
+        if !includePreviousLogs { includePreviousLogs = true }
+        startLogsReloadForSelection()
+        return true
+    }
+
     public func reloadLogsForSelection() {
         startLogsReloadForSelection()
     }
@@ -108,8 +118,11 @@ extension RuneAppViewModel {
         if let visibleScope, visibleScope.sources != fingerprint {
             state.clearSessionLogCache()
         }
+        // An empty string represents the previous instances of all containers.
+        let previousContainer = kind == .pod && previous ? (container ?? "") : nil
         let isSameResource = visibleScope?.resource == resource && visibleScope?.sources == fingerprint
-        displayedLogScope = (resource, fingerprint)
+            && visibleScope?.previousContainer == previousContainer
+        displayedLogScope = (resource, fingerprint, previousContainer)
         if !isSameResource {
             failedLogTailReadsInARow = 0
         }
@@ -118,7 +131,7 @@ extension RuneAppViewModel {
         case .pod:
             if !isSameResource || state.podLogs.isEmpty {
                 if !state.unifiedServiceLogs.isEmpty { state.clearUnifiedServiceLogs() }
-                state.showCachedPodLogs(contextName: context.name, namespace: namespace, podName: resource.name)
+                state.showCachedPodLogs(contextName: context.name, namespace: namespace, podName: resource.name, previousContainer: previousContainer)
             }
         case .service, .deployment:
             if !isSameResource || state.unifiedServiceLogs.isEmpty {
@@ -463,7 +476,8 @@ extension RuneAppViewModel {
                 contextName: pending.contextName,
                 namespace: pending.namespace,
                 podName: pending.podName,
-                continuingRead: pending.kind == .moreOfARead
+                continuingRead: pending.kind == .moreOfARead,
+                previousContainer: displayedLogScope?.previousContainer
             )
         }
     }
@@ -499,7 +513,10 @@ extension RuneAppViewModel {
     /// Polling reads return the complete snapshot for the selected Kubernetes log filter.
     /// Replacing prevents identical and overlapping snapshots from multiplying every three seconds.
     func commitPodLogFetch(_ logs: String, contextName: String, namespace: String, podName: String) {
-        state.replacePodLogRead(logs, contextName: contextName, namespace: namespace, podName: podName)
+        state.replacePodLogRead(
+            logs, contextName: contextName, namespace: namespace, podName: podName,
+            previousContainer: displayedLogScope?.previousContainer
+        )
     }
 
     func commitUnifiedLogFetch(

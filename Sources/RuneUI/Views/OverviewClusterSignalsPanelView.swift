@@ -9,6 +9,7 @@ enum OverviewInsightPanelID: Hashable {
 }
 
 struct OverviewClusterSignalsPanelView: View {
+    var freshness: RuneSnapshotFreshnessStatus = .live
     let unhealthy: [OverviewSignalItem]
     let gitOpsRollups: [OverviewGitOpsRollupItem]
     let incidents: [OverviewSignalItem]
@@ -22,22 +23,35 @@ struct OverviewClusterSignalsPanelView: View {
     @Environment(\.runeLanguage) private var language
 
     private var activeCount: Int {
-        unhealthy.count + gitOpsRollups.count + incidents.count + dependencies.count
+        // GitOps resources may already appear among the individual signals.
+        if !unhealthy.isEmpty { return unhealthy.count }
+        return gitOpsRollups.contains { $0.controller == .unhealthy } ? 1 : 0
+    }
+
+    private var snapshotNote: String? {
+        switch freshness {
+        case .live: return nil
+        case .idle: return language.text(.freshnessNoData)
+        case .refreshing: return language.text(.freshnessRefreshing)
+        case .reconnecting: return language.text(.freshnessReconnecting)
+        case .stale: return language.text(.freshnessStale)
+        case .failed: return language.text(.freshnessFailed)
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.inset) {
             RuneSectionHeader(
                 language.text(.clusterSignals),
-                systemImage: activeCount == 0 ? "checkmark.seal" : "exclamationmark.triangle",
+                systemImage: snapshotNote != nil ? "clock" : activeCount == 0 ? "checkmark.seal" : "exclamationmark.triangle",
                 tint: activeCount == 0
                     ? Color.secondary
                     : RuneSemanticColorRole.warning.color(in: runeThemePalette)
             ) {
                 RuneHeaderCapsule(
-                    activeCount == 0
+                    snapshotNote ?? (activeCount == 0
                         ? language.text(.clusterSignalsClear)
-                        : language.text(.clusterSignalsItemCount, count: activeCount),
+                        : language.text(.clusterSignalsItemCount, count: activeCount)),
                     role: .value
                 )
             }
@@ -61,7 +75,7 @@ struct OverviewClusterSignalsPanelView: View {
                 signalSection(
                     id: .incidents,
                     title: language.text(.clusterSignalsIncidentTimeline),
-                    symbol: "waveform.path.ecg",
+                    symbol: "clock.arrow.circlepath",
                     emptyText: language.text(.clusterSignalsIncidentTimelineEmpty),
                     items: incidents
                 )
@@ -90,14 +104,23 @@ struct OverviewClusterSignalsPanelView: View {
     ) -> some View {
         let isExpanded = expandedPanels.contains(id)
         let severity = items.first?.severity ?? .info
-        let summary = items.first.map { $0.title + " - " + $0.detail } ?? emptyText
+        let summary: String
+        if id == .incidents, let latest = items.first {
+            summary = latest.badge == language.text(.history)
+                ? language.text(.history)
+                : language.text(.history) + " · " + latest.badge
+        } else if items.isEmpty, let snapshotNote {
+            summary = snapshotNote
+        } else {
+            summary = items.first.map { $0.title + " - " + $0.detail } ?? emptyText
+        }
 
         return VStack(alignment: .leading, spacing: RuneSpacing.xs) {
             disclosureHeader(
                 id: id,
                 title: title,
                 symbol: symbol,
-                badge: items.isEmpty ? language.text(.clusterSignalsClean) : "\(items.count)",
+                badge: items.isEmpty ? (snapshotNote ?? language.text(.clusterSignalsClean)) : "\(items.count)",
                 summary: summary,
                 severity: severity,
                 isExpanded: isExpanded,
@@ -106,7 +129,7 @@ struct OverviewClusterSignalsPanelView: View {
 
             if isExpanded {
                 if items.isEmpty {
-                    emptyTextView(emptyText)
+                    emptyTextView(snapshotNote ?? emptyText)
                 } else {
                     VStack(alignment: .leading, spacing: RuneSpacing.tight) {
                         ForEach(items) { item in

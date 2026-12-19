@@ -2,6 +2,42 @@ import RuneKube
 import XCTest
 
 final class KubernetesOutputParserPresentationTests: XCTestCase {
+    func testAStaticPodKeepsTheUIDItsKubeletUses() throws {
+        let parser = KubernetesOutputParser()
+        let object = """
+        {"metadata":{"name":"etcd-node-a","namespace":"sample","uid":"mirror","annotations":{"kubernetes.io/config.mirror":"hash"}},
+        "status":{"phase":"Running"}}
+        """
+        let single = try parser.parseSinglePodJSON(namespace: "sample", from: object)
+        let row = try XCTUnwrap(parser.parsePodsListJSON(namespace: "sample", from: "{\"items\":[\(object)]}").first)
+        for pod in [single, row, row.mergingInspectorDetail(single)] {
+            XCTAssertTrue(pod.isObject(withUID: "hash") && pod.isObject(withUID: "mirror"))
+            XCTAssertFalse(pod.isObject(withUID: "other"))
+        }
+    }
+
+    func testPodAndEventIdentityAndCurrentReadinessSurviveParsing() throws {
+        let parser = KubernetesOutputParser()
+        let object = """
+        {"metadata":{"name":"task","namespace":"sample","uid":"current"},"status":{"phase":"Running",
+        "conditions":[{"type":"Ready","status":"False"}],"containerStatuses":[{"name":"app","ready":true}]}}
+        """
+        let single = try parser.parseSinglePodJSON(namespace: "sample", from: object)
+        let row = try XCTUnwrap(parser.parsePodsListJSON(namespace: "sample", from: "{\"items\":[\(object)]}").first)
+        XCTAssertEqual(row.uid, "current")
+        XCTAssertEqual(single.uid, row.uid)
+        XCTAssertEqual(row.readyCondition, false)
+        XCTAssertEqual(single.readyCondition, false)
+        let events = try parser.parseEvents(from: """
+        {"items":[{"metadata":{"name":"event","uid":"event-id"},"involvedObject":{"name":"task","kind":"Pod","uid":"old"},
+        "eventTime":"2026-01-01T10:00:00Z","series":{"lastObservedTime":"2026-01-01T10:15:00Z"}}]}
+        """)
+        let event = try XCTUnwrap(events.first)
+        XCTAssertEqual(event.eventIdentifier, "event-id")
+        XCTAssertEqual(event.involvedUID, "old")
+        XCTAssertEqual(event.lastTimestamp, "2026-01-01T10:15:00Z")
+    }
+
     func testConfigMapSummariesUseSpecificPluralizedValueCounts() throws {
         let raw = #"""
         {

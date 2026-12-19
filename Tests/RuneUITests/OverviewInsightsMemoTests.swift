@@ -7,6 +7,16 @@ import XCTest
 /// root view. They are worked out once for a set of lists.
 @MainActor
 final class OverviewInsightsMemoTests: XCTestCase {
+    func testRestartListRanksAffectedPodsAndTracksRefresh() {
+        let (state, model) = make()
+        let pods = [0, 1, 4].map { PodSummary(name: "sample-\($0)", namespace: "demo", status: "Running", totalRestarts: $0) }
+        setOverview(pods: pods, events: [], in: state)
+        XCTAssertEqual(model.restartedOverviewPods.map(\.totalRestarts), [4, 1])
+        XCTAssertTrue(runeArraysShareStorage(model.restartedOverviewPods, model.restartedOverviewPods))
+        setOverview(pods: [pods[0]], events: [], in: state)
+        XCTAssertTrue(model.restartedOverviewPods.isEmpty)
+    }
+
     func testAskingAgainGivesTheSameInsightsUntilAListChanges() {
         let (state, viewModel) = make()
         // Every 17th pod is pending and every 9th event a warning: 12 of each.
@@ -45,6 +55,71 @@ final class OverviewInsightsMemoTests: XCTestCase {
             events: []
         ).unhealthyItems()
         XCTAssertEqual(mixed.map(\.title), ["crash-0", "crash-1", "pending-0", "pending-1", "pending-2"])
+    }
+
+    func testStartupWarningIsHistoryAfterPodBecomesReady() throws {
+        let pod = PodSummary(name: "worker", namespace: "sample", status: "Running", uid: "current",
+                             readyCondition: true, totalRestarts: 4, containersReady: "1/1")
+        let warning = EventSummary(
+            type: "Warning", reason: "Unhealthy", objectName: pod.name, message: "Synthetic startup failure",
+            lastTimestamp: "2026-01-01T10:00:00.123Z", involvedKind: "Pod", involvedNamespace: pod.namespace,
+            involvedUID: pod.uid
+        )
+        let now = try Date.ISO8601FormatStyle().parse("2026-01-01T10:45:15Z")
+        let snapshot = OverviewInsightsProjector(pods: [pod], deployments: [], services: [], events: [warning], now: now, language: .english)
+        XCTAssertTrue(snapshot.unhealthyItems().isEmpty)
+        let incident = try XCTUnwrap(snapshot.incidentTimelineItems().first)
+        XCTAssertEqual(incident.severity, .info)
+        XCTAssertTrue(incident.badge.contains("45"), incident.badge)
+        XCTAssertTrue(snapshot.incidentTimelineItems(limit: 0).isEmpty)
+    }
+
+    /// The kubelet reports a static pod's events under the UID of its
+    /// manifest, not the one the API server gave the pod.
+    func testAStaticPodsEventsBelongToIt() throws {
+        let (state, model) = make()
+        state.selectedNamespace = "sample"
+        let pod = PodSummary(name: "etcd-node-a", namespace: "sample", status: "Running", uid: "mirror", staticPodUID: "hash")
+        func event(_ reason: String, uid: String) -> EventSummary {
+            EventSummary(type: "Warning", reason: reason, objectName: pod.name, message: "Synthetic probe failure",
+                         involvedKind: "Pod", involvedNamespace: pod.namespace, involvedUID: uid)
+        }
+        let own = event("Unhealthy", uid: "hash")
+        setOverview(pods: [pod], events: [own, event("Killing", uid: "earlier")], in: state)
+        state.setPods([pod])
+        state.setSelectedPod(pod)
+        XCTAssertEqual(model.selectedPodRelatedEvents.map(\.reason), ["Unhealthy"])
+
+        state.setSelectedPod(nil)
+        state.selectedSection = .overview
+        state.markResourceListsLive([.pods], message: "Synthetic")
+        model.openEventSource(own)
+        XCTAssertEqual(state.selectedSection, .workloads)
+        XCTAssertEqual(state.selectedPod?.id, pod.id)
+    }
+
+    func testDeletedOrRecreatedPodOpensOnlyHistoricalEvent() throws {
+        for removed in [true, false] {
+            let (state, model) = make()
+            state.selectedNamespace = "sample"
+            state.selectedSection = .overview
+            let previous = PodSummary(name: "worker", namespace: "sample", status: "Failed", uid: "old")
+            let replacement = PodSummary(name: "worker", namespace: "sample", status: "Running", uid: "new")
+            let warning = EventSummary(
+                type: "Warning", reason: "Unhealthy", objectName: previous.name, message: "Synthetic startup failure",
+                involvedKind: "Pod", involvedNamespace: previous.namespace, involvedUID: previous.uid
+            )
+            state.setPods([previous])
+            setOverview(pods: removed ? [] : [replacement], events: [warning], in: state)
+            model.openOverviewSignal(try XCTUnwrap(model.overviewIncidentTimelineItems.first))
+            XCTAssertEqual(state.selectedSection, .events)
+            XCTAssertEqual(state.selectedEvent?.id, warning.id)
+            XCTAssertNil(model.pendingOpenEventSource)
+            XCTAssertNil(model.logsReloadTask)
+            XCTAssertNil(model.resourceDetailsTask)
+            model.navigateBack()
+            XCTAssertEqual(state.selectedSection, .overview)
+        }
     }
 
     func testTheIncidentTimelineKeepsTheFirstWarningsInOrder() {

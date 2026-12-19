@@ -1,5 +1,6 @@
 import Foundation
 import RuneCore
+import enum RuneSharedCore.RuneTextGrowth
 
 enum YAMLHighlightKind {
     case key
@@ -117,6 +118,16 @@ enum YAMLLanguageService {
     private static let cache = YAMLAnalysisCache()
     private static let lineIndexCache = YAMLLineIndexCache()
 
+    /// Rendering a small viewport must not validate a partial Kubernetes object.
+    static func highlights(in fragment: String, offset: Int = 0) -> [YAMLHighlightSpan] {
+        YAMLDocumentModel(source: fragment).tokens.map {
+            YAMLHighlightSpan(
+                range: NSRange(location: $0.range.location + offset, length: $0.range.length),
+                kind: YAMLHighlightKind(tokenKind: $0.kind)
+            )
+        }
+    }
+
     fileprivate static func analyzeUncached(_ source: String) -> YAMLTextAnalysis {
         let model = YAMLDocumentModel(source: source)
         let highlights = model.tokens.map {
@@ -124,7 +135,7 @@ enum YAMLLanguageService {
         }
         let issues = deduplicated(
             model.diagnostics
-                + flowDelimiterDiagnostics(in: source)
+                + flowDelimiterDiagnostics(in: model)
                 + kubernetesManagedFieldsDiagnostics(in: source)
         )
         return YAMLTextAnalysis(highlights: highlights, validationIssues: issues)
@@ -210,7 +221,8 @@ enum YAMLLanguageService {
             || trimmed.hasPrefix(".: ")
     }
 
-    private static func flowDelimiterDiagnostics(in source: String) -> [YAMLValidationIssue] {
+    private static func flowDelimiterDiagnostics(in model: YAMLDocumentModel) -> [YAMLValidationIssue] {
+        let source = model.source
         guard source.rangeOfCharacter(from: CharacterSet(charactersIn: "[]{}")) != nil else {
             return []
         }
@@ -227,8 +239,23 @@ enum YAMLLanguageService {
         var inDoubleQuotes = false
         var escaped = false
         var inComment = false
-
-        for index in 0..<nsSource.length {
+        var lineIndex = 0
+        var blockIndent: Int?
+        var index = 0
+        while index < nsSource.length {
+            if lineIndex < model.lines.count, index == model.lines[lineIndex].range.location {
+                let line = model.lines[lineIndex]
+                lineIndex += 1
+                if let indent = blockIndent {
+                    if !line.isMeaningful || line.indentationColumns > indent {
+                        index = NSMaxRange(line.range)
+                        continue
+                    }
+                    blockIndent = nil
+                }
+                if line.startsBlockScalar { blockIndent = line.indentationColumns }
+            }
+            defer { index += 1 }
             let character = nsSource.character(at: index)
 
             if inComment {
@@ -252,6 +279,7 @@ enum YAMLLanguageService {
                 if inSingleQuotes,
                    index + 1 < nsSource.length,
                    nsSource.character(at: index + 1) == YAMLServiceCharacter.singleQuote {
+                    index += 1
                     continue
                 }
                 inSingleQuotes.toggle()
@@ -263,7 +291,8 @@ enum YAMLLanguageService {
                 continue
             }
 
-            if character == YAMLServiceCharacter.hash && !inSingleQuotes && !inDoubleQuotes {
+            if character == YAMLServiceCharacter.hash && !inSingleQuotes && !inDoubleQuotes,
+               index == 0 || [9, 10, 13, 32].contains(nsSource.character(at: index - 1)) {
                 inComment = true
                 continue
             }
@@ -428,7 +457,7 @@ private final class YAMLAnalysisCache: @unchecked Sendable {
 
     func analysis(for source: String) -> YAMLTextAnalysis {
         lock.lock()
-        if cachedSource == source, let cachedAnalysis {
+        if let cachedSource, RuneTextGrowth.isSame(cachedSource, source), let cachedAnalysis {
             lock.unlock()
             return cachedAnalysis
         }
@@ -478,7 +507,7 @@ private final class YAMLLineIndexCache: @unchecked Sendable {
 
     func index(for source: String) -> YAMLLineIndex {
         lock.lock()
-        if cachedSource == source, let cachedIndex {
+        if let cachedSource, RuneTextGrowth.isSame(cachedSource, source), let cachedIndex {
             lock.unlock()
             return cachedIndex
         }

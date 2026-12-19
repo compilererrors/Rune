@@ -1078,9 +1078,9 @@ public final class RuneAppState: ObservableObject {
         lastLogUpdatedAt = Date()
     }
 
-    public func showCachedPodLogs(contextName: String, namespace: String, podName: String) {
+    public func showCachedPodLogs(contextName: String, namespace: String, podName: String, previousContainer: String? = nil) {
         cacheFollowedPodLogLines()
-        podLogs = cachedLogs(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
+        podLogs = cachedLogs(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName, previousContainer: previousContainer)
     }
 
     public func appendPodLogRead(
@@ -1111,10 +1111,11 @@ public final class RuneAppState: ObservableObject {
         contextName: String,
         namespace: String,
         podName: String,
+        previousContainer: String? = nil,
         loadedAt: Date = Date()
     ) {
         cacheFollowedPodLogLines()
-        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
+        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName, previousContainer: previousContainer)
         let body = Self.logSegmentBody(logs)
         let headerDate = Self.headerDate(
             continuing: shownPodLogHeader,
@@ -1155,11 +1156,12 @@ public final class RuneAppState: ObservableObject {
         namespace: String,
         podName: String,
         continuingRead: Bool = false,
+        previousContainer: String? = nil,
         loadedAt: Date = Date()
     ) {
-        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName)
+        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: .pod, resourceName: podName, previousContainer: previousContainer)
         guard let shown = shownPodLogHeader, shown.key == key, podLogs.utf8.starts(with: shown.header.utf8) else {
-            replacePodLogRead(lines, contextName: contextName, namespace: namespace, podName: podName, loadedAt: loadedAt)
+            replacePodLogRead(lines, contextName: contextName, namespace: namespace, podName: podName, previousContainer: previousContainer, loadedAt: loadedAt)
             return
         }
         var text = podLogs
@@ -1284,9 +1286,9 @@ public final class RuneAppState: ObservableObject {
         assignIfChanged(\.lastLogFetchError, message)
     }
 
-    public func cachedLogs(contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String) -> String {
+    public func cachedLogs(contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String, previousContainer: String? = nil) -> String {
         cacheFollowedPodLogLines()
-        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: kind, resourceName: resourceName)
+        let key = logCacheKey(contextName: contextName, namespace: namespace, kind: kind, resourceName: resourceName, previousContainer: previousContainer)
         guard let logs = sessionLogCache[key] else { return "" }
         touchSessionLogCacheKey(key)
         let entryLimit = maxSessionLogCacheEntries
@@ -1315,6 +1317,27 @@ public final class RuneAppState: ObservableObject {
         isValidatingResourceYAML = false
         lastResourceYAMLError = nil
         lastResourceDetailsUpdatedAt = Date()
+    }
+
+    /// Publish only the latest editor text. An earlier read must not undo the
+    /// write, and undoing an edit made during the write restores its new version.
+    public func recordResourceYAMLWrite(baseline: String, draft: String) {
+        advanceResourceYAMLDraftRevision()
+        if baseline == draft {
+            setResourceYAML(baseline)
+            return
+        }
+        resourceYAMLBaseline = baseline
+        clearResourceYAMLUndoHistory()
+        resourceYAMLUndoStack = [ResourceYAMLUndoEntry(yaml: baseline, editorPresentation: nil)]
+        resourceYAMLUndoSnapshot = baseline
+        lastResourceYAMLError = nil
+        lastResourceDetailsUpdatedAt = Date()
+        if resourceYAML != draft {
+            resourceYAML = draft
+            resourceYAMLValidationIssues = []
+            isValidatingResourceYAML = false
+        }
     }
 
     /// Updates the in-memory YAML (user edits or import). Does not change the cluster baseline until the next fetch or successful apply + reload.
@@ -1973,8 +1996,12 @@ public final class RuneAppState: ObservableObject {
         }
     }
 
-    private func logCacheKey(contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String) -> String {
-        "\(contextName)|\(namespace)|\(kind.rawValue)|\(resourceName)"
+    private func logCacheKey(
+        contextName: String, namespace: String, kind: KubeResourceKind, resourceName: String,
+        previousContainer: String? = nil
+    ) -> String {
+        let base = "\(contextName)|\(namespace)|\(kind.rawValue)|\(resourceName)"
+        return previousContainer.map { base + "|previous|" + $0 } ?? base
     }
 }
 

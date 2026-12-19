@@ -69,6 +69,8 @@ public enum RuneSettingsKeys {
     public static let terminalFontSizeMinimum = 10.0
     public static let terminalFontSizeMaximum = 20.0
     /// When true, describe and YAML inspector surfaces hide Kubernetes managedFields by default.
+    public static let yamlShowsHiddenCharacters = "rune.settings.appearance.yamlShowsHiddenCharacters"
+    public static let describeShowsHiddenCharacters = "rune.settings.appearance.describeShowsHiddenCharacters"
     public static let hideManagedFieldsByDefault = "rune.settings.appearance.hideManagedFieldsByDefault"
     /// When true, Rune favors a lighter, less dense interface and skips advanced optional panels.
     public static let simpleMode = "rune.settings.appearance.simpleMode"
@@ -212,12 +214,14 @@ public enum RuneSettingsKeys {
             terminalCommandHistoryLimit: terminalCommandHistoryLimitDefault,
             terminalCommonCommandsExpanded: true,
             terminalCommandHistoryExpanded: true,
+            yamlShowsHiddenCharacters: false,
+            describeShowsHiddenCharacters: false,
             hideManagedFieldsByDefault: true,
             simpleMode: false,
             errorDetailsAlwaysExpanded: false,
             showHoverTooltips: true,
             showResourceTableScrollEdgeGlow: false,
-            showSplitResizeHandles: false,
+            showSplitResizeHandles: true,
             interfaceLanguage: interfaceLanguageDefault,
             appearanceTheme: appearanceThemeDefault,
             appearanceRecentThemes: [appearanceThemeDefault],
@@ -437,7 +441,7 @@ public extension UserDefaults {
     }
 
     var runeShowSplitResizeHandles: Bool {
-        get { (object(forKey: RuneSettingsKeys.showSplitResizeHandles) as? Bool) ?? false }
+        get { (object(forKey: RuneSettingsKeys.showSplitResizeHandles) as? Bool) ?? true }
         set { set(newValue, forKey: RuneSettingsKeys.showSplitResizeHandles) }
     }
 

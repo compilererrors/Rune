@@ -4,6 +4,28 @@ import RuneCore
 @testable import RuneUI
 
 final class YAMLLanguageServiceTests: XCTestCase {
+    func testLiteralPayloadAndEscapedQuotesDoNotCreateFlowErrors() {
+        let source = """
+        data:
+          script: |-
+            echo '[
+            # }
+            test: {
+          labels: ['it''s ]', 'ok']
+        """
+        XCTAssertTrue(YAMLLanguageService.analyze(source).validationIssues.filter { $0.severity == .error }.isEmpty)
+        let broken = YAMLLanguageService.analyze(source + "\nnext: [item")
+        XCTAssertTrue(broken.validationIssues.contains { $0.severity == .error && $0.line == 7 })
+    }
+
+    func testCanonicallyEquivalentEditsDoNotReuseWrongUTF16Offsets() {
+        for prefix in ["é", "e\u{301}"] {
+            let text = "key: \(prefix)\nother: value"
+            let key = (text as NSString).range(of: "other")
+            XCTAssertTrue(YAMLLanguageService.analyze(text).highlights.contains { $0.range == key })
+        }
+    }
+
     func testAnalyzeHighlightsDirectiveKeyScalarsAndComment() {
         let source = """
         ---
@@ -126,6 +148,15 @@ final class YAMLLanguageServiceTests: XCTestCase {
                 && $0.message == "Indentation is not aligned to a two-space YAML level."
                 && $0.line == 2
         })
+    }
+
+    func testMultilineJSONDoesNotUseBlockIndentationRules() {
+        let json = """
+        {"apiVersion":"v1",
+          "metadata":{"name":"settings",
+            "resourceVersion":"1"}}
+        """
+        XCTAssertFalse(YAMLLanguageService.analyze(json).validationIssues.contains { $0.severity == .error })
     }
 
     func testAnalyzeReportsUnexpectedIndentationBelowScalarMapping() {

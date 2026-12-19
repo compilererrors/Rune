@@ -1934,8 +1934,6 @@ final class LocalKubernetesIntegrationTests: XCTestCase {
         let serverCSR = directory.appendingPathComponent("\(prefix)-server.csr")
         let serverCertificate = directory.appendingPathComponent("\(prefix)-server.crt")
         let serverExt = directory.appendingPathComponent("\(prefix)-server.ext")
-        let serverP12 = directory.appendingPathComponent("\(prefix)-server.p12")
-
         let caStatus = runOpenSSL([
             "req", "-x509",
             "-newkey", "rsa:2048",
@@ -1981,31 +1979,9 @@ final class LocalKubernetesIntegrationTests: XCTestCase {
             throw XCTSkip("openssl could not sign the local HTTPS server certificate")
         }
 
-        let p12Status = runOpenSSL([
-            "pkcs12", "-export",
-            "-out", serverP12.path,
-            "-inkey", serverKey.path,
-            "-in", serverCertificate.path,
-            "-passout", "pass:rune-test"
-        ])
-        guard p12Status == 0 else {
-            throw XCTSkip("openssl could not export the local HTTPS server identity")
-        }
-
-        let p12Data = try Data(contentsOf: serverP12)
-        var imported: CFArray?
-        let options = [kSecImportExportPassphrase as String: "rune-test"] as CFDictionary
-        let importStatus = SecPKCS12Import(p12Data as CFData, options, &imported)
-        guard importStatus == errSecSuccess,
-              let items = imported as? [[String: Any]],
-              let rawIdentity = items.first?[kSecImportItemIdentity as String] else {
-            throw XCTSkip("Security framework could not import local HTTPS server identity: OSStatus \(importStatus)")
-        }
-        let identity = rawIdentity as! SecIdentity
-
         return LocalServerTLSMaterial(
             caCertificateData: try Data(contentsOf: caCertificate),
-            serverIdentity: identity
+            serverIdentity: try syntheticServerIdentity(certificate: serverCertificate, privateKey: serverKey)
         )
     }
 
@@ -2075,9 +2051,12 @@ private final class LocalKubernetesAPIServer: @unchecked Sendable {
             }
             let parameters = NWParameters(tls: tlsOptions)
             parameters.defaultProtocolStack.transportProtocol = NWProtocolTCP.Options()
-            listener = try NWListener(using: parameters, on: 0)
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            listener = try NWListener(using: parameters)
         } else {
-            listener = try NWListener(using: .tcp, on: 0)
+            let parameters = NWParameters.tcp
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            listener = try NWListener(using: parameters)
         }
         listener.newConnectionHandler = { connection in
             connection.start(queue: DispatchQueue(label: "rune.local-k8s-fixture.connection"))
@@ -2107,15 +2086,16 @@ private final class LocalKubernetesAPIServer: @unchecked Sendable {
         }
 
         return try await withCheckedThrowingContinuation { continuation in
+            let once = OnceFlag()
             listener.stateUpdateHandler = { state in
                 switch state {
-                case .ready:
+                case .ready where once.claim():
                     guard let port = listener.port?.rawValue else {
                         continuation.resume(throwing: URLError(.cannotConnectToHost))
                         return
                     }
                     continuation.resume(returning: LocalKubernetesAPIServer(listener: listener, port: port))
-                case let .failed(error):
+                case let .failed(error) where once.claim():
                     continuation.resume(throwing: error)
                 default:
                     break

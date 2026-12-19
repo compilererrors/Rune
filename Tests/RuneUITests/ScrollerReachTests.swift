@@ -80,6 +80,112 @@ final class ScrollerReachTests: XCTestCase {
         XCTAssertTrue(scrollView.reachableScrollers.isEmpty, "a document that fits needs no scroller strip")
     }
 
+    /// In a small window the Terminal shows only the top of the shell, and
+    /// its horizontal scroller lies below the edge. Cursor areas were asked
+    /// for there too, as the null rectangle, and AppKit ended the app.
+    func testAScrollerOutOfViewAsksForNoCursorArea() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { RuneTestWindow.close(window) }
+        let pane = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        pane.clipsToBounds = true
+        window.contentView = pane
+
+        let scrollView = RuneScrollView(frame: NSRect(x: 0, y: -60, width: 328, height: 320))
+        scrollView.hasHorizontalScroller = true
+        scrollView.scrollerStyle = .overlay
+        let textView = CursorRecordingTextView(frame: NSRect(x: 0, y: 0, width: 328, height: 320))
+        textView.isHorizontallyResizable = true
+        textView.minSize = NSSize(width: 328, height: 320)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        scrollView.documentView = textView
+        pane.addSubview(scrollView)
+        textView.string = String(repeating: "a line wider than the shell ", count: 20)
+        textView.sizeToFit()
+        window.orderFront(nil)
+        Self.settle(window)
+
+        // The bottom is cut off, then everything is, then nothing.
+        for (y, isStripInView) in [(-60.0, false), (-400.0, false), (0.0, true)] {
+            scrollView.setFrameOrigin(NSPoint(x: 0, y: y))
+            let strips = scrollView.reachableScrollerStrips(in: textView)
+            XCTAssertEqual(strips.count, 1, "y=\(y)")
+            XCTAssertEqual(strips.contains { $0.intersects(textView.visibleRect) }, isStripInView, "y=\(y) \(strips) \(textView.visibleRect)")
+            textView.areas = []
+            textView.resetCursorRects()
+            for area in textView.areas {
+                XCTAssertFalse(area.rect.isNull || area.rect.isInfinite || area.rect.isEmpty, "y=\(y) \(area.rect)")
+            }
+            XCTAssertEqual(textView.areas.contains { $0.cursor == .arrow }, isStripInView, "y=\(y)")
+        }
+    }
+
+    /// The same in the app: the demo cluster's shell in the smallest window.
+    func testTheTerminalOpensInTheSmallestWindow() async throws {
+        let defaults = UserDefaults.standard
+        let overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        // For this process only, over whatever other tests have saved.
+        defaults.setVolatileDomain(overrides.merging([
+            RuneSettingsKeys.enableDemoCluster: true,
+            RuneSettingsKeys.saveLastAppState: false,
+            RuneSettingsKeys.layoutSidebarWidth: 260.0,
+            RuneSettingsKeys.layoutDetailWidth: 460.0,
+            RuneSettingsKeys.terminalFontSize: RuneSettingsKeys.terminalFontSizeDefault
+        ]) { _, new in new }, forName: UserDefaults.argumentDomain)
+        defer {
+            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+        }
+
+        let viewModel = RuneAppViewModel(state: RuneAppState(), bookmarkManager: .inMemory())
+        viewModel.loadDemoCluster()
+        viewModel.isSidebarVisible = true
+        viewModel.isDetailPaneVisible = true
+        viewModel.setSection(.terminal)
+        let host = NSHostingController(rootView: RuneRootView(
+            viewModel: viewModel,
+            onLayoutSnapshotChange: nil,
+            debugDisableBootstrap: true,
+            debugDisableLayoutPersistence: true
+        ))
+        host.sizingOptions = []
+        let size = NSSize(width: RuneWindowLayoutDefaults.minimumWidth, height: RuneWindowLayoutDefaults.minimumHeight)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = host
+        window.setContentSize(size)
+        window.makeKeyAndOrderFront(nil)
+        defer { RuneTestWindow.close(window) }
+
+        var cutOff = false
+        for _ in 0..<60 where !cutOff {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            for textView in Self.views(NSTextView.self, in: window.contentView) {
+                guard let scrollView = textView.enclosingScrollView as? RuneScrollView else { continue }
+                window.invalidateCursorRects(for: textView)
+                cutOff = cutOff || scrollView.reachableScrollerStrips(in: textView).contains { !$0.intersects(textView.visibleRect) }
+            }
+        }
+        XCTAssertTrue(cutOff, "the shell's scroller lies below the edge, or this window no longer tests that")
+        // AppKit asks for the cursor areas on its next pass.
+        try await Task.sleep(nanoseconds: 300_000_000)
+    }
+
+    private final class CursorRecordingTextView: NSTextView {
+        var areas: [(rect: NSRect, cursor: NSCursor)] = []
+
+        override func resetCursorRects() {
+            if !resetTextCursorRectsAroundScrollers() { super.resetCursorRects() }
+        }
+
+        override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+            areas.append((rect, cursor))
+        }
+    }
+
     /// Scrolling a long log stays one cheap step at a time with the scroller
     /// strips tracked: the tracking areas are never rebuilt while the content
     /// scrolls, and deciding whether a click belongs to the scroller is

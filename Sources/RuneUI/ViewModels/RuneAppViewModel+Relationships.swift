@@ -43,7 +43,9 @@ extension RuneAppViewModel {
 
     public var selectedPodRelatedEvents: [EventSummary] {
         guard let pod = state.selectedPod else { return [] }
-        return relatedEvents(kind: .pod, name: pod.name, namespace: pod.namespace)
+        return relatedEvents(kind: .pod, name: pod.name, namespace: pod.namespace).filter { event in
+            event.involvedUID.map(pod.isObject(withUID:)) ?? true
+        }
     }
 
     public var selectedServiceRelatedIngresses: [ClusterResourceSummary] {
@@ -209,11 +211,15 @@ extension RuneAppViewModel {
 
         var seen = Set<String>()
         var related: [EventSummary] = []
-        for events in [state.events, state.overviewEvents] {
+        func appendMatches(_ events: [EventSummary]) {
             for event in events where isRelated(event) && seen.insert(event.id).inserted {
                 related.append(event)
             }
         }
+        let current = state.events
+        let overview = state.overviewEvents
+        appendMatches(current)
+        if !runeArraysShareStorage(current, overview) { appendMatches(overview) }
         return related
     }
 
@@ -560,6 +566,7 @@ extension RuneAppViewModel {
     }
 
     func openOverviewReference(_ reference: OverviewResourceReference) {
+        prepareNavigationMutation(trackHistory: true)
         let namespace = reference.namespace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !namespace.isEmpty,
            namespace.caseInsensitiveCompare(state.selectedNamespace) != .orderedSame {
@@ -568,11 +575,13 @@ extension RuneAppViewModel {
 
         switch reference.kind {
         case .pod:
+            let current = state.selectedSection == .overview ? state.overviewPods : state.pods
+            guard let pod = current.first(where: { $0.name == reference.name && (namespace.isEmpty || $0.namespace == namespace) }) else {
+                refreshCurrentView(debounced: false)
+                return
+            }
             setSection(.workloads, trackHistory: false, triggerReload: false)
             setWorkloadKind(.pod, trackHistory: false, triggerReload: false)
-            let pod = state.pods.first { $0.name == reference.name && $0.namespace == namespace }
-                ?? state.overviewPods.first { $0.name == reference.name && (namespace.isEmpty || $0.namespace == namespace) }
-                ?? PodSummary(name: reference.name, namespace: namespace.isEmpty ? state.selectedNamespace : namespace, status: "Unknown")
             selectPod(pod, trackHistory: true)
         case .deployment:
             setSection(.workloads, trackHistory: false, triggerReload: false)
@@ -593,7 +602,8 @@ extension RuneAppViewModel {
                 recordNavigationCheckpoint()
             }
         case .event:
-            if let event = (state.overviewEvents + state.events).first(where: { $0.id == reference.name }) {
+            if let event = state.overviewEvents.first(where: { $0.id == reference.name })
+                ?? state.events.first(where: { $0.id == reference.name }) {
                 openEventSource(event)
             } else {
                 openOverviewModule(.events)
@@ -623,7 +633,7 @@ extension RuneAppViewModel {
 
     /// Sets section, namespace, and selection from an event `involvedObject` (workload or namespaced resource).
     public func openEventSource(_ event: EventSummary) {
-        cancelPendingEventSourceNavigation()
+        prepareNavigationMutation(trackHistory: true)
         let targetNs = event.involvedNamespace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !targetNs.isEmpty && targetNs != state.selectedNamespace {
             stageEventSourceNavigation(event)
@@ -658,7 +668,7 @@ extension RuneAppViewModel {
         }
     }
 
-    func navigateToEventSource(_ event: EventSummary) {
+    func navigateToEventSource(_ event: EventSummary, afterListRefresh: Bool = false) {
         let startedFromEvents = state.selectedSection == .events
         let kind = event.involvedKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
         let name = event.objectName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -681,16 +691,36 @@ extension RuneAppViewModel {
         }
 
         switch kind {
-        case "pod":
-            if let pod = state.pods.first(where: {
-                matchesEventObject(candidateName: $0.name, candidateNamespace: $0.namespace)
-            }) ?? state.overviewPods.first(where: {
-                matchesEventObject(candidateName: $0.name, candidateNamespace: $0.namespace)
-            }) {
+        case "pod", "":
+            // An event may outlive its pod, and the same name can now point
+            // to a different object. Never open logs for that replacement.
+            let fromOverview = state.selectedSection == .overview && !afterListRefresh
+            let rows = fromOverview ? state.overviewPods : state.pods
+            let candidate = rows.first { matchesEventObject(candidateName: $0.name, candidateNamespace: $0.namespace) }
+            let freshness = state.freshness(for: .pods)
+            if let candidate, let uid = event.involvedUID, !candidate.isObject(withUID: uid) {
+                cancelPendingEventSourceNavigation()
+                showEventDetail()
+                return
+            }
+            // Events can stay open while only their list is being watched.
+            // Verify an old pod list once before requesting details or logs.
+            let recent = freshness.status == .live && freshness.updatedAt.map {
+                Date().timeIntervalSince($0) <= overviewHeavyRequestCooldownTTL
+            } == true
+            if !afterListRefresh, state.selectedContext != nil,
+               state.selectedContext?.name != demoContextName, !recent, candidate != nil {
+                deferFetchOrShowEventDetail(event: event, showEventDetail: showEventDetail)
+                return
+            }
+            if let pod = candidate, freshness.status != .stale && freshness.status != .failed {
                 setSection(.workloads, trackHistory: false, triggerReload: false)
                 setWorkloadKind(.pod, trackHistory: false, triggerReload: false)
                 navigateFromEventFetchAttempts = 0
                 selectPod(pod, trackHistory: true)
+            } else if afterListRefresh || fromOverview || candidate != nil {
+                cancelPendingEventSourceNavigation()
+                showEventDetail()
             } else {
                 deferFetchOrShowEventDetail(event: event, showEventDetail: showEventDetail)
             }
@@ -835,15 +865,6 @@ extension RuneAppViewModel {
                 setWorkloadKind(.networkPolicy, trackHistory: false, triggerReload: false)
                 navigateFromEventFetchAttempts = 0
                 selectNetworkPolicy(resource, trackHistory: true)
-            } else {
-                deferFetchOrShowEventDetail(event: event, showEventDetail: showEventDetail)
-            }
-        case "":
-            if let pod = state.pods.first(where: { matchesEventObject(candidateName: $0.name, candidateNamespace: $0.namespace) }) {
-                setSection(.workloads, trackHistory: false, triggerReload: false)
-                setWorkloadKind(.pod, trackHistory: false, triggerReload: false)
-                navigateFromEventFetchAttempts = 0
-                selectPod(pod, trackHistory: true)
             } else {
                 deferFetchOrShowEventDetail(event: event, showEventDetail: showEventDetail)
             }

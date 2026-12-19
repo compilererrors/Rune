@@ -49,10 +49,14 @@ The release gate has two tiers.
 The flows people feel in every session: typing in the terminal and in YAML,
 shell output reaching the screen, switching shell tabs, resizing the window
 and the inspector, scrolling large tables and documents, following and
-searching logs, text size steps, reaching scroll bars while a long log
-scrolls, a watch coming back after its credential was rotated, and cold start.
-It also checks that cancelled reads release capacity, resource lists finish
-while the inspector loads, and cached data stays available for warm display.
+searching logs, the first lines of a followed log on a slow node, also right
+after another log kept failing, text size steps, reaching scroll bars while a
+long log scrolls, a watch coming back after its credential was rotated, and
+cold start.
+It also checks mouse history, fresh pod health and restart rankings, visible
+diagnostics with managed fields hidden, and syntax highlighting when toggling
+whitespace markers. Request checks cover cancellation, inspector loads, warm
+display and refreshes after a pod disappears.
 
 Run this local check before starting the release build.
 
@@ -62,8 +66,11 @@ KPI_TIER=fast CONFIGURATION=release RUNS=3 scripts/run-selected-kpis.sh
 
 ### Full tier
 
-The fast tier plus REST metrics, native auth, cloud import, idle CPU and
+The full tier adds REST metrics, native auth, cloud import, idle CPU and
 wakeups, memory with many long tabs, and the remaining load and search paths.
+It discovers XCTest methods containing `KPI` or `Benchmark` in the built test
+inventory. Give new synthetic benchmarks one of those names. List functional
+checks and fast gates explicitly in the script.
 Run it nightly or before a major release:
 
 ```bash
@@ -73,8 +80,10 @@ CONFIGURATION=release RUNS=3 scripts/run-selected-kpis.sh
 Timing KPIs are sensitive to machine load. Run them on a quiet machine, and
 compare a candidate with a baseline from paired, alternating runs.
 
-The runner stores local logs and privacy-safe environment metadata under the
-ignored `test-reports/` directory.
+The runner builds once and starts a fresh test process for each gate with an
+isolated home and an empty Kubernetes configuration. It stores local logs and
+environment metadata under the ignored `test-reports/` directory. The elapsed
+time includes test process startup. Use the measurements below for comparisons.
 
 ## Compare benchmark measurements
 

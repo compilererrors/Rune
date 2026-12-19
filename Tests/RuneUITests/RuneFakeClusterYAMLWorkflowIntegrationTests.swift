@@ -282,6 +282,250 @@ final class RuneFakeClusterYAMLWorkflowIntegrationTests: XCTestCase {
         XCTAssertTrue(harness.state.writeAuditLog.isEmpty)
     }
 
+    private static let configMapPath = "/api/v1/namespaces/bravo-zone/configmaps/bravo-spoke-settings"
+    private static let updatePath = configMapPath + "?fieldManager=rune&fieldValidation=Strict"
+
+    private func draft(_ version: String, _ value: String) -> String {
+        """
+        {"apiVersion":"v1","kind":"ConfigMap",
+         "metadata":{"name":"bravo-spoke-settings","namespace":"bravo-zone","resourceVersion":"\(version)"},
+         "data":{"MODE":"\(value)"}}
+        """
+    }
+
+    private func startDelayedWrite(in harness: Harness) async throws {
+        try await selectBravoConfigMap(in: harness)
+        harness.state.updateResourceYAMLDraft(draft("1", "first"))
+        harness.viewModel.requestApplySelectedResourceYAML()
+        _ = try XCTUnwrap(harness.viewModel.pendingWriteAction)
+        harness.viewModel.confirmPendingWriteAction()
+        try await waitUntil {
+            harness.server.requestLines().contains { $0.hasPrefix("PUT \(Self.updatePath) HTTP") }
+        }
+    }
+
+    func testServerAddedFieldsSurviveTypingAndTheNextSave() async throws {
+        var fixture = RuneFakeK8sFixture(delayedResponseTargets: [Self.updatePath: 250_000_000])
+        fixture.versionedConfigMaps = true
+        fixture.firstConfigMapUpdateAnnotations = ["example.test/added": "admitted"]
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await startDelayedWrite(in: harness)
+        let state = harness.state
+        state.updateResourceYAMLDraft(draft("1", "typing"))
+        try await waitUntil { state.writeAuditLog.contains { $0.status == "Succeeded" } }
+        XCTAssertTrue(state.resourceYAMLBaseline.contains("admitted"))
+        XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(state.resourceYAML.utf8)), state.resourceYAML)
+        XCTAssertTrue(state.resourceYAML.contains("admitted"))
+        XCTAssertTrue(state.resourceYAML.contains("typing"))
+        XCTAssertEqual(state.resourceYAMLUndoSnapshot, state.resourceYAMLBaseline)
+        XCTAssertEqual(try KubernetesManifestIdentity.parse(yaml: state.resourceYAML, defaultNamespace: "bravo-zone").resourceVersion, "2")
+        harness.viewModel.requestApplySelectedResourceYAML()
+        _ = try XCTUnwrap(harness.viewModel.pendingWriteAction)
+        harness.viewModel.confirmPendingWriteAction()
+        try await waitUntil(timeout: 4) {
+            state.writeAuditLog.filter { $0.status == "Succeeded" }.count == 2 && !state.isLoadingResourceDetails
+        }
+        XCTAssertTrue(state.resourceYAML.contains("admitted"))
+        XCTAssertTrue(state.resourceYAML.contains("typing"))
+        XCTAssertFalse(state.resourceYAMLHasUnsavedEdits)
+    }
+
+    func testReselectionWhileUpdatingDoesNotLeaveABlankDirtyEditor() async throws {
+        try await checkReselection(readDelay: 500_000_000)
+    }
+
+    func testReselectionWithFinishedReadKeepsTheEditorClean() async throws {
+        try await checkReselection(readDelay: 0)
+    }
+
+    private func checkReselection(readDelay: UInt64) async throws {
+        var fixture = RuneFakeK8sFixture(delayedResponseTargets: [
+            Self.updatePath: 250_000_000, Self.configMapPath: readDelay
+        ])
+        fixture.versionedConfigMaps = true
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await startDelayedWrite(in: harness)
+        let state = harness.state
+        let selected = try XCTUnwrap(state.selectedConfigMap)
+        harness.viewModel.selectConfigMap(nil)
+        harness.viewModel.selectConfigMap(selected)
+        XCTAssertTrue(state.resourceYAML.isEmpty)
+        try await waitUntil(timeout: 4) {
+            state.writeAuditLog.contains { $0.status == "Succeeded" } && !state.isLoadingResourceDetails
+        }
+        XCTAssertTrue(state.resourceYAML.contains("first"))
+        XCTAssertFalse(state.resourceYAMLHasUnsavedEdits)
+        XCTAssertEqual(try KubernetesManifestIdentity.parse(yaml: state.resourceYAML, defaultNamespace: "bravo-zone").resourceVersion, "2")
+    }
+
+    func testCompetingWriteBeforeResponseLeavesDraftAtOwnVersionAndSurfacesConflict() async throws {
+        let key = RuneSettingsKeys.writeSafetyRequireApplyDryRun
+        let previous = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.runeWriteSafetyRequireApplyDryRun = false
+        defer { restoreSetting(previous, forKey: key) }
+        var fixture = RuneFakeK8sFixture(delayedResponseTargets: [Self.updatePath: 350_000_000])
+        fixture.versionedConfigMaps = true
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await startDelayedWrite(in: harness)
+        let state = harness.state
+        state.updateResourceYAMLDraft(draft("1", "typing"))
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(harness.server.port)\(Self.configMapPath)"))
+        var other = URLRequest(url: url)
+        other.httpMethod = "PUT"
+        other.httpBody = Data(draft("2", "concurrent").utf8)
+        let (_, response) = try await URLSession.shared.data(for: other)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertFalse(state.writeAuditLog.contains { $0.status == "Succeeded" })
+        try await waitUntil { state.writeAuditLog.contains { $0.status == "Succeeded" } }
+        XCTAssertEqual(state.resourceYAML, draft("2", "typing"))
+        harness.viewModel.requestApplySelectedResourceYAML()
+        _ = try XCTUnwrap(harness.viewModel.pendingWriteAction)
+        harness.viewModel.confirmPendingWriteAction()
+        try await waitUntil { state.writeAuditLog.contains { $0.status == "Failed" } }
+        XCTAssertTrue(state.writeAuditLog.contains { $0.message.contains("409") })
+        XCTAssertEqual(state.resourceYAML, draft("2", "typing"))
+        XCTAssertTrue(state.resourceYAMLHasUnsavedEdits)
+        XCTAssertEqual(harness.server.requestLines().filter { $0.hasPrefix("PUT \(Self.updatePath) HTTP") }.count, 2)
+        let (stored, _) = try await URLSession.shared.data(from: url)
+        XCTAssertTrue(String(decoding: stored, as: UTF8.self).contains("concurrent"))
+    }
+
+    /// What was fetched carries the version it had then. Sent as it was, the
+    /// server refused it as soon as someone had changed the object, which is
+    /// when one wants to put it back.
+    func testApplyingTheLastFetchedYAMLReplacesALaterChange() async throws {
+        let key = RuneSettingsKeys.writeSafetyRequireApplyDryRun
+        let previous = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.runeWriteSafetyRequireApplyDryRun = false
+        defer { restoreSetting(previous, forKey: key) }
+        var fixture = RuneFakeK8sFixture()
+        fixture.versionedConfigMaps = true
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await selectBravoConfigMap(in: harness)
+        let state = harness.state
+        let model = harness.viewModel
+        state.setResourceYAML(draft("1", "fetched"))
+        state.updateResourceYAMLDraft(draft("1", "typing"))
+
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(harness.server.port)\(Self.configMapPath)"))
+        var other = URLRequest(url: url)
+        other.httpMethod = "PUT"
+        other.httpBody = Data(draft("1", "concurrent").utf8)
+        let (_, response) = try await URLSession.shared.data(for: other)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+
+        model.requestReapplyResourceYAMLBaseline()
+        try await waitUntil { model.pendingWriteAction != nil }
+        guard case let .apply(_, _, yaml, shown)? = model.pendingWriteAction else { return XCTFail("No write to confirm") }
+        XCTAssertEqual(yaml, draft("2", "fetched"))
+        XCTAssertTrue(shown.contains("concurrent"), "the diff shows what is replaced in the cluster")
+        model.confirmPendingWriteAction()
+        try await waitUntil(timeout: 4) { state.writeAuditLog.contains { $0.status == "Succeeded" } }
+        let (stored, _) = try await URLSession.shared.data(from: url)
+        XCTAssertTrue(String(decoding: stored, as: UTF8.self).contains("fetched"))
+
+        XCTAssertEqual(state.resourceYAML, draft("3", "typing"), "the unsaved edit can still be saved")
+        XCTAssertTrue(state.resourceYAMLHasUnsavedEdits)
+    }
+
+    func testVersionedDraftTypedDuringWriteCanBeSavedAgain() async throws {
+        try await checkVersionedDraft(incompleteDuringWrite: false)
+    }
+
+    func testIncompleteDraftAdvancesWhenEditingFinishes() async throws {
+        try await checkVersionedDraft(incompleteDuringWrite: true)
+    }
+
+    private func checkVersionedDraft(incompleteDuringWrite: Bool) async throws {
+        let path = Self.updatePath
+        var fixture = RuneFakeK8sFixture(delayedResponseTargets: [path: 150_000_000])
+        fixture.versionedConfigMaps = true
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await selectBravoConfigMap(in: harness)
+
+        let state = harness.state
+        let model = harness.viewModel
+        func confirm() throws {
+            model.requestApplySelectedResourceYAML()
+            _ = try XCTUnwrap(model.pendingWriteAction, "\(state.lastError ?? "") \(state.resourceYAMLValidationIssues)")
+            model.confirmPendingWriteAction()
+        }
+        state.updateResourceYAMLDraft(draft("1", "first"))
+        try confirm()
+        try await waitUntil { harness.server.requestLines().contains { $0.hasPrefix("PUT \(path) HTTP") } }
+        let edited = draft("1", "typing")
+        let duringWrite = incompleteDuringWrite ? String(edited.dropLast()) : edited
+        state.updateResourceYAMLDraft(duringWrite)
+        try await waitUntil(timeout: 4) { state.writeAuditLog.contains { $0.status == "Succeeded" } }
+        XCTAssertEqual(state.resourceYAMLBaseline, draft("2", "first"))
+        XCTAssertEqual(state.resourceYAMLUndoSnapshot, draft("2", "first"))
+        if incompleteDuringWrite {
+            XCTAssertEqual(state.resourceYAML, duringWrite)
+            state.updateResourceYAMLDraft(edited)
+        } else {
+            XCTAssertEqual(state.resourceYAML, draft("2", "typing"))
+        }
+        XCTAssertTrue(state.resourceYAMLHasUnsavedEdits)
+        try confirm()
+        try await waitUntil(timeout: 4) {
+            state.writeAuditLog.filter { $0.status == "Succeeded" }.count == 2 && !state.isLoadingResourceDetails
+        }
+        let writes = harness.server.requests().filter { $0.requestLine.hasPrefix("PUT \(path) HTTP") }
+        XCTAssertEqual(writes.compactMap(\.body), [draft("1", "first"), draft("2", "typing")])
+        XCTAssertFalse(state.resourceYAMLHasUnsavedEdits)
+        XCTAssertEqual(try KubernetesManifestIdentity.parse(yaml: state.resourceYAML, defaultNamespace: "bravo-zone").resourceVersion, "3")
+
+        // A stale client must still be rejected. A GET must never silently
+        // advance the draft past another user's update.
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(harness.server.port)\(path)"))
+        var stale = URLRequest(url: url)
+        stale.httpMethod = "PUT"
+        stale.httpBody = Data(draft("1", "stale").utf8)
+        let (_, response) = try await URLSession.shared.data(for: stale)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 409)
+    }
+
+    /// The editor kept the version from before its own write, so the server
+    /// refused the next edit as one of an old object.
+    func testTheNextEditStartsFromWhatWasApplied() async throws {
+        let harness = try await makeHarness()
+        defer { harness.cleanup() }
+        try await selectBravoConfigMap(in: harness)
+
+        func apply(_ value: String, typingMeanwhile typed: String? = nil) async throws {
+            let applied = harness.state.writeAuditLog.filter { $0.status == "Succeeded" }.count
+            harness.state.updateResourceYAMLDraft(Self.bravoConfigMapDraft(value: value))
+            try await waitUntil { harness.state.resourceYAMLValidationIssues.isEmpty }
+            harness.viewModel.requestApplySelectedResourceYAML()
+            XCTAssertNotNil(harness.viewModel.pendingWriteAction)
+            harness.server.resetRequestLines()
+            harness.viewModel.confirmPendingWriteAction()
+            if let typed { harness.state.updateResourceYAMLDraft(typed) }
+            try await waitUntil(timeout: 4) {
+                harness.state.writeAuditLog.filter { $0.status == "Succeeded" }.count == applied + 1
+                    && !harness.state.isLoadingResourceDetails
+            }
+        }
+
+        try await apply("first")
+        let requests = harness.server.requestLines()
+        let write = try XCTUnwrap(requests.lastIndex { isConfigMapApplyRequest($0, namespace: "bravo-zone") })
+        XCTAssertTrue(requests[write...].contains {
+            $0.hasPrefix("GET /api/v1/namespaces/bravo-zone/configmaps/bravo-spoke-settings")
+        }, "\(requests)")
+        XCTAssertFalse(harness.state.resourceYAMLHasUnsavedEdits)
+
+        let typed = Self.bravoConfigMapDraft(value: "typed-while-it-was-written")
+        try await apply("second", typingMeanwhile: typed)
+        XCTAssertEqual(harness.state.resourceYAML, typed)
+        XCTAssertTrue(harness.state.resourceYAMLHasUnsavedEdits)
+    }
+
     func testManualYAMLDryRunPassesWithoutPreparingOrPerformingWrite() async throws {
         let previousDryRunSetting = UserDefaults.standard.object(
             forKey: RuneSettingsKeys.writeSafetyRequireApplyDryRun

@@ -305,7 +305,7 @@ public struct RuneKeyBindingResolver: Sendable {
         guard !input.modifiers.contains(.function) else { return nil }
         guard !input.baseKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
-        return RuneKeyBindingAction.allCases.first { action in
+        let configured = RuneKeyBindingAction.allCases.first { action in
             ([shortcutProvider(action)] + action.alternateShortcuts).contains { shortcut in
                 shortcut.matches(
                     baseKey: input.baseKey,
@@ -316,6 +316,18 @@ public struct RuneKeyBindingResolver: Sendable {
                 )
             }
         }
+        if let configured { return configured }
+
+        // Some mouse drivers translate thumb buttons into browser shortcuts.
+        // Respect explicit bindings, including a reassigned history shortcut.
+        guard input.modifiers == [.command] else { return nil }
+        let history: RuneKeyBindingAction
+        switch input.baseKey {
+        case "[": history = .historyBack
+        case "]": history = .historyForward
+        default: return nil
+        }
+        return shortcutProvider(history) == history.defaultShortcut ? history : nil
     }
 }
 

@@ -119,6 +119,12 @@ private struct YAMLDocumentParser {
         var diagnostics: [YAMLValidationIssue] = []
         var previousMeaningfulLine: YAMLDocumentLine?
         var blockScalarHeaderIndentation: Int?
+        // The API can return JSON. Its indentation is not YAML block syntax.
+        // Only check when we would otherwise report an indentation error.
+        lazy var isJSONCollection: Bool = {
+            guard let first = source.first(where: { !$0.isWhitespace }), first == "{" || first == "[" else { return false }
+            return (try? JSONSerialization.jsonObject(with: Data(source.utf8))) != nil
+        }()
         var lineNumber = 1
 
         nsSource.enumerateSubstrings(
@@ -158,7 +164,7 @@ private struct YAMLDocumentParser {
                 if let previous = previousMeaningfulLine,
                    documentLine.indentationColumns > previous.indentationColumns,
                    !previous.opensNestedBlock,
-                   !isPlainScalarContinuation(documentLine, after: previous) {
+                   !isPlainScalarContinuation(documentLine, after: previous), !isJSONCollection {
                     diagnostics.append(
                         YAMLValidationIssue(
                             source: .syntax,

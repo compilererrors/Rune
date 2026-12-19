@@ -24,7 +24,7 @@ extension RuneAppViewModel {
     public var pendingWriteActionMessage: String {
         guard let pendingWriteAction else { return "" }
         let language = RuneLanguage.current
-        var message = pendingWriteAction.message
+        var message = pendingWriteAction.message(preview: pendingApplyPreview)
         if let pendingWriteDryRunStatus, !pendingWriteDryRunStatus.isEmpty {
             message += "\n\n\(language.text(.writeConfirmServerDryRunHeading))\n\(pendingWriteDryRunStatus)"
         }
@@ -82,7 +82,7 @@ extension RuneAppViewModel {
         guard let pendingWriteAction,
               let scope = pendingWriteScopeSnapshot
         else { return "" }
-        return pendingWriteAction.kubectlCommand(contextName: scope.context.name, namespace: scope.namespace)
+        return pendingWriteAction.kubectlCommand(contextName: scope.context.name, namespace: scope.namespace, preview: pendingApplyPreview)
     }
 
     public var pendingWriteActionConfirmLabel: String {
@@ -167,6 +167,7 @@ extension RuneAppViewModel {
             return
         }
 
+        advanceDraftVersionIfNeeded()
         let yaml = state.resourceYAML
         let localIssues = Self.deduplicatedYAMLValidationIssues(
             state.resourceYAMLValidationIssues
@@ -279,6 +280,7 @@ extension RuneAppViewModel {
         }
         guard let (kind, name) = currentWritableResource(), !state.resourceYAML.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard loadedResourceDetailScopeMatchesCurrentSelection() else { return }
+        advanceDraftVersionIfNeeded()
         guard state.resourceYAMLHasUnsavedEdits else { return }
         let validationIssues = Self.deduplicatedYAMLValidationIssues(
             state.resourceYAMLValidationIssues
@@ -335,14 +337,46 @@ extension RuneAppViewModel {
             return
         }
 
-        let action = PendingWriteAction.apply(
-            kind: kind,
-            name: name,
-            yaml: state.resourceYAMLBaseline,
-            baseline: state.resourceYAML
-        )
-        pendingWriteAction = action
-        runPendingApplyDryRunPreview(yaml: state.resourceYAMLBaseline, action: action)
+        let fetched = state.resourceYAMLBaseline
+        func review(_ yaml: String, replacing shown: String) {
+            let action = PendingWriteAction.apply(kind: kind, name: name, yaml: yaml, baseline: shown)
+            pendingWriteAction = action
+            runPendingApplyDryRunPreview(yaml: yaml, action: action)
+        }
+        guard KubernetesManifestIdentity.isLiveObject(yaml: fetched), let context = state.selectedContext else {
+            review(fetched, replacing: state.resourceYAML)
+            return
+        }
+
+        // The fetched YAML carries the version it had then, and the server
+        // refuses that one once the object has changed. Send it at the
+        // version the object has now, and show what it replaces. A change
+        // made after this read is still refused.
+        let sources = state.kubeConfigSources
+        let namespace = state.selectedNamespace
+        Task { [weak self] in
+            guard let self else { return }
+            @MainActor func isStillWanted() -> Bool {
+                guard let current = self.currentWritableResource(), current == (kind, name) else { return false }
+                return self.writeActionsEnabled && self.pendingWriteAction == nil
+                    && self.state.selectedContext == context && self.state.selectedNamespace == namespace
+                    && self.state.kubeConfigSources == sources && self.state.resourceYAMLBaseline == fetched
+                    && self.loadedResourceDetailScopeMatchesCurrentSelection()
+            }
+            do {
+                let live = try await self.kubeClient.resourceYAML(
+                    from: sources, context: context, namespace: namespace, kind: kind, name: name
+                )
+                guard isStillWanted() else { return }
+                review(
+                    KubernetesManifestVersionChange.yaml(fetched, atVersionOf: live, defaultNamespace: namespace) ?? fetched,
+                    replacing: live
+                )
+            } catch {
+                guard isStillWanted() else { return }
+                self.state.setError(error)
+            }
+        }
     }
 
     public func requestScaleSelectedDeployment() {
@@ -350,8 +384,12 @@ extension RuneAppViewModel {
             state.setError(RuneError.readOnlyMode)
             return
         }
-        guard let deployment = state.selectedDeployment else { return }
-        pendingWriteAction = .scale(deploymentName: deployment.name, replicas: max(0, scaleReplicaInput))
+        guard let shown = selectedDeploymentScale else { return }
+        pendingWriteAction = .scale(
+            deploymentName: shown.workload.name,
+            replicas: replicaInput(for: shown.workload, desired: shown.desired)
+        )
+        verifyScaleDraftSource(shown.workload)
     }
 
     public func requestScaleSelectedStatefulSet() {
@@ -359,8 +397,22 @@ extension RuneAppViewModel {
             state.setError(RuneError.readOnlyMode)
             return
         }
-        guard let statefulSet = state.selectedStatefulSet else { return }
-        pendingWriteAction = .scaleStatefulSet(name: statefulSet.name, replicas: max(0, scaleReplicaInput))
+        guard let shown = selectedStatefulSetScale else { return }
+        pendingWriteAction = .scaleStatefulSet(
+            name: shown.workload.name,
+            replicas: replicaInput(for: shown.workload, desired: shown.desired)
+        )
+        verifyScaleDraftSource(shown.workload)
+    }
+
+    private func verifyScaleDraftSource(_ workload: ScaleReplicaDraft.Workload) {
+        guard let draft = scaleReplicaDraft, draft.workload == workload else { return }
+        guard let identity = draft.sourceIdentity, identity == pendingWriteScopeSnapshot?.sourceIdentity else {
+            scaleReplicaDraft = nil
+            cancelPendingWriteAction()
+            state.setError(RuneError.invalidInput(message: RuneLanguage.current.text(.writeKubeconfigChangedAfterReview)))
+            return
+        }
     }
 
     public func requestRolloutRestartSelectedDeployment() {
@@ -543,12 +595,15 @@ extension RuneAppViewModel {
             return
         }
         let audit = auditDetails(for: action, context: scope.context, namespace: scope.namespace)
+        let rollbackPreparation = pendingRollbackPreparation
         pendingWriteAction = nil
         pendingWriteDryRunStatus = nil
+        let scaleDraft = action.isScale ? scaleReplicaDraft : nil
 
         Task {
             do {
                 try validatePendingWriteExecution(scope)
+                var savedBaseline: String?
                 switch action {
                 case let .delete(kind, name):
                     try await kubeClient.deleteResource(
@@ -570,6 +625,7 @@ extension RuneAppViewModel {
                         )
                     }
                 case let .apply(kind, name, yaml, _):
+                    let selectionRevision = state.resourceSelectionRevision(for: .resource(kind))
                     guard !YAMLLanguageService.analyze(yaml).validationIssues.contains(where: {
                         $0.severity == .error
                     }) else {
@@ -601,12 +657,18 @@ extension RuneAppViewModel {
                         }
                     }
                     try validatePendingWriteExecution(scope)
-                    try await kubeClient.applyYAML(
+                    let change = try await kubeClient.applyYAMLReturningVersion(
                         from: scope.kubeConfigSources,
                         context: scope.context,
                         namespace: scope.namespace,
                         yaml: yaml
                     )
+                    if showsWritableResource(kind: kind, name: name, scope: scope) {
+                        savedBaseline = recordAppliedYAML(
+                            yaml, change: change, scope: scope,
+                            reselected: state.resourceSelectionRevision(for: .resource(kind)) != selectionRevision
+                        )
+                    }
                 case let .scale(deploymentName, replicas):
                     try await kubeClient.scaleDeployment(
                         from: scope.kubeConfigSources,
@@ -638,23 +700,21 @@ extension RuneAppViewModel {
                         statefulSetName: name
                     )
                 case let .rolloutUndo(deploymentName, revision):
-                    if UserDefaults.standard.runeWriteSafetyRequireRolloutDryRun {
-                        try await kubeClient.dryRunRollbackDeploymentRollout(
-                            from: scope.kubeConfigSources,
-                            context: scope.context,
-                            namespace: scope.namespace,
-                            deploymentName: deploymentName,
-                            revision: revision
+                    let plan: DeploymentRollbackPlan
+                    if let rollbackPreparation {
+                        plan = try await rollbackPreparation.value
+                    } else {
+                        plan = try await kubeClient.prepareDeploymentRollback(
+                            from: scope.kubeConfigSources, context: scope.context, namespace: scope.namespace,
+                            deploymentName: deploymentName, revision: revision
                         )
                     }
+                    if UserDefaults.standard.runeWriteSafetyRequireRolloutDryRun {
+                        try validatePendingWriteExecution(scope)
+                        try await kubeClient.executeDeploymentRollback(plan, from: scope.kubeConfigSources, dryRun: true)
+                    }
                     try validatePendingWriteExecution(scope)
-                    try await kubeClient.rollbackDeploymentRollout(
-                        from: scope.kubeConfigSources,
-                        context: scope.context,
-                        namespace: scope.namespace,
-                        deploymentName: deploymentName,
-                        revision: revision
-                    )
+                    try await kubeClient.executeDeploymentRollback(plan, from: scope.kubeConfigSources, dryRun: false)
                 case .controllerRolloutUndo:
                     copyCommandToPasteboard(action.kubectlCommand(contextName: scope.context.name, namespace: scope.namespace))
                     appendWriteAudit(
@@ -757,6 +817,18 @@ extension RuneAppViewModel {
                         allowsBackgroundFollowUpReads: false
                     )
                 }
+                // Read back what was applied: the next edit has to start from
+                // the version this write made, or the server refuses it. The
+                // list's own reload above drops one that started before it.
+                if case let .apply(kind, name, _, _) = action, let savedBaseline,
+                   state.resourceYAML == savedBaseline,
+                   showsWritableResource(kind: kind, name: name, scope: scope) {
+                    loadResourceDetailsForCurrentSelection(preservingVisibleDocuments: true)
+                }
+                // The cluster has the number now; later changes to it show.
+                if let scaleDraft, scaleReplicaDraft == scaleDraft {
+                    scaleReplicaDraft = nil
+                }
                 appendWriteAudit(
                     audit,
                     status: "Succeeded",
@@ -805,6 +877,61 @@ extension RuneAppViewModel {
         }
         return state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
             .caseInsensitiveCompare(scope.namespace.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+    }
+
+    private func recordAppliedYAML(
+        _ yaml: String,
+        change: KubernetesManifestVersionChange?,
+        scope: PendingWriteScopeSnapshot,
+        reselected: Bool
+    ) -> String? {
+        pendingYAMLVersionChange = nil
+        let draft = state.resourceYAML
+        let baseline = change?.savedYAML ?? change?.updating(yaml) ?? yaml
+        // Reselecting the same resource may have cleared both documents
+        // while the PUT was in flight. A deliberately cleared draft is dirty.
+        if draft == yaml || ((reselected || draft.isEmpty) && !state.resourceYAMLHasUnsavedEdits) {
+            state.recordResourceYAMLWrite(baseline: baseline, draft: baseline)
+            return baseline
+        }
+        guard let change else { return nil }
+        // Apply Last Fetched sends the document the draft started from, at a
+        // newer version. The cluster has that document now, so the draft
+        // goes on from the same version.
+        func atAppliedVersion(_ document: String) -> String? {
+            KubernetesManifestVersionChange.yaml(document, atVersionOf: yaml, defaultNamespace: scope.namespace)
+        }
+        let current = atAppliedVersion(state.resourceYAMLBaseline) == yaml ? atAppliedVersion(draft) ?? draft : draft
+        // If the user is still typing a YAML token, retry the version update
+        // once the document is ready for validation or a write.
+        let advanced = change.updating(current)
+        state.recordResourceYAMLWrite(baseline: baseline, draft: advanced ?? current)
+        if advanced == nil {
+            pendingYAMLVersionChange = (scope, change)
+            if change.savedYAML != nil {
+                state.setResourceYAMLRefreshError(RuneLanguage.current.text(.yamlDraftKeptAfterRefresh))
+            }
+        }
+        return baseline
+    }
+
+    private func advanceDraftVersionIfNeeded() {
+        guard let pending = pendingYAMLVersionChange,
+              pendingWriteScopeMatchesCurrentSelection(pending.scope),
+              pending.change.matchesSavedVersion(state.resourceYAMLBaseline),
+              let advanced = pending.change.updating(state.resourceYAML) else { return }
+        pendingYAMLVersionChange = nil
+        state.recordResourceYAMLWrite(baseline: state.resourceYAMLBaseline, draft: advanced)
+    }
+
+    private func showsWritableResource(
+        kind: KubeResourceKind,
+        name: String,
+        scope: PendingWriteScopeSnapshot
+    ) -> Bool {
+        guard pendingWriteScopeMatchesCurrentSelection(scope),
+              let current = currentWritableResource(), current == (kind, name) else { return false }
+        return loadedResourceDetailScopeMatchesCurrentSelection()
     }
 
     private func runPendingApplyDryRunPreview(yaml: String, action: PendingWriteAction) {
@@ -881,15 +1008,20 @@ extension RuneAppViewModel {
         }
 
         pendingWriteDryRunStatus = RuneLanguage.current.text(.writeDryRunChecking)
+        // A fast confirmation must await the same resolution as the preview.
+        let preparation = Task { [kubeClient] in
+            try await kubeClient.prepareDeploymentRollback(
+                from: scope.kubeConfigSources, context: scope.context, namespace: scope.namespace,
+                deploymentName: deploymentName, revision: revision
+            )
+        }
+        pendingRollbackPreparation = preparation
         Task {
             do {
-                try await kubeClient.dryRunRollbackDeploymentRollout(
-                    from: scope.kubeConfigSources,
-                    context: scope.context,
-                    namespace: scope.namespace,
-                    deploymentName: deploymentName,
-                    revision: revision
-                )
+                let plan = try await preparation.value
+                guard self.pendingWriteScopeSnapshot?.id == scope.id else { return }
+                try validatePendingWriteExecution(scope)
+                try await kubeClient.executeDeploymentRollback(plan, from: scope.kubeConfigSources, dryRun: true)
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
                 self.pendingWriteDryRunStatus = RuneLanguage.current.text(.writeRollbackDryRunAccepted)

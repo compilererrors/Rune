@@ -210,6 +210,8 @@ public final class RuneAppViewModel: ObservableObject {
         get { pendingWriteActionValue }
         set {
             objectWillChange.send()
+            pendingRollbackPreparation = nil
+            pendingApplyPreview = newValue?.applyPreview
             pendingWriteActionValue = newValue
             let appState = state
             if let pendingWriteAction,
@@ -257,12 +259,15 @@ public final class RuneAppViewModel: ObservableObject {
     }
 
     var pendingWriteScopeSnapshot: PendingWriteScopeSnapshot?
+    var pendingRollbackPreparation: Task<DeploymentRollbackPlan, Error>?
+    private(set) var pendingApplyPreview: PendingWriteAction.ApplyPreview?
 
     private var nextPendingWriteScopeID: UInt64 = 0
 
     var pendingProductionDestructiveConfirmationScopeID: UInt64?
 
-    @Published public var scaleReplicaInput: Int = 1
+    /// The replica count being set for one workload; see `scaleReplicaInput`.
+    @Published var scaleReplicaDraft: ScaleReplicaDraft?
 
     @Published public var execCommandInput: String = "printenv"
 
@@ -367,6 +372,8 @@ public final class RuneAppViewModel: ObservableObject {
     @Published public internal(set) var canNavigateForward = false
 
     @Published public internal(set) var isLaunchExperienceVisible = true
+
+    @Published public var isAuthDoctorSheetPresented = false
 
     @Published public internal(set) var commandPalettePrefillQuery = ""
 
@@ -510,7 +517,11 @@ public final class RuneAppViewModel: ObservableObject {
 
     var sessionImportedKubeConfigSourcePaths = Set<String>()
 
-    var latestKubeConfigSourceFingerprint: KubeConfigSourceFingerprint?
+    var latestKubeConfigSourceFingerprint: KubeConfigSourceFingerprint? {
+        didSet {
+            if oldValue != latestKubeConfigSourceFingerprint { scaleReplicaDraft = nil }
+        }
+    }
 
     /// The files as they were when a reload of them last failed. The check
     /// that runs every two seconds leaves them alone until they change.
@@ -566,7 +577,7 @@ public final class RuneAppViewModel: ObservableObject {
     var latestResourceDetailsRequestID = UUID()
 
     var latestLogsReloadRequestID = UUID()
-    var displayedLogScope: (resource: ResourceDetailScope, sources: KubeConfigSourceFingerprint)?
+    var displayedLogScope: (resource: ResourceDetailScope, sources: KubeConfigSourceFingerprint, previousContainer: String?)?
 
     var latestHelmDetailsRequestID = UUID()
 
@@ -622,6 +633,7 @@ public final class RuneAppViewModel: ObservableObject {
 
     var overviewInsightsMemo: OverviewInsightsMemo?
 
+    var restartedPodsMemo: RuneDerivedMemo<PodSummary, Int, [PodSummary]>?
     var overviewPodStatusCountsMemo: RuneDerivedMemo<PodSummary, Int, [String: Int]>?
 
     var deferredSelectionRestoreGeneration: UInt64 = 0
@@ -670,6 +682,8 @@ public final class RuneAppViewModel: ObservableObject {
     var pendingCronJobSuspendIntents: [CronJobSuspendTarget: Bool] = [:]
 
     var resourceDetailsRequestPreservingVisibleDocuments: UUID?
+
+    var pendingYAMLVersionChange: (scope: PendingWriteScopeSnapshot, change: KubernetesManifestVersionChange)?
 
     var resourceYAMLCommitTokens: [UUID: ResourceYAMLCommitToken] = [:]
 
@@ -1345,6 +1359,26 @@ public final class RuneAppViewModel: ObservableObject {
 
     public var overviewGitOpsRollupItems: [OverviewGitOpsRollupItem] {
         overviewInsight(\.gitOpsRollups) { $0.gitOpsRollupItems() }
+    }
+
+    var restartedOverviewPods: [PodSummary] {
+        let pods = state.overviewPods
+        if let kept = restartedPodsMemo?.value(for: pods, key: 0) { return kept }
+        // Move integer indices during the sort. Pod rows contain strings,
+        // labels and restart histories, and only need copying once.
+        var indices = pods.indices.filter { pods[$0].totalRestarts > 0 }
+        indices.sort { left, right in
+            if pods[left].totalRestarts != pods[right].totalRestarts {
+                return pods[left].totalRestarts > pods[right].totalRestarts
+            }
+            if pods[left].namespace != pods[right].namespace {
+                return pods[left].namespace < pods[right].namespace
+            }
+            return pods[left].name < pods[right].name
+        }
+        let restarted = indices.map { pods[$0] }
+        restartedPodsMemo = RuneDerivedMemo(source: pods, key: 0, value: restarted)
+        return restarted
     }
 
     /// How many Overview pods are in each phase, by lowercased phase. Counted

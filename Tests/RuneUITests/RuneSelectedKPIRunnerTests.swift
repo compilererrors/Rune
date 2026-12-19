@@ -37,6 +37,12 @@ final class RuneSelectedKPIRunnerTests: XCTestCase {
         let fullOnly = try filters(named: "full_only_kpi_filters", in: source)
         XCTAssertTrue(Set(fast).isDisjoint(with: fullOnly), "a KPI belongs to one tier")
         for kpi in [
+            "RuneMouseHistoryTests/testHistoryRoundTripKPI",
+            "InspectorOverviewKPITests/testFreshHealthHistoryAndRestartRankingKPI",
+            "InspectorOverviewKPITests/testManagedFieldsAndVisibleDiagnosticsKPI",
+            "InspectorOverviewKPITests/testHighlightWithHiddenCharacterToggleKPI",
+            "SnapshotRefreshFreshnessTests/testRefreshingTheOverviewAsksForPodStatusesAndEventsAgain",
+            "SnapshotRefreshFreshnessTests/testRemovedPodDoesNotTriggerInspectorReadsOrRepeatedListing",
             "RuneTerminalTypingSafeguardTests/testKeystrokesStayFastKPI",
             "RuneTerminalWorkloadTests/testTerminalOutputEndToEndKPI",
             "RuneTerminalWorkloadTests/testShellTabSwitchKPI",
@@ -65,6 +71,9 @@ final class RuneSelectedKPIRunnerTests: XCTestCase {
             XCTAssertTrue(fast.contains(kpi), "\(kpi) is in the fast tier")
         }
         for kpi in [
+            "InspectorOverviewKPITests/testPodAndEventDecodingKPI",
+            "RelatedEventsTests/testAskingForRelatedEventsOfALongListStaysCheap",
+            "RuneInspectorKeyboardScrollingTests/testSideButtonsReachHistoryThroughTheWorkspaceMonitor",
             "RuneTerminalWorkloadTests/testIdleCPUAndWakeupsKPI",
             "RuneTerminalWorkloadTests/testMemoryWithManyTabsAndLongLogsKPI",
             "RuneYAMLValidatorTests/testValidationOfALargeDocumentStaysFastKPI",

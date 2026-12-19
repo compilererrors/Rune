@@ -136,7 +136,22 @@ public enum PendingWriteAction: Equatable, Sendable {
         }
     }
 
-    var message: String {
+    struct ApplyPreview {
+        let isLiveObject: Bool
+        let diff: String
+    }
+
+    var applyPreview: ApplyPreview? {
+        guard case let .apply(_, _, yaml, baseline) = self else { return nil }
+        return ApplyPreview(
+            isLiveObject: KubernetesManifestIdentity.isLiveObject(yaml: yaml),
+            diff: Self.diffPreview(from: baseline, to: yaml)
+        )
+    }
+
+    var message: String { message(preview: nil) }
+
+    func message(preview: ApplyPreview?) -> String {
         let language = RuneLanguage.current
         switch self {
         case let .delete(_, name):
@@ -156,12 +171,16 @@ public enum PendingWriteAction: Equatable, Sendable {
                 count: resources.count,
                 ["scope": scope, "targets": targetSummary]
             )
-        case let .apply(_, _, yaml, baseline):
-            let diff = Self.diffPreview(from: baseline, to: yaml)
-            guard !diff.isEmpty else {
-                return language.text(.writeMessageApply)
-            }
-            return language.text(.writeMessageApplyWithDiff, ["diff": diff])
+        case .apply:
+            guard let preview = preview ?? applyPreview else { return language.text(.writeMessageApply) }
+            let diff = preview.diff
+            let message = diff.isEmpty
+                ? language.text(.writeMessageApply)
+                : language.text(.writeMessageApplyWithDiff, ["diff": diff])
+            // A line the diff shows as gone is gone only for the object as
+            // it was loaded; a manifest from elsewhere changes what it names.
+            guard !preview.isLiveObject else { return message }
+            return language.text(.writeApplyManifestKeepsOtherFields) + "\n\n" + message
         case .scale, .scaleStatefulSet:
             return language.text(.writeMessageScale)
         case .rolloutRestart:
@@ -204,6 +223,13 @@ public enum PendingWriteAction: Equatable, Sendable {
         }
     }
 
+    var isScale: Bool {
+        switch self {
+        case .scale, .scaleStatefulSet: true
+        default: false
+        }
+    }
+
     var isDestructive: Bool {
         switch self {
         case .delete, .deleteMany, .rolloutUndo, .controllerRolloutUndo, .helmRollback: return true
@@ -211,7 +237,7 @@ public enum PendingWriteAction: Equatable, Sendable {
         }
     }
 
-    func kubectlCommand(contextName: String, namespace: String) -> String {
+    func kubectlCommand(contextName: String, namespace: String, preview: ApplyPreview? = nil) -> String {
         let base = ["kubectl", "--context", contextName]
         let namespaced = namespace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? base
@@ -230,12 +256,11 @@ public enum PendingWriteAction: Equatable, Sendable {
                     resource.name
                 ])
             }.joined(separator: "\n")
-        case let .apply(kind, name, _, _):
-            return Self.shellCommand(namespaced + [
-                "apply",
-                "--server-side",
-                "--field-manager=rune",
-                "--force-conflicts",
+        case let .apply(kind, name, yaml, _):
+            let write = (preview?.isLiveObject ?? KubernetesManifestIdentity.isLiveObject(yaml: yaml))
+                ? ["replace", "--field-manager=rune", "--validate=strict"]
+                : ["apply", "--server-side", "--field-manager=rune", "--force-conflicts"]
+            return Self.shellCommand(namespaced + write + [
                 "--dry-run=server",
                 "-f",
                 "\(kind.kubernetesResourceName)-\(name).yaml"

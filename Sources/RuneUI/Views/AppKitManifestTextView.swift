@@ -28,6 +28,8 @@ struct AppKitManifestTextView: NSViewRepresentable {
     var editorRestorationRequest: ResourceYAMLEditorRestorationRequest?
     var onEditorEdit: ((String, ResourceYAMLEditorPresentation?) -> Void)?
     var onUndoCommand: (() -> Void)?
+    @RuneSetting(RuneSettingsKeys.yamlShowsHiddenCharacters) private var yamlMarkers = false
+    @RuneSetting(RuneSettingsKeys.describeShowsHiddenCharacters) private var describeMarkers = false
     @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeResolvedTheme) private var resolvedTheme
 
@@ -89,6 +91,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
         )
         textView.delegate = context.coordinator
         textView.setStringKeepingSelection(text)
+        textView.showsHiddenCharacters = contentStyle == .yaml ? yamlMarkers : contentStyle == .describe && describeMarkers
         textView.setTintsLogLevels(tintsLogLevels)
 
         scrollView.documentView = textView
@@ -121,7 +124,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
             manifestTheme: resolvedTheme
         )
 
-        if textView.representedText != text {
+        if !RuneTextGrowth.isSame(textView.representedText, text) {
             context.coordinator.isUpdatingFromSwiftUI = true
             textView.setStringKeepingSelection(text)
             context.coordinator.isUpdatingFromSwiftUI = false
@@ -131,6 +134,7 @@ struct AppKitManifestTextView: NSViewRepresentable {
             }
         }
 
+        textView.showsHiddenCharacters = contentStyle == .yaml ? yamlMarkers : contentStyle == .describe && describeMarkers
         textView.setTintsLogLevels(tintsLogLevels)
         // Keep scroll/document geometry in sync even when the text itself is unchanged.
         textView.refreshViewportGeometry()
@@ -277,6 +281,7 @@ final class ManifestTextScrollView: RuneScrollView {
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
+        manifestTextView?.scheduleViewportHighlighting()
         lineNumberGutterView.needsDisplay = true
     }
 }
@@ -378,6 +383,22 @@ final class YAMLLineNumberGutterOverlayView: NSView {
     }
 }
 
+enum ManifestViewport {
+    /// Both windows start and end on line boundaries. A jump or an expansion
+    /// at both edges is handled by the normal full-window rendering path.
+    static func enteringRange(previous: NSRange, next: NSRange) -> NSRange {
+        let overlap = NSIntersectionRange(previous, next)
+        if overlap.length == 0 { return next }
+        if overlap.location == next.location {
+            return NSRange(location: NSMaxRange(overlap), length: NSMaxRange(next) - NSMaxRange(overlap))
+        }
+        if NSMaxRange(overlap) == NSMaxRange(next) {
+            return NSRange(location: next.location, length: overlap.location - next.location)
+        }
+        return next
+    }
+}
+
 private final class PlainManifestTextView: NSTextView {
     private static let yamlIndentWidth = 2
     private static let largeDocumentRenderPadding = 8_000
@@ -420,6 +441,11 @@ private final class PlainManifestTextView: NSTextView {
 
     private var contentStyle: AppKitManifestTextView.ContentStyle = .plainText
     var representedText = ""
+    var showsHiddenCharacters = false {
+        didSet { if oldValue != showsHiddenCharacters { needsDisplay = true } }
+    }
+    private var styledViewport: NSRange?
+    private var viewportUpdateScheduled = false
     private var configuredFontSize = CGFloat(RuneSettingsKeys.terminalFontSizeDefault)
     private var externalValidationIssues: [YAMLValidationIssue] = []
     private var activeValidationIssues: [YAMLValidationIssue] = []
@@ -464,10 +490,13 @@ private final class PlainManifestTextView: NSTextView {
         if contentStyle == .ansiLogs, !separatorLineRanges.isEmpty {
             drawSeparatorRules(in: rect)
         }
-        guard contentStyle == .yaml else { return }
-        drawIndentGuides(in: rect)
-        drawIssueMarkers(in: rect)
-        drawTabMarkers(in: rect)
+        if contentStyle == .yaml {
+            if showsHiddenCharacters { drawIndentGuides(in: rect) }
+            drawIssueMarkers(in: rect)
+        }
+        if showsHiddenCharacters && (contentStyle == .describe || contentStyle == .yaml) {
+            drawWhitespaceMarkers(in: rect)
+        }
     }
 
     func configure(
@@ -807,6 +836,7 @@ private final class PlainManifestTextView: NSTextView {
 
         let fullRange = NSRange(location: 0, length: storage.length)
         let source = storage.string
+        styledViewport = nil
         if contentStyle == .ansiLogs {
             let (formatted, openSGR) = ResourceLogANSIFormatter.formatted(
                 representedText,
@@ -830,7 +860,10 @@ private final class PlainManifestTextView: NSTextView {
         }
 
         let usesViewportAnalysis = usesYAMLViewportAnalysis(source)
-        let styleRange = usesViewportAnalysis ? yamlViewportAnalysisRange(in: source) : fullRange
+        let styleRange = usesViewportAnalysis
+            ? yamlViewportAnalysisRange(in: storage.mutableString, visible: visibleCharacterRange)
+            : fullRange
+        styledViewport = usesViewportAnalysis ? styleRange : nil
         let baseFont = currentBaseFont
         storage.beginEditing()
         storage.setAttributes([
@@ -840,15 +873,15 @@ private final class PlainManifestTextView: NSTextView {
         ], range: styleRange)
 
         if contentStyle == .yaml, storage.length > 0 {
-            let analysis = usesViewportAnalysis
-                ? YAMLLanguageService.analyzeFragment(source, range: styleRange) { self.lineNumber(atUTF16Offset: $0) }
-                : YAMLLanguageService.analyze(source)
+            let highlights = usesViewportAnalysis
+                ? YAMLLanguageService.highlights(in: (source as NSString).substring(with: styleRange), offset: styleRange.location)
+                : YAMLLanguageService.analyze(source).highlights
             // One source of truth: the issues the view model validated for
             // this text (YAMLValidator), never a second, partial analysis of
             // the visible fragment, so markers match the status line.
             let issues = locatedIssues(deduplicatedIssues(externalValidationIssues), in: storage.string as NSString)
             activeValidationIssues = issues
-            applyYAMLHighlighting(in: storage, fullRange: fullRange, analysis: analysis)
+            applyYAMLHighlighting(in: storage, fullRange: fullRange, highlights: highlights)
             applyYAMLDiagnostics(in: storage, issues: issues)
         } else if contentStyle == .describe, storage.length > 0 {
             activeValidationIssues = []
@@ -1039,13 +1072,57 @@ private final class PlainManifestTextView: NSTextView {
         scrollView.reflectScrolledClipView(clipView)
     }
 
-    private func yamlViewportAnalysisRange(in source: String) -> NSRange {
-        let nsSource = source as NSString
+    // Refill the padding before an unstyled line becomes visible. On a
+    // continuous scroll only the entering edge needs new attributes.
+    fileprivate func scheduleViewportHighlighting() {
+        guard styledViewport != nil, !viewportUpdateScheduled else { return }
+        viewportUpdateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.viewportUpdateScheduled = false
+            guard let previous = self.styledViewport, let visible = self.visibleCharacterRange,
+                  visible.length > 0, let storage = self.textStorage else { return }
+            let margin = Self.largeDocumentRenderPadding * 3 / 4
+            guard (previous.location > 0 && visible.location < previous.location + margin)
+                || (NSMaxRange(previous) < storage.length && NSMaxRange(visible) + margin > NSMaxRange(previous))
+            else { return }
+            let text = storage.mutableString
+            let next = self.yamlViewportAnalysisRange(in: text, visible: visible)
+            let range = ManifestViewport.enteringRange(previous: previous, next: next)
+            guard range.length > 0 else { return }
+            self.styledViewport = next
+            let baseFont = self.currentBaseFont
+            storage.beginEditing()
+            storage.setAttributes([
+                .font: baseFont,
+                .foregroundColor: self.manifestPalette.foreground,
+                .paragraphStyle: self.defaultParagraphStyle ?? Self.yamlParagraphStyle(font: baseFont)
+            ], range: range)
+            if self.contentStyle == .yaml {
+                // Include preceding lines for multiline YAML, but do not
+                // invalidate text layout for the already styled overlap.
+                let context = NSRange(location: next.location, length: NSMaxRange(range) - next.location)
+                let spans = YAMLLanguageService.highlights(
+                    in: text.substring(with: context), offset: context.location
+                )
+                self.applyYAMLHighlighting(in: storage, fullRange: range, highlights: spans)
+                self.applyYAMLDiagnostics(in: storage, issues: self.activeValidationIssues.filter {
+                    guard let issue = $0.range?.nsRange else { return false }
+                    return NSIntersectionRange(issue, range).length > 0
+                })
+            } else {
+                self.applyDescribeHighlighting(in: storage, range: range)
+            }
+            storage.endEditing()
+        }
+    }
+
+    private func yamlViewportAnalysisRange(in nsSource: NSString, visible requested: NSRange?) -> NSRange {
         guard nsSource.length > 0 else {
             return NSRange(location: 0, length: 0)
         }
 
-        let visible = visibleCharacterRange ?? NSRange(location: 0, length: min(nsSource.length, Self.largeDocumentRenderPadding))
+        let visible = requested ?? NSRange(location: 0, length: min(nsSource.length, Self.largeDocumentRenderPadding))
         let paddedLocation = max(0, visible.location - Self.largeDocumentRenderPadding)
         let paddedEnd = min(nsSource.length, NSMaxRange(visible) + Self.largeDocumentRenderPadding)
         let padded = NSRange(location: paddedLocation, length: max(0, paddedEnd - paddedLocation))
@@ -1056,7 +1133,7 @@ private final class PlainManifestTextView: NSTextView {
     /// count. Decided from this revision's line metrics, which the size and
     /// the gutter use too, so a keystroke scans the text once.
     private func usesYAMLViewportAnalysis(_ source: String) -> Bool {
-        guard contentStyle == .yaml, let storage = textStorage else { return false }
+        guard contentStyle == .yaml || contentStyle == .describe, let storage = textStorage else { return false }
         return YAMLLanguageService.prefersViewportAnalysis(
             utf16Length: storage.length,
             lineCount: documentLineMetrics(for: source).lineCount
@@ -1474,8 +1551,8 @@ private final class PlainManifestTextView: NSTextView {
         return metrics
     }
 
-    private func applyYAMLHighlighting(in storage: NSTextStorage, fullRange: NSRange, analysis: YAMLTextAnalysis) {
-        for span in analysis.highlights where NSMaxRange(span.range) <= NSMaxRange(fullRange) {
+    private func applyYAMLHighlighting(in storage: NSTextStorage, fullRange: NSRange, highlights: [YAMLHighlightSpan]) {
+        for span in highlights where span.range.location >= fullRange.location && NSMaxRange(span.range) <= NSMaxRange(fullRange) {
             storage.addAttributes(
                 [.foregroundColor: manifestPalette.color(for: span.kind)],
                 range: span.range
@@ -1501,13 +1578,9 @@ private final class PlainManifestTextView: NSTextView {
                 return NSMaxRange(range) <= text.length ? issue : nil
             }
             guard let line = issue.line, line >= 1 else { return nil }
-            var location = 0
-            var currentLine = 1
-            while currentLine < line, location < text.length {
-                location = NSMaxRange(text.lineRange(for: NSRange(location: location, length: 0)))
-                currentLine += 1
-            }
-            guard currentLine == line, location <= text.length else { return nil }
+            let starts = documentLineMetrics(for: string).lineStartUTF16Offsets
+            guard starts.indices.contains(line - 1) else { return nil }
+            let location = starts[line - 1]
             let lineRange = text.lineRange(for: NSRange(location: location, length: 0))
             let trimmed = trimmedLineRange(lineRange, in: text)
             let range = trimmed.length > 0 ? trimmed : NSRange(location: lineRange.location, length: min(1, text.length - lineRange.location))
@@ -1532,7 +1605,7 @@ private final class PlainManifestTextView: NSTextView {
 
             let line = nsString.substring(with: trimmedRange)
             guard let colonIndex = line.firstIndex(of: ":") else { return }
-            let keyLength = line.distance(from: line.startIndex, to: colonIndex)
+            let keyLength = colonIndex.utf16Offset(in: line)
             guard keyLength > 0 else { return }
 
             let leadingWhitespace = line.prefix { $0 == " " || $0 == "\t" }.count
@@ -1650,7 +1723,7 @@ private final class PlainManifestTextView: NSTextView {
         path.stroke()
     }
 
-    private func drawTabMarkers(in rect: NSRect) {
+    private func drawWhitespaceMarkers(in rect: NSRect) {
         guard let layoutManager, let textContainer else { return }
         guard let visibleRange = visibleCharacterRange else { return }
 
@@ -1662,13 +1735,24 @@ private final class PlainManifestTextView: NSTextView {
         let marker = NSAttributedString(string: "\u{2192}", attributes: attributes)
         let markerMetrics = YAMLTabMarkerMetrics()
 
-        for index in visibleRange.location..<(visibleRange.location + visibleRange.length) {
-            guard nsString.character(at: index) == 9 else { continue }
+        let dot = NSAttributedString(string: "·", attributes: [.font: currentBaseFont, .foregroundColor: manifestPalette.comment])
+        let end = NSAttributedString(string: "¬", attributes: [.font: currentBaseFont, .foregroundColor: manifestPalette.comment])
+        for index in visibleRange.location..<min(nsString.length, NSMaxRange(visibleRange)) {
+            let code = nsString.character(at: index)
+            guard code == 9 || code == 32 || code == 10 || code == 13 else { continue }
+            if code == 13, index + 1 < nsString.length, nsString.character(at: index + 1) == 10 { continue }
             let glyphRange = layoutManager.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
             guard glyphRange.length > 0 else { continue }
             let glyphRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
             let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
             let textOrigin = textContainerOrigin
+            if code != 9 {
+                let origin = NSPoint(x: textOrigin.x + glyphRect.minX, y: textOrigin.y + lineRect.minY)
+                if rect.intersects(NSRect(origin: origin, size: NSSize(width: widthOfSingleSpace(), height: lineRect.height))) {
+                    (code == 32 ? dot : end).draw(at: origin)
+                }
+                continue
+            }
             let pillRect = markerMetrics.markerRect(
                 glyphRect: glyphRect.offsetBy(dx: textOrigin.x, dy: textOrigin.y),
                 lineRect: lineRect.offsetBy(dx: textOrigin.x, dy: textOrigin.y)
@@ -1803,7 +1887,7 @@ private final class PlainManifestTextView: NSTextView {
     }
 }
 
-private struct ManifestPalette: Equatable {
+struct ManifestPalette: Equatable {
     let background: NSColor
     var textBackgrounds: [NSColor] {
         let base = RuneThemeContrast.RGB(background)

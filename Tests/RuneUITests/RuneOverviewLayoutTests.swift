@@ -1,10 +1,37 @@
 import AppKit
 import SwiftUI
 import XCTest
+import RuneCore
 @testable import RuneUI
 
 @MainActor
 final class RuneOverviewLayoutTests: XCTestCase {
+    func testDoctorSheetBoundsLongResultsAndLeavesSelectionAloneKPI() {
+        let state = RuneAppState()
+        let model = RuneAppViewModel(state: state, bookmarkManager: .inMemory())
+        state.selectedSection = .config
+        state.setAuthDoctorChecks((0..<30).map { index in
+            RuneHealthCheck(id: "check-\(index)", title: "Synthetic check", status: index == 29 ? .failed : .passed,
+                            message: String(repeating: "Sample result ", count: 15))
+        })
+        model.isAuthDoctorSheetPresented = true
+        let root = RuneRootView(viewModel: model, onLayoutSnapshotChange: nil, debugDisableBootstrap: true)
+        var samples = [Double]()
+        for size in [DynamicTypeSize.large, .accessibility3, .large, .accessibility3] {
+            let start = ContinuousClock.now
+            let host = NSHostingView(rootView: root.authDoctorSheetContent.dynamicTypeSize(size))
+            let fitting = host.fittingSize
+            samples.append(RuneBenchmarkRecord.seconds(start.duration(to: .now)))
+            XCTAssertLessThanOrEqual(fitting.height, RuneUILayoutMetrics.providerDialogMaxHeight + 1)
+            XCTAssertGreaterThanOrEqual(fitting.width, RuneUILayoutMetrics.compactDialogWidth - 1)
+            XCTAssertLessThanOrEqual(fitting.width, RuneUILayoutMetrics.standardDialogWidth + 1)
+        }
+        RuneBenchmarkRecord.emit("auth-doctor-layout-30", samplesSeconds: samples)
+        XCTAssertLessThan(samples.sorted()[samples.count / 2], 0.25)
+        XCTAssertEqual(state.selectedSection, .config)
+        XCTAssertEqual(state.authDoctorChecks.count, 30)
+    }
+
     func testBalancedGridAvoidsOrphanedFinalCards() {
         XCTAssertEqual(
             RuneBalancedOverviewGrid.balancedRowCounts(itemCount: 8, maximumColumns: 4),

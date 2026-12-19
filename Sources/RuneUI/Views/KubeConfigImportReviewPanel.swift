@@ -156,9 +156,10 @@ struct KubeConfigImportReviewPanel: View {
 
     private var header: some View {
         HStack(spacing: RuneSpacing.xs) {
-            RuneStatusDot(statusColor)
+            RuneDialogSymbol(name: "doc.badge.plus", tint: statusColor)
             Text(language.text(.kubeConfigImportReviewTitle))
-                .runeText(.microEmphasis)
+                .runeText(.body, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Text(statusText)
                 .runeText(.micro, weight: .medium)

@@ -81,13 +81,17 @@ public enum KubernetesRequestRetryPolicy {
              .serverCertificateHasBadDate,
              .serverCertificateUntrusted,
              .serverCertificateHasUnknownRoot,
-             .serverCertificateNotYetValid,
-             .clientCertificateRejected,
-             .clientCertificateRequired:
+             .serverCertificateNotYetValid:
             return KubernetesRequestRetryDecision(
                 isRetryable: true,
                 category: .networkTransient
             )
+        case .clientCertificateRejected,
+             .clientCertificateRequired:
+            // An answer about the credential, not the network: the same
+            // certificate gets the same answer. CFNetwork also reports the
+            // API server's 403 to a certificate user as -1206.
+            return KubernetesRequestRetryDecision(isRetryable: false, category: .notRetryable)
         default:
             return KubernetesRequestRetryDecision(isRetryable: false, category: .notRetryable)
         }

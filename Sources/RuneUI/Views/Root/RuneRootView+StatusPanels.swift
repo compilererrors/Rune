@@ -125,43 +125,108 @@ extension RuneRootView {
                 authDoctorHeader(runLabel: runLabel)
 
                 if isAuthDoctorPanelExpanded {
-                    requestMetricsSummaryRow
+                    Divider()
 
-                    if viewModel.state.authDoctorChecks.isEmpty, !viewModel.state.isRunningAuthDoctor {
-                        HStack(alignment: .top, spacing: RuneSpacing.xs) {
-                            Image(systemName: "checkmark.shield")
-                                .foregroundStyle(.runeSecondary)
-                                .frame(width: 16)
-                            Text(interfaceLanguage.text(.authDoctorEmptyDetail))
-                                .runeText(.micro)
-                                .foregroundStyle(.runeSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    } else {
-                        ForEach(viewModel.state.authDoctorChecks) { check in
-                            authDoctorCheckRow(check)
-                        }
-                    }
+                    authDoctorResults
                 }
             }
-            .padding(RuneSpacing.sm)
-            .background(panelFill, in: RoundedRectangle(cornerRadius: RuneUILayoutMetrics.groupedContentCornerRadius, style: .continuous))
+            .runePanelCard(padding: RuneSpacing.md)
             .task(id: viewModel.state.selectedContext?.name) {
                 viewModel.refreshKubernetesRequestMetricsSummary()
             }
         }
     }
 
-    func authDoctorHeader(runLabel: String) -> some View {
-        HStack(alignment: .center, spacing: RuneSpacing.xs) {
-            authDoctorDisclosureButton
-            authDoctorSummaryChip
+    var authDoctorSheet: some View {
+        authDoctorSheetContent
+            .task(id: viewModel.state.selectedContext?.name) {
+                viewModel.refreshKubernetesRequestMetricsSummary()
+            }
+    }
 
-            ScrollView(.horizontal, showsIndicators: false) {
+    // The layout can be measured without starting the metrics task.
+    var authDoctorSheetContent: some View {
+        let language = interfaceLanguage
+        let scope = [viewModel.state.selectedContext?.name, viewModel.state.selectedNamespace]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let runLabel = viewModel.state.isRunningAuthDoctor
+            ? language.text(.authDoctorRunningButton)
+            : language.text(viewModel.state.authDoctorChecks.isEmpty ? .menuRunAuthDoctor : .authDoctorRunAgain)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: RuneSpacing.sm) {
+                RuneDialogSymbol(name: "stethoscope", tint: .accentColor)
+                VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
+                    Text(language.text(.authDoctor)).runeText(.title, weight: .semibold).accessibilityAddTraits(.isHeader)
+                    if !scope.isEmpty {
+                        Text(scope).runeText(.code).foregroundStyle(.runeSecondary)
+                            .lineLimit(1).truncationMode(.middle).help(scope)
+                    }
+                }
+                Spacer(minLength: 0)
+                RuneDialogCloseButton(language.text(.close)) { viewModel.isAuthDoctorSheetPresented = false }
+            }
+            .padding(RuneUILayoutMetrics.dialogContentPadding)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: RuneSpacing.md) { authDoctorResults }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(RuneUILayoutMetrics.dialogContentPadding)
+            }
+            Divider()
+            HStack(spacing: RuneSpacing.xs) {
+                authDoctorSummaryChip
+                Spacer(minLength: 0)
                 authDoctorActions(runLabel: runLabel)
             }
-            .scrollClipDisabled()
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .trailing)
+            .padding(RuneUILayoutMetrics.dialogContentPadding)
+        }
+        .frame(minWidth: RuneUILayoutMetrics.compactDialogWidth, idealWidth: RuneUILayoutMetrics.standardDialogWidth,
+               maxWidth: RuneUILayoutMetrics.standardDialogWidth, minHeight: RuneUILayoutMetrics.providerDialogBodyMinHeight,
+               idealHeight: RuneUILayoutMetrics.providerDialogBodyIdealHeight, maxHeight: RuneUILayoutMetrics.providerDialogMaxHeight)
+        .accessibilityIdentifier("rune.auth-doctor.sheet")
+    }
+
+    @ViewBuilder
+    var authDoctorResults: some View {
+        if viewModel.state.authDoctorChecks.isEmpty, !viewModel.state.isRunningAuthDoctor {
+            HStack(alignment: .top, spacing: RuneSpacing.xs) {
+                Image(systemName: "checkmark.shield")
+                    .foregroundStyle(.runeSecondary)
+                    .frame(width: 16)
+                Text(interfaceLanguage.text(.authDoctorEmptyDetail))
+                    .runeText(.micro)
+                    .foregroundStyle(.runeSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            let checks = viewModel.state.authDoctorChecks
+            let ordered = checks.filter { $0.status == .failed }
+                + checks.filter { $0.status == .warning }
+                + checks.filter { $0.status == .running || $0.status == .passed }
+            ForEach(ordered) { check in
+                authDoctorCheckRow(check)
+            }
+        }
+        Divider()
+        RuneDisclosureRow(
+            interfaceLanguage.text(.apiAttempts), isExpanded: showsDoctorMetrics,
+            action: { showsDoctorMetrics.toggle() }
+        ) {
+            Label(interfaceLanguage.text(.apiAttempts), systemImage: "chart.bar.xaxis.ascending")
+                .runeText(.microEmphasis)
+            Text(viewModel.kubernetesRequestMetricsSummary.requestCountText)
+                .runeText(.micro).foregroundStyle(.runeSecondary)
+        }
+        if showsDoctorMetrics { requestMetricsSummaryRow }
+    }
+
+    func authDoctorHeader(runLabel: String) -> some View {
+        HStack(spacing: RuneSpacing.xs) {
+            authDoctorDisclosureButton
+            authDoctorSummaryChip
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            authDoctorActions(runLabel: runLabel)
         }
     }
 
@@ -190,12 +255,20 @@ extension RuneRootView {
                 isAuthDoctorPanelExpanded = true
                 viewModel.runAuthDoctor()
             } label: {
-                Label(runLabel, systemImage: "stethoscope")
+                RuneCollapsingLabel(runLabel, systemImage: "play.fill")
             }
             .disabled(viewModel.state.isRunningAuthDoctor)
             .help(interfaceLanguage.text(.authDoctorRunHelp))
 
             RuneToolbarMenu {
+                if !viewModel.isAuthDoctorSheetPresented {
+                    Button {
+                        viewModel.isAuthDoctorSheetPresented = true
+                    } label: {
+                        Label(interfaceLanguage.text(.details), systemImage: "rectangle.expand.vertical")
+                    }
+                    Divider()
+                }
                 Button(interfaceLanguage.text(.authDoctorCopyIssues)) {
                     guard let report = authDoctorIssueReport else { return }
                     NSPasteboard.general.clearContents()
@@ -205,36 +278,39 @@ extension RuneRootView {
 
                 Divider()
 
-                Button(interfaceLanguage.text(.saveBundle)) {
-                    viewModel.saveSupportBundle()
+                Section(interfaceLanguage.text(.saveBundle)) {
+                    Button(interfaceLanguage.text(.saveBundle)) {
+                        viewModel.saveSupportBundle()
+                    }
+                    Button(interfaceLanguage.text(.saveBundleToExportFolder)) {
+                        viewModel.saveSupportBundleToExportFolder(openAfterSave: false)
+                    }
+                    Button(interfaceLanguage.text(.saveBundleAndOpen)) {
+                        viewModel.saveSupportBundleToExportFolder(openAfterSave: true)
+                    }
                 }
-
-                Button(interfaceLanguage.text(.saveBundleToExportFolder)) {
-                    viewModel.saveSupportBundleToExportFolder(openAfterSave: false)
+                Divider()
+                Button {
+                    withAnimation(.snappy(duration: 0.16)) {
+                        viewModel.clearAuthDoctorOutput()
+                        isAuthDoctorPanelExpanded = false
+                        showsDoctorMetrics = false
+                    }
+                } label: {
+                    Label(interfaceLanguage.text(.clear), systemImage: "xmark.circle")
                 }
-
-                Button(interfaceLanguage.text(.saveBundleAndOpen)) {
-                    viewModel.saveSupportBundleToExportFolder(openAfterSave: true)
-                }
+                .disabled(viewModel.state.isRunningAuthDoctor || viewModel.state.authDoctorChecks.isEmpty)
+                .help(interfaceLanguage.text(.authDoctorClearHelp))
             } label: {
-                Label(interfaceLanguage.text(.saveBundle), systemImage: "square.and.arrow.down")
+                Label(interfaceLanguage.text(.more), systemImage: "ellipsis.circle")
+                    .labelStyle(.iconOnly)
             }
+            .accessibilityLabel(interfaceLanguage.text(.authDoctor) + " · " + interfaceLanguage.text(.more))
             .help(interfaceLanguage.text(.authDoctorSaveMenuHelp))
-
-            Button {
-                withAnimation(.snappy(duration: 0.16)) {
-                    viewModel.clearAuthDoctorOutput()
-                    isAuthDoctorPanelExpanded = false
-                }
-            } label: {
-                Label(interfaceLanguage.text(.clear), systemImage: "xmark.circle")
-            }
-            .disabled(viewModel.state.isRunningAuthDoctor || viewModel.state.authDoctorChecks.isEmpty)
-            .help(interfaceLanguage.text(.authDoctorClearHelp))
+            .fixedSize(horizontal: true, vertical: false)
         }
         .buttonStyle(RuneToolbarButtonStyle())
         .controlSize(.small)
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     var requestMetricsSummaryRow: some View {
@@ -313,10 +389,11 @@ extension RuneRootView {
 
             VStack(alignment: .leading, spacing: RuneSpacing.hairline) {
                 Text(check.title)
-                    .runeText(.microEmphasis)
+                    .runeText(.body, weight: .semibold)
                 Text(check.message)
                     .runeText(.micro)
                     .foregroundStyle(.runeSecondary)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = check.detail {
                     RuneErrorDetail(detail)
@@ -327,7 +404,12 @@ extension RuneRootView {
 
             if let action = AuthDoctorEntryActionResolver.resolve(check: check, hasPodTarget: authDoctorTargetPod != nil) {
                 Button {
-                    performAuthDoctorEntryAction(action)
+                    if viewModel.isAuthDoctorSheetPresented {
+                        pendingDoctorDestination = action
+                        viewModel.isAuthDoctorSheetPresented = false
+                    } else {
+                        performAuthDoctorEntryAction(action)
+                    }
                 } label: {
                     Label(action.title, systemImage: action.systemImage)
                 }
@@ -406,21 +488,24 @@ extension RuneRootView {
         let text = running
             ? language.text(.authDoctorStatusRunning)
             : (checks.isEmpty ? language.text(.authDoctorStatusReady) : language.text(.authDoctorCheckCount, count: checks.count))
+        let tone: RuneSemanticColorRole = failed > 0 ? .danger : warnings > 0 ? .warning : running || checks.isEmpty ? .info : .success
+        let color = tone.color(in: activeAppearanceTheme.palette)
         let detail = failed > 0
             ? language.text(.authDoctorFailedCount, count: failed)
             : (warnings > 0 ? language.text(.authDoctorWarningCount, count: warnings) : language.text(.authDoctorStatusOK))
         HStack(spacing: RuneSpacing.tight) {
-            RuneStatusDot((running ? RuneSemanticColorRole.info : failed > 0 ? .danger : warnings > 0 ? .warning : .success).color(in: activeAppearanceTheme.palette))
-            Text(text)
-            if !checks.isEmpty {
+            RuneStatusDot(color)
+            if failed + warnings > 0 {
                 Text(detail)
-                    .foregroundStyle(.runeSecondary)
+            } else {
+                Text(text)
             }
         }
         .runeText(.microEmphasis)
         .padding(.horizontal, RuneSpacing.xs)
         .frame(minHeight: RuneUILayoutMetrics.headerChipHeight)
-        .background(panelFill, in: Capsule())
+        .background(color.opacity(0.10), in: Capsule())
+        .help(checks.isEmpty || running ? text : text + " · " + detail)
     }
 
     func authDoctorSymbol(for status: RuneHealthCheckStatus) -> String {

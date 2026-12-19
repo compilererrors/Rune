@@ -113,11 +113,7 @@ struct KubeConfigContextRemovalSheet: View {
 
     private var header: some View {
         HStack(spacing: RuneSpacing.sm) {
-            Image(systemName: "minus.circle.fill")
-                .font(.system(size: RuneGlyphSize.dialog, weight: .semibold))
-                .foregroundStyle(RuneSemanticColorRole.danger.color(in: runeThemePalette))
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(RuneTextStyle.danger.opacity(0.12)))
+            RuneDialogSymbol(name: "minus.circle.fill", tint: RuneSemanticColorRole.danger.color(in: runeThemePalette))
 
             VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
                 Text(language.text(.contextRemovalTitle))

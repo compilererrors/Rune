@@ -54,3 +54,56 @@ enum RuneResizeGripMetrics {
     static let capsuleHeight: CGFloat = 4
     static let hitHeight: CGFloat = 12
 }
+
+/// Painted above the panes without adding arranged subviews or intercepting clicks.
+@MainActor
+final class RunePanelGrip: NSObject, NSViewToolTipOwner {
+    private let strip = CALayer()
+    private let handle = CALayer()
+    private var tracking: NSTrackingArea?
+    private var tooltip: NSView.ToolTipTag?
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        RuneLanguage.current.text(.resizePanelHelp)
+    }
+
+    static func hitArea(for divider: NSRect) -> NSRect {
+        let width = max(divider.width, RuneResizeGripMetrics.hitHeight)
+        return NSRect(x: divider.midX - width / 2, y: divider.minY, width: width, height: divider.height)
+    }
+
+    func position(on view: NSSplitView, divider: NSRect?) {
+        let rect = divider.map(Self.hitArea)
+        guard rect != tracking?.rect else { return }
+        if let tracking { view.removeTrackingArea(tracking) }
+        if let tooltip { view.removeToolTip(tooltip) }
+        tracking = nil
+        tooltip = nil
+        strip.removeFromSuperlayer()
+        guard let rect, !rect.isEmpty else { return }
+        view.wantsLayer = true
+        let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        tracking = area
+        view.addTrackingArea(area)
+        tooltip = view.addToolTip(rect, owner: self, userData: nil)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        strip.zPosition = 1
+        strip.frame = rect
+        let width = RuneResizeGripMetrics.capsuleHeight
+        let height = min(rect.height, RuneResizeGripMetrics.capsuleWidth)
+        handle.frame = CGRect(x: (rect.width - width) / 2, y: (rect.height - height) / 2, width: width, height: height)
+        handle.cornerRadius = width / 2
+        strip.addSublayer(handle)
+        view.layer?.addSublayer(strip)
+        view.effectiveAppearance.performAsCurrentDrawingAppearance { setActive(false) }
+        CATransaction.commit()
+    }
+
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) { setActive(true) }
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) { setActive(false) }
+
+    private func setActive(_ active: Bool) {
+        strip.backgroundColor = active ? NSColor.controlAccentColor.withAlphaComponent(0.13).cgColor : nil
+        handle.backgroundColor = (active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor).cgColor
+    }
+}

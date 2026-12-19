@@ -16,7 +16,7 @@ final class RuneRootPreferences: ObservableObject {
         var podNameColumnWidth = Double(PodTableLayout.nameColumnDefaultWidth)
         var saveLastAppState = true
         var showHoverTooltips = true
-        var showSplitResizeHandles = false
+        var showSplitResizeHandles = true
         var simpleMode = false
         var skipClusterOnTabNavigationFromSections = false
         var appearanceThemeRaw = RuneSettingsKeys.appearanceThemeDefault

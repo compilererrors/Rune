@@ -7,6 +7,9 @@ public struct RuneFakeK8sFixture: Sendable {
     public let delayedResponseTargets: [String: UInt64]
     public let selfSubjectAccessReviewDenials: Set<RuneFakeK8sRBACRule>
     public var keepAliveConnections: Bool = false
+    /// Retain JSON ConfigMap updates and check versions across consecutive saves.
+    public var versionedConfigMaps = false
+    public var firstConfigMapUpdateAnnotations: [String: String] = [:]
     /// Resource versions a watch may not start from: answered with 410 Gone.
     public var expiredWatchResourceVersions: Set<String> = []
     public var watchSendsResourceChanges = true
@@ -26,6 +29,9 @@ public struct RuneFakeK8sFixture: Sendable {
     /// Pod name to its containers that are not running: a followed read of
     /// one sends its lines and ends, as the kubelet ends it.
     public var podLogEndedContainers: [String: Set<String>] = [:]
+    /// Pod name to how long a read of its log waits before the answer
+    /// starts, as a kubelet on a slow node does. Followed reads too.
+    public var podLogFirstByteDelayNanoseconds: [String: UInt64] = [:]
 
     public init(
         contexts: [RuneFakeK8sCluster] = RuneFakeK8sFixture.defaultContexts,

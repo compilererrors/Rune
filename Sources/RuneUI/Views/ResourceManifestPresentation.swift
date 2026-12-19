@@ -1,4 +1,5 @@
 import Foundation
+import RuneCore
 import SwiftUI
 
 enum ManifestDocumentState: Equatable {
@@ -144,6 +145,7 @@ struct ManifestEditorUndoButton: View {
 }
 
 struct ManifestYAMLActionMenus: View {
+    @RuneSetting(RuneSettingsKeys.yamlShowsHiddenCharacters) private var showsHiddenCharacters = false
     let draftTitle: String
     let fileTitle: String
     let yamlTextIsEmpty: Bool
@@ -187,6 +189,8 @@ struct ManifestYAMLActionMenus: View {
             Button(language.text(.yamlSaveAndOpen), action: onExportAndOpen)
                 .disabled(yamlTextIsEmpty)
                 .help(language.text(.yamlSaveAndOpenHelp))
+            Divider()
+            Toggle(language.text(.showHiddenCharacters), isOn: $showsHiddenCharacters)
         } label: {
             Label(fileTitle, systemImage: "doc")
         }
@@ -197,6 +201,7 @@ struct ManifestYAMLActionMenus: View {
 /// file and the managed-fields view option, so the bar shows only the edit
 /// actions inline (progressive disclosure).
 struct ManifestYAMLMoreMenu: View {
+    @RuneSetting(RuneSettingsKeys.yamlShowsHiddenCharacters) private var showsHiddenCharacters = false
     let draftTitle: String
     let fileTitle: String
     let hideManagedTitle: String
@@ -232,8 +237,9 @@ struct ManifestYAMLMoreMenu: View {
                     .disabled(yamlTextIsEmpty)
             }
 
+            Divider()
+            Toggle(language.text(.showHiddenCharacters), isOn: $showsHiddenCharacters)
             if let hidesManagedFields {
-                Divider()
                 Toggle(hideManagedTitle, isOn: hidesManagedFields)
                     .disabled(managedFieldsDisabled)
             }

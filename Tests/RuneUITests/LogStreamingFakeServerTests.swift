@@ -9,7 +9,7 @@ import XCTest
 /// A followed log is one open read the server adds lines to, and a large log
 /// is shown as its first part arrives, not when the whole body is in.
 @MainActor
-final class LogStreamingFakeServerTests: XCTestCase {
+final class LogStreamingFakeServerTests: LogStreamingTestCase {
     private let namespace = "alpha-zone"
     private let podName = "orbit-lens-6f58d7d89b-hx9q2"
     private let twoContainerPodName = "ember-gate-75c9f746b8-kq2wm"
@@ -85,6 +85,27 @@ final class LogStreamingFakeServerTests: XCTestCase {
         )
         XCTAssertNil(harness.state.lastLogFetchError)
         harness.viewModel.isLogTailModeEnabled = false
+    }
+
+    func testRestartLinkReadsOnlyThePreviousInstanceAndLeavesCurrentLogCacheAlone() async throws {
+        let harness = try await Harness(podName: twoContainerPodName, containers: "gate, metrics", fixture: longerLogs)
+        defer { harness.close() }
+        let state = harness.state
+        let model = harness.viewModel
+        let pod = try XCTUnwrap(state.selectedPod)
+        let context = try XCTUnwrap(state.selectedContext?.name)
+        state.replacePodLogRead("current sample", contextName: context, namespace: namespace, podName: pod.name)
+        XCTAssertFalse(model.openPreviousLogs(podID: "different", container: "metrics"))
+        XCTAssertFalse(model.openPreviousLogs(podID: pod.id, container: "missing"))
+        XCTAssertTrue(model.openPreviousLogs(podID: pod.id, container: "metrics"))
+        model.showLogsForSelection()
+        XCTAssertFalse(state.podLogs.contains("current sample"))
+        try await waitUntil("previous log read") { !state.isLoadingLogs }
+        let reads = harness.server.requestLines().filter { $0.contains("/pods/\(pod.name)/log") }
+        XCTAssertEqual(reads.count, 1)
+        XCTAssertTrue(reads.first?.contains("previous=true") == true)
+        XCTAssertTrue(reads.first?.contains("container=metrics") == true)
+        XCTAssertTrue(state.cachedLogs(contextName: context, namespace: namespace, kind: .pod, resourceName: pod.name).contains("current sample"))
     }
 
     /// Opening the Logs tab or a change to the pod on the server leaves an
@@ -238,8 +259,11 @@ final class LogStreamingFakeServerTests: XCTestCase {
     private func occurrences(of needle: String, in text: String) -> Int {
         text.components(separatedBy: needle).count - 1
     }
+}
 
-    private func waitUntil(
+@MainActor
+class LogStreamingTestCase: XCTestCase {
+    func waitUntil(
         _ what: String,
         timeoutSeconds: Double = 8,
         condition: @escaping @MainActor () -> Bool
@@ -255,7 +279,7 @@ final class LogStreamingFakeServerTests: XCTestCase {
     }
 
     @MainActor
-    private final class Harness {
+    final class Harness {
         let server: RuneFakeK8sRESTServer
         let state = RuneAppState()
         let viewModel: RuneAppViewModel
@@ -300,6 +324,7 @@ final class LogStreamingFakeServerTests: XCTestCase {
 
         func close() {
             viewModel.isLogTailModeEnabled = false
+            viewModel.cancelPendingLogReload()
             server.stop()
             try? FileManager.default.removeItem(at: kubeconfig)
             UserDefaults(suiteName: suiteName)?.removeTestSuite(named: suiteName)

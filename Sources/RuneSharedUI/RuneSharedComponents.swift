@@ -47,6 +47,7 @@ public struct RuneLargeTextSurface: View {
     private let showsLineNumbers: Bool
     private let fontSize: CGFloat
     private let tintsLineLevels: Bool
+    private let lineStyle: ((String) -> AttributedString)?
     private let onNearBottomChange: (Bool) -> Void
     @State private var verticalOffset: CGFloat = 0
     @State private var pendingProgrammaticScrollLine: Int?
@@ -66,6 +67,7 @@ public struct RuneLargeTextSurface: View {
         showsLineNumbers: Bool = true,
         fontSize: CGFloat = 12,
         tintsLineLevels: Bool = false,
+        lineStyle: ((String) -> AttributedString)? = nil,
         onNearBottomChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.index = RuneLargeTextIndex(text: text)
@@ -80,6 +82,7 @@ public struct RuneLargeTextSurface: View {
         self.showsLineNumbers = showsLineNumbers
         self.fontSize = fontSize
         self.tintsLineLevels = tintsLineLevels
+        self.lineStyle = lineStyle
         self.onNearBottomChange = onNearBottomChange
     }
 
@@ -96,6 +99,7 @@ public struct RuneLargeTextSurface: View {
         showsLineNumbers: Bool = true,
         fontSize: CGFloat = 12,
         tintsLineLevels: Bool = false,
+        lineStyle: ((String) -> AttributedString)? = nil,
         onNearBottomChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.index = index
@@ -110,6 +114,7 @@ public struct RuneLargeTextSurface: View {
         self.showsLineNumbers = showsLineNumbers
         self.fontSize = fontSize
         self.tintsLineLevels = tintsLineLevels
+        self.lineStyle = lineStyle
         self.onNearBottomChange = onNearBottomChange
     }
 
@@ -250,6 +255,7 @@ public struct RuneLargeTextSurface: View {
                 ForEach(visible.lines, id: \.number) { line in
                     RuneLargeTextLineRow(
                         line: line,
+                        lineStyle: lineStyle,
                         searchMatches: searchMatches(in: line),
                         showsLineNumbers: showsLineNumbers,
                         fontSize: fontSize,
@@ -418,6 +424,7 @@ private struct RuneLargeTextLineSearchMatch {
 private struct RuneLargeTextLineRow: View {
     @Environment(\.runeLargeTextColors) private var colors
     let line: RuneLargeTextLine
+    let lineStyle: ((String) -> AttributedString)?
     let searchMatches: [RuneLargeTextLineSearchMatch]
     let showsLineNumbers: Bool
     let fontSize: CGFloat
@@ -439,7 +446,7 @@ private struct RuneLargeTextLineRow: View {
             }
 
             Group {
-                if searchMatches.isEmpty {
+                if searchMatches.isEmpty && lineStyle == nil {
                     Text(verbatim: line.text.isEmpty ? " " : line.text)
                 } else {
                     Text(highlightedText)
@@ -478,7 +485,7 @@ private struct RuneLargeTextLineRow: View {
 
     private var highlightedText: AttributedString {
         let source = line.text.isEmpty ? " " : line.text
-        var attributed = AttributedString(source)
+        var attributed = lineStyle?(source) ?? AttributedString(source)
         guard !line.text.isEmpty else { return attributed }
 
         for match in searchMatches {

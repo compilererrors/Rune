@@ -489,7 +489,7 @@ extension RuneAppViewModel {
     }
 
     public func openOverviewModule(_ module: OverviewModule) {
-        cancelPendingEventSourceNavigation()
+        prepareNavigationMutation(trackHistory: true)
         switch module {
         case .pods:
             setSection(.workloads, trackHistory: false, triggerReload: false)
@@ -520,9 +520,9 @@ extension RuneAppViewModel {
     }
 
     public func openOverviewSignal(_ item: OverviewSignalItem) {
-        cancelPendingEventSourceNavigation()
         if let operatorResourceID = item.operatorResourceID,
            let resource = state.operatorResources.first(where: { $0.id == operatorResourceID }) {
+            prepareNavigationMutation(trackHistory: true)
             setSection(.helm, trackHistory: false, triggerReload: false)
             setOperatorResourceFocus(Self.isGitOpsOperatorResource(resource) ? .gitOps : .all)
             selectOperatorResource(resource)
@@ -539,7 +539,7 @@ extension RuneAppViewModel {
     }
 
     public func openOverviewGitOpsRollup(_ item: OverviewGitOpsRollupItem) {
-        cancelPendingEventSourceNavigation()
+        prepareNavigationMutation(trackHistory: true)
         setSection(.helm, trackHistory: false, triggerReload: false)
         switch item.controller {
         case .all:

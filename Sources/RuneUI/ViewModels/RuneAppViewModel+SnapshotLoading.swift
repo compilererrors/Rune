@@ -335,9 +335,11 @@ extension RuneAppViewModel {
                 )
             }
             if plan.podStatuses {
-                if shouldUseWarmOverviewForHeavyRequests {
-                    // A non-empty `ResourceStore` pod list comes before the warm overview (avoids an empty overview after section changes).
-                    if !cachedSnapshot.pods.isEmpty {
+                // Watch notifications and explicit refreshes must re-list pods,
+                // even inside the cooldown used for the overview's counters.
+                if !isOverviewLoad && shouldUseWarmOverviewForHeavyRequests {
+                    // A successful list, including an empty one, supersedes the warm overview.
+                    if cachedSnapshot.hasLoadedPods {
                         return cachedSnapshot.pods
                     }
                     if let warmOverview {
@@ -588,15 +590,6 @@ extension RuneAppViewModel {
         }
         async let eventResult: Result<[EventSummary], Error> = captureSnapshotRead {
             guard plan.events else { return cachedSnapshot.events }
-            if shouldUseWarmOverviewForHeavyRequests {
-                if !cachedSnapshot.events.isEmpty {
-                    return cachedSnapshot.events
-                }
-                // An overview loaded without events (simple mode, prefetch) has none to offer.
-                if let warmEvents = warmOverview?.events, !warmEvents.isEmpty {
-                    return warmEvents
-                }
-            }
             return try await kubeClient.listEvents(from: kubeConfigSources, context: context, namespace: effectiveNamespace)
         }
         async let rbacRolesResult: Result<[ClusterResourceSummary], Error> = captureSnapshotRead {
@@ -717,6 +710,7 @@ extension RuneAppViewModel {
             ? loadedReplicaSets
             : store.snapshot(context: context, namespace: effectiveNamespace).replicaSets
 
+        let failedFamilies = Self.resourceListFamilies(forSnapshotWarnings: warnings)
         store.cacheNodes(loadedNodes, context: context)
         store.cachePersistentVolumes(loadedPVs, context: context)
         store.cacheStorageClasses(loadedStorageClasses, context: context)
@@ -739,7 +733,9 @@ extension RuneAppViewModel {
             configMaps: loadedConfigMaps,
             secrets: loadedSecrets,
             serviceAccounts: loadedServiceAccounts,
-            events: loadedEvents
+            events: loadedEvents,
+            loadedPods: (plan.pods || plan.podStatuses) && !failedFamilies.contains(.pods),
+            loadedEvents: plan.events && !failedFamilies.contains(.events)
         )
 
         state.setPods(loadedPods)
@@ -772,11 +768,6 @@ extension RuneAppViewModel {
             rbacDataScope = requestedRBACScope
         }
 
-        if let deployment = state.selectedDeployment {
-            scaleReplicaInput = max(0, deployment.desiredReplicas)
-        }
-
-        let failedFamilies = Self.resourceListFamilies(forSnapshotWarnings: warnings)
         if warnings.isEmpty {
             let message = RuneLanguage.current.text(.freshnessLiveFor, ["context": context.name, "namespace": effectiveNamespace])
             state.markResourceListsLive(
@@ -899,7 +890,7 @@ extension RuneAppViewModel {
             pendingOpenEventSource = nil
             if pending.matches(contextName: state.selectedContext?.name, namespace: effectiveNamespace) {
                 handledPendingEventSource = true
-                navigateToEventSource(pending.event)
+                navigateToEventSource(pending.event, afterListRefresh: true)
             } else {
                 navigateFromEventFetchAttempts = 0
             }
@@ -937,13 +928,17 @@ extension RuneAppViewModel {
         guard known.contains(where: { $0.cpuUsage != nil || $0.memoryUsage != nil }) else { return statuses }
         let knownByID = Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return statuses.map { pod in
-            guard let usage = knownByID[pod.id], usage.cpuUsage != nil || usage.memoryUsage != nil else { return pod }
+            guard let usage = knownByID[pod.id], pod.uid == nil || usage.uid == nil || pod.uid == usage.uid,
+                  usage.cpuUsage != nil || usage.memoryUsage != nil else { return pod }
             return PodSummary(
                 name: pod.name,
                 namespace: pod.namespace,
                 status: pod.status,
                 statusReason: pod.statusReason,
+                uid: pod.uid,
+                readyCondition: pod.readyCondition,
                 totalRestarts: pod.totalRestarts,
+                containerRestarts: pod.containerRestarts,
                 ageDescription: pod.ageDescription,
                 cpuUsage: usage.cpuUsage,
                 memoryUsage: usage.memoryUsage,
@@ -958,7 +953,8 @@ extension RuneAppViewModel {
                 labels: pod.labels,
                 containerImagesLine: pod.containerImagesLine,
                 ownerReferencesLine: pod.ownerReferencesLine,
-                defaultContainerName: pod.defaultContainerName
+                defaultContainerName: pod.defaultContainerName,
+                staticPodUID: pod.staticPodUID
             )
         }
     }
@@ -1491,8 +1487,8 @@ extension RuneAppViewModel {
         let reference = Date()
         if let cachedOverview = overviewSnapshotCache[Self.overviewCacheKey(contextName: context.name, namespace: normalizedNamespace)],
            Self.isOverviewCacheFresh(cachedOverview, ttl: overviewSnapshotFreshnessTTL, reference: reference) {
-            // Merge: `cachedOverview` supplies fresh cluster CPU/MEM; non-empty `ResourceStore` lists override counts and pod rows.
-            let mergedPods = cached.pods.isEmpty ? cachedOverview.pods : cached.pods
+            // Prefer loaded pod and event lists, including empty results, over older overview rows.
+            let mergedPods = cached.hasLoadedPods ? cached.pods : cachedOverview.pods
             let mergedDeploymentsCount = cached.deployments.isEmpty ? cachedOverview.deploymentsCount : cached.deployments.count
             let mergedServicesCount = cached.services.isEmpty ? cachedOverview.servicesCount : cached.services.count
             let mergedIngressesCount = cached.ingresses.isEmpty ? cachedOverview.ingressesCount : cached.ingresses.count
@@ -1501,7 +1497,7 @@ extension RuneAppViewModel {
             // Node rows are cluster-scoped RAM cache; keep node count tied to live RAM rows while CPU/MEM can use
             // the fresh per-context overview cache.
             let mergedNodesCount = cachedNodes.isEmpty ? cachedOverview.nodesCount : cachedNodes.count
-            let mergedEvents = cached.events.isEmpty ? cachedOverview.events : cached.events
+            let mergedEvents = cached.hasLoadedEvents ? cached.events : cachedOverview.events
             state.setOverviewSnapshot(
                 pods: mergedPods,
                 deploymentsCount: mergedDeploymentsCount,
@@ -1566,8 +1562,10 @@ extension RuneAppViewModel {
         let now = Date()
         let entry = cachePersistedOverviewSnapshot(persisted, reference: now)
         guard Self.isOverviewCacheFresh(entry, ttl: overviewDiskSnapshotFreshnessTTL, reference: now) else { return }
+        guard let context = state.selectedContext else { return }
+        let cached = store.snapshot(context: context, namespace: namespace)
         state.setOverviewSnapshot(
-            pods: entry.pods,
+            pods: cached.hasLoadedPods ? cached.pods : entry.pods,
             deploymentsCount: entry.deploymentsCount,
             servicesCount: entry.servicesCount,
             ingressesCount: entry.ingressesCount,
@@ -1576,7 +1574,7 @@ extension RuneAppViewModel {
             nodesCount: entry.nodesCount,
             clusterCPUPercent: entry.clusterCPUPercent,
             clusterMemoryPercent: entry.clusterMemoryPercent,
-            events: entry.events
+            events: cached.hasLoadedEvents ? cached.events : entry.events
         )
     }
 

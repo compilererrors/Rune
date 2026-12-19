@@ -14,6 +14,7 @@ public struct RuneFakeK8sRecordedRequest: Equatable, Sendable {
 public final class RuneFakeK8sRESTServer: @unchecked Sendable {
     public let port: UInt16
 
+    private let serverHost: String
     private let listener: NWListener
     private let fixture: RuneFakeK8sFixture
     private let contextName: String
@@ -23,6 +24,7 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
 
     private init(
         listener: NWListener,
+        host: String,
         port: UInt16,
         fixture: RuneFakeK8sFixture,
         contextName: String,
@@ -30,6 +32,11 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
         logFeed: RuneFakeK8sLogFeed
     ) {
         self.listener = listener
+        switch host {
+        case "0.0.0.0": serverHost = "127.0.0.1"
+        case "::": serverHost = "[::1]"
+        default: serverHost = host.contains(":") ? "[\(host)]" : host
+        }
         self.port = port
         self.fixture = fixture
         self.contextName = contextName
@@ -54,8 +61,12 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
         contextName: String = RuneFakeK8sFixture.defaultContextName
     ) throws -> RuneFakeK8sRESTServer {
         let parameters = NWParameters.tcp
-        _ = host
-        let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port) ?? 0)
+        let bindHost = host == "localhost" ? "127.0.0.1" : host
+        parameters.requiredLocalEndpoint = .hostPort(
+            host: NWEndpoint.Host(bindHost),
+            port: NWEndpoint.Port(rawValue: port) ?? .any
+        )
+        let listener = try NWListener(using: parameters)
         let requestRecorder = RuneFakeK8sRequestRecorder()
         let logFeed = RuneFakeK8sLogFeed()
         let serverBox = ServerBox(
@@ -79,6 +90,7 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
                 }
                 resultBox.resume(.success(RuneFakeK8sRESTServer(
                     listener: listener,
+                    host: bindHost,
                     port: port,
                     fixture: fixture,
                     contextName: contextName,
@@ -97,7 +109,7 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
 
     public func stop() {
         listener.cancel()
-        logFeed.endAllStreams()
+        logFeed.endAllStreams(stopping: true)
     }
 
     /// Adds a line to a container's log, sent at once to every read that
@@ -131,7 +143,7 @@ public final class RuneFakeK8sRESTServer: @unchecked Sendable {
     }
 
     public func kubeconfigYAML(serverURL: String? = nil) -> String {
-        let endpoint = serverURL ?? "http://127.0.0.1:\(port)\(fixture.serverPathPrefix)"
+        let endpoint = serverURL ?? "http://\(serverHost):\(port)\(fixture.serverPathPrefix)"
         return RuneFakeK8sKubeconfig.render(
             fixture: fixture,
             currentContext: contextName,
@@ -265,7 +277,43 @@ public enum RuneFakeK8sKubeconfig {
     }
 }
 
+private final class VersionedConfigMaps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var objects: [String: [String: Any]] = [:]
+
+    func respond(
+        path: String, initial: [String: Any], update: String?, dryRun: Bool, firstAnnotations: [String: String]
+    ) -> RuneFakeK8sHTTPResponse {
+        lock.lock()
+        defer { lock.unlock() }
+        var current = objects[path] ?? initial
+        var metadata = current["metadata"] as? [String: Any] ?? [:]
+        let version = metadata["resourceVersion"] as? String ?? "1"
+        guard let update else {
+            metadata["resourceVersion"] = version
+            current["metadata"] = metadata
+            return .json(status: 200, object: current)
+        }
+        guard var object = try? JSONSerialization.jsonObject(with: Data(update.utf8)) as? [String: Any],
+              var newMetadata = object["metadata"] as? [String: Any],
+              newMetadata["resourceVersion"] as? String == version else {
+            return .json(status: 409, object: ["kind": "Status", "message": "Stale ConfigMap version"])
+        }
+        if !dryRun {
+            if version == "1", !firstAnnotations.isEmpty {
+                let annotations = newMetadata["annotations"] as? [String: String] ?? [:]
+                newMetadata["annotations"] = annotations.merging(firstAnnotations) { _, added in added }
+            }
+            newMetadata["resourceVersion"] = String((Int(version) ?? 0) + 1)
+            object["metadata"] = newMetadata
+            objects[path] = object
+        }
+        return .json(status: 200, object: object)
+    }
+}
+
 private final class ServerBox: @unchecked Sendable {
+    private let configMaps = VersionedConfigMaps()
     private let listener: NWListener
     private let fixture: RuneFakeK8sFixture
     private let contextName: String
@@ -317,7 +365,11 @@ private final class ServerBox: @unchecked Sendable {
             }
 
             let bodyStart = separatorRange.upperBound
-            let expectedBodyLength = Self.contentLength(in: header)
+            guard let expectedBodyLength = Self.contentLength(in: header),
+                  expectedBodyLength >= 0, expectedBodyLength <= Int.max - bodyStart else {
+                connection.cancel()
+                return
+            }
             let expectedRequestLength = bodyStart + expectedBodyLength
             guard requestData.count >= expectedRequestLength else {
                 if error != nil || isComplete {
@@ -343,25 +395,22 @@ private final class ServerBox: @unchecked Sendable {
             let recordedBody = body.isEmpty ? nil : body
             requestRecorder.append(requestLine: requestLine, body: recordedBody)
             let response = RuneFakeK8sRouter(
+                configMaps: configMaps,
                 fixture: fixture,
                 contextName: contextName,
                 requestRecorder: requestRecorder,
                 logFeed: logFeed
             ).route(requestLine: requestLine, body: recordedBody)
+            let delay = response.delayNanoseconds(for: requestLine, fixture: fixture)
             if let followedLog = response.followedLog {
-                logFeed.follow(
-                    key: followedLog.key,
-                    connection: connection,
-                    initialBody: followedLog.initialBody,
-                    render: followedLog.render
-                )
+                logFeed.follow(followedLog, connection: connection, delayNanoseconds: delay)
                 return
             }
             let remainder = Data(requestData[expectedRequestLength...])
             let keepAlive = fixture.keepAliveConnections
             connection.sendHTTP(
                 response,
-                delayNanoseconds: Self.responseDelayNanoseconds(for: requestLine, fixture: fixture),
+                delayNanoseconds: delay,
                 keepAlive: keepAlive
             ) { [weak self] in
                 guard keepAlive else { return }
@@ -374,20 +423,13 @@ private final class ServerBox: @unchecked Sendable {
         }
     }
 
-    private static func responseDelayNanoseconds(for requestLine: String, fixture: RuneFakeK8sFixture) -> UInt64 {
-        let parts = requestLine.split(separator: " ", maxSplits: 2).map(String.init)
-        guard parts.count >= 2 else { return 0 }
-        return fixture.delayedResponseTargets[parts[1]] ?? 0
-    }
-
-    private static func contentLength(in request: String) -> Int {
-        request
-            .components(separatedBy: "\r\n")
-            .first { $0.localizedCaseInsensitiveComparePrefix("Content-Length:") }
-            .flatMap { line in
-                line.split(separator: ":", maxSplits: 1).dropFirst().first
-            }
-            .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+    private static func contentLength(in request: String) -> Int? {
+        let fields = request.components(separatedBy: "\r\n").filter {
+            $0.localizedCaseInsensitiveComparePrefix("Content-Length:")
+        }
+        guard let field = fields.first else { return 0 }
+        guard fields.count == 1 else { return nil }
+        return Int(field.dropFirst("Content-Length:".count).trimmingCharacters(in: .whitespaces))
     }
 
 }
@@ -399,6 +441,7 @@ private extension String {
 }
 
 private struct RuneFakeK8sRouter {
+    let configMaps: VersionedConfigMaps
     let fixture: RuneFakeK8sFixture
     let contextName: String
     let requestRecorder: RuneFakeK8sRequestRecorder
@@ -410,8 +453,8 @@ private struct RuneFakeK8sRouter {
             return .json(status: 400, object: status(message: "Malformed HTTP request"))
         }
         let method = parts[0]
-        guard method == "GET" || method == "PATCH" || method == "POST" else {
-            return .json(status: 405, object: status(message: "Only GET, PATCH, and POST are supported by RuneFakeK8s REST."))
+        guard ["GET", "PATCH", "POST", "PUT"].contains(method) else {
+            return .json(status: 405, object: status(message: "Only GET, PATCH, POST, and PUT are supported by RuneFakeK8s REST."))
         }
         guard let cluster = fixture.cluster(named: contextName) else {
             return .json(status: 404, object: status(message: "Unknown fake context \(contextName)."))
@@ -431,7 +474,10 @@ private struct RuneFakeK8sRouter {
             return .json(status: 400, object: status(message: "Invalid request target \(target)."))
         }
         let pathParts = components.path.split(separator: "/").map(String.init)
-        let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        let query = Dictionary(
+            (components.queryItems ?? []).map { ($0.name, $0.value ?? "") },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         if method == "GET", query["watch"] == "1" {
             // What the API server answers: resourceVersionMatch belongs to
@@ -464,6 +510,25 @@ private struct RuneFakeK8sRouter {
            body != nil,
            components.path.hasPrefix("/api") {
             return .json(status: 200, object: ["status": "applied"])
+        }
+
+        if fixture.versionedConfigMaps, method == "GET" || method == "PUT",
+           pathParts.count == 6, pathParts.prefix(3) == ["api", "v1", "namespaces"],
+           pathParts[4] == "configmaps",
+           let namespace = cluster.namespaces.first(where: { $0.name == pathParts[3] }),
+           let initial = configMapObjects(namespace).first(where: { metadataName($0) == pathParts[5] }) {
+            return configMaps.respond(
+                path: components.path, initial: initial, update: method == "PUT" ? body : nil,
+                dryRun: query["dryRun"] == "All", firstAnnotations: fixture.firstConfigMapUpdateAnnotations
+            )
+        }
+
+        // The whole object sent back, as an edited one is.
+        if method == "PUT",
+           query["fieldManager"] == "rune",
+           body != nil,
+           components.path.hasPrefix("/api") {
+            return .json(status: 200, object: ["status": "updated"])
         }
 
         if components.path == "/" || components.path == "/healthz" {
@@ -597,7 +662,11 @@ private struct RuneFakeK8sRouter {
             if pathParts.count >= 5,
                Array(pathParts[0...2]) == ["api", "v1", "namespaces"],
                let namespace = cluster.namespaces.first(where: { $0.name == pathParts[3] }) {
-                return try routeCoreNamespaced(pathParts: pathParts, namespace: namespace, query: query)
+                var response = try routeCoreNamespaced(pathParts: pathParts, namespace: namespace, query: query)
+                if pathParts.count == 7, pathParts[4] == "pods", pathParts[6] == "log" {
+                    response.firstByteDelayNanoseconds = fixture.podLogFirstByteDelayNanoseconds[pathParts[5]] ?? 0
+                }
+                return response
             }
 
             if pathParts.count >= 6,
@@ -1205,6 +1274,9 @@ private struct RuneFakeK8sRouter {
             "kind": "Deployment",
             "metadata": [
                 "name": deployment.name,
+                "uid": "synthetic-\(deployment.name)",
+                "resourceVersion": "42",
+                "generation": 2,
                 "namespace": namespace,
                 "creationTimestamp": "2026-04-25T10:00:00Z",
                 "annotations": ["deployment.kubernetes.io/revision": "2"]
@@ -1262,6 +1334,7 @@ private struct RuneFakeK8sRouter {
                     "metadata": [
                         "name": "\(deployment.name)-rs\(revision)",
                         "namespace": namespace.name,
+                        "ownerReferences": [["uid": "synthetic-\(deployment.name)", "controller": true]],
                         "creationTimestamp": "2026-04-25T10:0\(revision):00Z",
                         "annotations": [
                             "deployment.kubernetes.io/revision": "\(revision)",
@@ -1272,7 +1345,7 @@ private struct RuneFakeK8sRouter {
                     "spec": [
                         "selector": ["matchLabels": deployment.selector],
                         "template": [
-                            "metadata": ["labels": deployment.selector],
+                            "metadata": ["labels": deployment.selector.merging(["pod-template-hash": "synthetic-\(revision)"]) { _, hash in hash }],
                             "spec": [
                                 "containers": [[
                                     "name": deployment.name,
@@ -1746,8 +1819,19 @@ private struct RuneFakeK8sHTTPResponse {
     let contentType: String
     let body: Data
     var followedLog: RuneFakeK8sFollowedLog?
+    var firstByteDelayNanoseconds: UInt64 = 0
     /// Above zero: the body after its first 64 KiB is sent this much later.
     var slowTailNanoseconds: UInt64 = 0
+
+    func delayNanoseconds(for requestLine: String, fixture: RuneFakeK8sFixture) -> Int {
+        guard !fixture.delayedResponseTargets.isEmpty,
+              let target = requestLine.split(separator: " ", maxSplits: 2).dropFirst().first,
+              let extra = fixture.delayedResponseTargets[String(target)] else {
+            return Int(clamping: firstByteDelayNanoseconds)
+        }
+        let (total, overflow) = firstByteDelayNanoseconds.addingReportingOverflow(extra)
+        return overflow ? Int.max : Int(clamping: total)
+    }
 
     static func json(status: Int, object: [String: Any]) -> RuneFakeK8sHTTPResponse {
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -1774,7 +1858,7 @@ private struct RuneFakeK8sHTTPResponse {
 private extension NWConnection {
     func sendHTTP(
         _ response: RuneFakeK8sHTTPResponse,
-        delayNanoseconds: UInt64 = 0,
+        delayNanoseconds: Int,
         keepAlive: Bool = false,
         onSent: @escaping @Sendable () -> Void = {}
     ) {
@@ -1783,7 +1867,7 @@ private extension NWConnection {
             return
         }
 
-        let delay = DispatchTimeInterval.nanoseconds(min(Int(delayNanoseconds), Int(Int32.max)))
+        let delay = DispatchTimeInterval.nanoseconds(delayNanoseconds)
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.sendHTTPNow(response, keepAlive: keepAlive, onSent: onSent)
         }
@@ -1819,7 +1903,7 @@ private extension NWConnection {
         data.append(response.body.prefix(headLength))
         let tail = response.body.dropFirst(headLength)
         send(content: data, completion: .contentProcessed { _ in })
-        let delay = DispatchTimeInterval.nanoseconds(min(Int(response.slowTailNanoseconds), Int(Int32.max)))
+        let delay = DispatchTimeInterval.nanoseconds(Int(clamping: response.slowTailNanoseconds))
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.send(content: Data(tail), completion: .contentProcessed(finish))
         }

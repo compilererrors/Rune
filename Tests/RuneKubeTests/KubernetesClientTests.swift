@@ -1087,6 +1087,29 @@ final class KubernetesClientTests: XCTestCase {
         XCTAssertEqual(pods.map(\.defaultLogContainerName), ["app", "proxy", "proxy"], "logs open on the same container as the shell")
     }
 
+    func testRestartDetailsUsePreviousTerminationInBothPodDecoders() throws {
+        let item = """
+        {"metadata":{"name":"example","namespace":"test"},"status":{
+          "phase":"Running",
+          "containerStatuses":[{"name":"web","restartCount":4,"state":{"waiting":{"reason":"CrashLoopBackOff"}},
+            "lastState":{"terminated":{"reason":"OOMKilled","exitCode":137,"signal":9,"finishedAt":"2026-01-01T10:00:00Z"}}}],
+          "initContainerStatuses":[{"name":"init","restartCount":1,"lastState":{"terminated":{"exitCode":0}}}],
+          "ephemeralContainerStatuses":[{"name":"debug","restartCount":1,"state":{"terminated":{"reason":"Error"}}}]
+        }}
+        """
+        let parser = KubernetesOutputParser()
+        let single = try parser.parseSinglePodJSON(namespace: "test", from: item)
+        let list = try XCTUnwrap(parser.parsePodsListJSON(namespace: "test", from: "{\"items\":[\(item)]}").first)
+        XCTAssertEqual(list.totalRestarts, 6)
+        XCTAssertEqual(single.containerRestarts, list.containerRestarts)
+        XCTAssertEqual(list.containerRestarts, [
+            ContainerRestart(container: "web", count: 4, reason: "OOMKilled", exitCode: 137, signal: 9, finishedAt: "2026-01-01T10:00:00Z"),
+            ContainerRestart(container: "init", count: 1, reason: nil, exitCode: 0),
+            ContainerRestart(container: "debug", count: 1, reason: nil, exitCode: nil)
+        ])
+        XCTAssertEqual(try JSONDecoder().decode(PodSummary.self, from: JSONEncoder().encode(single)), single)
+    }
+
     func testOutputParserParsesKubernetesPodJSON() throws {
         let raw = """
         {"items":[{"metadata":{"name":"api-0","namespace":"default","creationTimestamp":"2026-04-26T10:00:00Z","labels":{"app":"api","tier":"web"},"ownerReferences":[{"kind":"ReplicaSet","name":"api-7c9d8f6b5c"}]},"spec":{"containers":[{"name":"app","image":"example.test/api:v1"},{"name":"sidecar","image":"example.test/sidecar:v2"}],"initContainers":[{"name":"setup","image":"example.test/setup:v1"}],"ephemeralContainers":[{"name":"debugger","image":"example.test/debugger:v1"}]},"status":{"phase":"Running","containerStatuses":[{"restartCount":2}],"initContainerStatuses":[{"restartCount":1}],"ephemeralContainerStatuses":[{"restartCount":3}]}}]}
@@ -1799,7 +1822,7 @@ final class KubernetesClientTests: XCTestCase {
         XCTAssertEqual(forwardMetadata, emptyRegistryMetadata)
     }
 
-    func testServerSideApplyYAMLOmitsManagedFieldsFromFetchedManifest() {
+    func testServerSideApplyYAMLOmitsManagedFieldsFromFetchedManifest() throws {
         let yaml = """
         apiVersion: v1
         kind: Pod
@@ -1820,7 +1843,7 @@ final class KubernetesClientTests: XCTestCase {
             image: api:latest
         """
 
-        let sanitized = KubernetesRESTClient._testServerSideApplyYAML(from: yaml)
+        let sanitized = try KubernetesRESTClient._testServerSideApplyYAML(from: yaml)
 
         XCTAssertFalse(sanitized.contains("managedFields"))
         XCTAssertFalse(sanitized.contains("fieldsType"))
@@ -1828,7 +1851,7 @@ final class KubernetesClientTests: XCTestCase {
         XCTAssertTrue(sanitized.contains("spec:"))
     }
 
-    func testServerSideApplyYAMLOmitsInlineEmptyManagedFields() {
+    func testServerSideApplyYAMLOmitsInlineEmptyManagedFields() throws {
         let yaml = """
         apiVersion: v1
         kind: ConfigMap
@@ -1841,7 +1864,7 @@ final class KubernetesClientTests: XCTestCase {
           key: value
         """
 
-        let sanitized = KubernetesRESTClient._testServerSideApplyYAML(from: yaml)
+        let sanitized = try KubernetesRESTClient._testServerSideApplyYAML(from: yaml)
 
         XCTAssertFalse(sanitized.contains("managedFields"))
         XCTAssertTrue(sanitized.contains("  labels:"))

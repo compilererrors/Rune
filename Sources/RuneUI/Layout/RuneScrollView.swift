@@ -164,9 +164,18 @@ extension NSTextView {
                 textRect.origin.y = top
             }
         }
-        addCursorRect(textRect, cursor: .iBeam)
+        if !textRect.isEmpty {
+            addCursorRect(textRect, cursor: .iBeam)
+        }
         for strip in strips {
-            addCursorRect(strip.intersection(visible), cursor: .arrow)
+            // A scroller below the edge of a pane that shows only the top of
+            // the text has no part in view: the intersection is then the
+            // null rectangle, whose origin is infinite, and AppKit ends the
+            // app when it is given one.
+            let shownStrip = strip.intersection(visible)
+            if !shownStrip.isEmpty {
+                addCursorRect(shownStrip, cursor: .arrow)
+            }
         }
         return true
     }

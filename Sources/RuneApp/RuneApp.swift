@@ -304,9 +304,11 @@ struct RuneApplication: App {
 
                 Divider()
 
-                Button(language.text(.menuRunAuthDoctor)) {
+                Button(language.text(.menuRunAuthDoctor), systemImage: "stethoscope") {
+                    viewModel.isAuthDoctorSheetPresented = true
                     viewModel.runAuthDoctor()
                 }
+                .disabled(viewModel.isAuthDoctorSheetPresented)
 
                 Button(language.text(.menuLoadDemoCluster)) {
                     viewModel.loadDemoCluster()

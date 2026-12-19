@@ -399,9 +399,21 @@ extension RuneRootView {
     /// inspector still takes focus as usual (the event continues).
     func installLocalMouseMonitorIfNeeded() {
         guard localMouseEventMonitor == nil else { return }
-        localMouseEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { event in
-            focusInspectorPaneIfClicked(event)
-            return event
+        let history = RuneMouseHistory()
+        localMouseEventMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .otherMouseDown, .otherMouseDragged, .otherMouseUp, .swipe]
+        ) { event in
+            if event.type == .leftMouseDown {
+                focusInspectorPaneIfClicked(event)
+                return event
+            }
+            let handled = history.handle(
+                event, workspace: workspaceWindowReference.windowNumber, keyWindow: NSApp.keyWindow?.windowNumber,
+                blocked: keyboardNavigationContext.hasBlockingPresentation || NSApp.modalWindow != nil
+                    || viewModel.isAuthDoctorSheetPresented,
+                perform: performConfiguredAction
+            )
+            return handled ? nil : event
         }
     }
 

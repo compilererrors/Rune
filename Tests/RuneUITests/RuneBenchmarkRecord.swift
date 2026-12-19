@@ -16,7 +16,12 @@ enum RuneBenchmarkRecord {
             "configuration": configuration,
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else { return }
-        print("RUNE_BENCHMARK \(String(decoding: data, as: UTF8.self))")
+        // Buffered print can split the record around XCTest's progress output
+        // when stdout and stderr go to the same log.
+        var line = Data("RUNE_BENCHMARK ".utf8)
+        line.append(data)
+        line.append(0x0A)
+        FileHandle.standardOutput.write(line)
     }
 
     static func seconds(_ duration: Duration) -> Double {

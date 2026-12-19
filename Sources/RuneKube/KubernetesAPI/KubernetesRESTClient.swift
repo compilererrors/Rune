@@ -313,15 +313,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
             request.httpMethod = "GET"
             request.timeoutInterval = requestTimeout
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            switch context.authentication {
-            case let .bearer(token):
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            case let .basic(username, password):
-                let encoded = Data("\(username):\(password)".utf8).base64EncodedString()
-                request.setValue("Basic \(encoded)", forHTTPHeaderField: "Authorization")
-            case .none:
-                break
-            }
+            context.identify(&request)
             return request
         }
 
@@ -334,8 +326,26 @@ final class KubernetesRESTClient: @unchecked Sendable {
                     self.sessionPool.unregisterStream(streamToken)
                     restSession.session.invalidateAndCancel()
                 }
+                // A certificate user's denied watch comes back from
+                // URLSession as -1206; the server's own answer is asked for
+                // once more over a connection of Rune's own.
+                @Sendable func openWatch(
+                    _ session: URLSession,
+                    _ context: ResolvedRESTContext
+                ) async throws -> (URLSession.AsyncBytes, URLResponse) {
+                    do {
+                        return try await session.bytes(for: watchRequest(for: context))
+                    } catch where Self.hidesServerAnswer(error, method: "GET", resolved: context) {
+                        let answer = try await Self.serverAnswer(
+                            to: watchRequest(for: context),
+                            resolved: context,
+                            hiddenBy: error
+                        )
+                        throw Self.watchFailure(statusCode: answer.response.statusCode, body: answer.data)
+                    }
+                }
                 do {
-                    var (bytes, response) = try await restSession.session.bytes(for: watchRequest(for: context))
+                    var (bytes, response) = try await openWatch(restSession.session, context)
                     // A rotated exec or native credential is renewed and the
                     // watch opened once more at once, as other requests do,
                     // instead of reconnecting with the cached, rejected one.
@@ -350,7 +360,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
                         context = renewal.context
                         restSession = self.makeSession(for: context)
                         streamToken = self.sessionPool.registerStream(restSession.session)
-                        (bytes, response) = try await restSession.session.bytes(for: watchRequest(for: context))
+                        (bytes, response) = try await openWatch(restSession.session, context)
                         if (response as? HTTPURLResponse)?.statusCode == 401 {
                             self.authenticationRetryLimiter.recordFailedRetry(renewal.source)
                         } else {
@@ -363,11 +373,21 @@ final class KubernetesRESTClient: @unchecked Sendable {
                         if status == 401 {
                             await self.invalidateRejectedCredential(of: context)
                         }
-                        if status == 410 { throw KubernetesResourceWatchError.resourceVersionExpired }
-                        throw RuneError.commandFailed(
-                            command: "kubernetes REST watch",
-                            message: "Kubernetes watch failed with HTTP status \(status)."
-                        )
+                        // The server's Status message, read up to a bound.
+                        var body = Data()
+                        if status != 410 {
+                            do {
+                                for try await byte in bytes {
+                                    body.append(byte)
+                                    if body.count >= 64 * 1024 { break }
+                                }
+                            } catch {
+                                // A body cut short does not undo the status
+                                // the server has already given.
+                                try Task.checkCancellation()
+                            }
+                        }
+                        throw Self.watchFailure(statusCode: status, body: body)
                     }
                     if includeConnectionEvent {
                         continuation.yield(KubernetesResourceWatchEvent(type: .connected))
@@ -1026,6 +1046,20 @@ final class KubernetesRESTClient: @unchecked Sendable {
         )
     }
 
+    /// Writes a manifest to its object.
+    ///
+    /// One that came from the cluster (`KubernetesManifestIdentity.isLiveObject`)
+    /// is sent back whole, as an update: the object becomes what the editor
+    /// shows, with what was taken out gone, and the server refuses it (409)
+    /// when the object has changed or been replaced since it was loaded.
+    /// Server-side apply cannot do that. It removes only fields the same
+    /// manager applied before, so a key deleted from a Secret stayed.
+    ///
+    /// Any other manifest, such as an imported file, names only the fields
+    /// it is about. Server-side apply sets those and leaves what others have
+    /// set, such as the replicas of an autoscaler. Fields only Rune has
+    /// applied before, and that the manifest leaves out, are removed.
+    @discardableResult
     func applyYAML(
         environment: [String: String],
         contextName: String,
@@ -1033,8 +1067,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
         yaml: String,
         dryRun: Bool,
         timeout: TimeInterval
-    ) async throws {
-        let sanitizedYAML = Self.serverSideApplyYAML(from: yaml)
+    ) async throws -> KubernetesManifestVersionChange? {
+        let sanitizedYAML = try Self.serverSideApplyYAML(from: yaml)
         let manifest = try KubernetesManifestIdentity.parse(
             yaml: sanitizedYAML,
             defaultNamespace: defaultNamespace
@@ -1050,65 +1084,57 @@ final class KubernetesRESTClient: @unchecked Sendable {
 
         var components = URLComponents()
         components.path = path
+        let updatesLiveObject = manifest.isLiveObject
         components.queryItems = [
             URLQueryItem(name: "fieldManager", value: "rune"),
-            URLQueryItem(name: "force", value: "true")
+            // Server-side apply refuses a misspelled field by itself; an
+            // update drops it in silence unless asked not to.
+            updatesLiveObject
+                ? URLQueryItem(name: "fieldValidation", value: "Strict")
+                : URLQueryItem(name: "force", value: "true")
         ] + (dryRun ? [URLQueryItem(name: "dryRun", value: "All")] : [])
 
-        _ = try await rawRequest(
+        let response = try await rawRequest(
             environment: environment,
             contextName: contextName,
-            method: "PATCH",
+            method: updatesLiveObject ? "PUT" : "PATCH",
             apiPath: components.percentEncodedPath + (components.percentEncodedQuery.map { "?\($0)" } ?? ""),
             headers: [
-                "Accept": "application/json",
-                "Content-Type": "application/apply-patch+yaml"
+                // The saved object becomes the editor's baseline, so it is
+                // asked for in the format the editor loaded it in.
+                "Accept": updatesLiveObject ? "application/yaml, application/json" : "application/json",
+                "Content-Type": updatesLiveObject ? "application/yaml" : "application/apply-patch+yaml"
             ],
             body: sanitizedYAML,
             timeout: timeout
         )
+        // A status-only response or a dry run is not an authoritative new version.
+        guard updatesLiveObject, !dryRun,
+              let saved = try? KubernetesManifestIdentity.parse(yaml: response.body, defaultNamespace: defaultNamespace),
+              saved.kind == manifest.kind, saved.name == manifest.name, saved.namespace == manifest.namespace,
+              manifest.uid == nil || manifest.uid == saved.uid,
+              let version = saved.resourceVersion else { return nil }
+        return KubernetesManifestVersionChange(
+            original: manifest, version: version, submitted: sanitizedYAML, saved: response.body
+        )
     }
 
-    static func _testServerSideApplyYAML(from yaml: String) -> String {
-        serverSideApplyYAML(from: yaml)
+    static func _testServerSideApplyYAML(from yaml: String) throws -> String {
+        try serverSideApplyYAML(from: yaml)
     }
 
-    private static func serverSideApplyYAML(from yaml: String) -> String {
-        var output: [String] = []
-        let lines = yaml.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
-        var metadataIndent: Int?
-        var skippingMetadataBlockKeyIndent: Int?
-
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let indent = line.prefix { $0 == " " }.count
-
-            if let skipIndent = skippingMetadataBlockKeyIndent {
-                if trimmed.isEmpty {
-                    continue
-                }
-                if indent <= (metadataIndent ?? 0) || (indent == skipIndent && !trimmed.hasPrefix("-")) {
-                    skippingMetadataBlockKeyIndent = nil
-                } else {
-                    continue
-                }
-            }
-
-            if indent == 0 {
-                metadataIndent = trimmed == "metadata:" ? indent : nil
-            }
-
-            if metadataIndent != nil,
-               indent > (metadataIndent ?? 0),
-               trimmed == "managedFields:" || trimmed.hasPrefix("managedFields: ") {
-                skippingMetadataBlockKeyIndent = indent
-                continue
-            }
-
-            output.append(line)
+    private static func serverSideApplyYAML(from yaml: String) throws -> String {
+        // Keep the original text whenever possible. A label, annotation or
+        // nested map called managedFields is part of the user's document.
+        guard yaml.contains("managedFields") || yaml.contains("\\") else { return yaml }
+        let parser = try Yams.Parser(yaml: yaml)
+        return try withExtendedLifetime(parser) {
+            guard var root = try parser.singleRoot(), var metadata = root["metadata"]?.mapping,
+                  metadata["managedFields"] != nil else { return yaml }
+            metadata["managedFields"] = nil
+            root["metadata"] = .mapping(metadata)
+            return try Yams.serialize(node: root, allowUnicode: true)
         }
-
-        return output.joined(separator: "\n")
     }
 
     func createJobFromCronJob(
@@ -1259,7 +1285,10 @@ final class KubernetesRESTClient: @unchecked Sendable {
             timeout: timeout,
             options: KubernetesListOptions(labelSelector: selectorString)
         )
-        let revisions = try KubernetesJSON.replicaSetRolloutRevisions(from: replicaSets)
+        let revisions = try KubernetesJSON.replicaSetRolloutRevisions(
+            from: replicaSets,
+            ownedBy: KubernetesJSON.uid(from: deploymentRaw)
+        )
         guard !revisions.isEmpty else {
             return "No rollout history found for deployment \(deploymentName)."
         }
@@ -1268,15 +1297,14 @@ final class KubernetesRESTClient: @unchecked Sendable {
         return ([header] + rows).joined(separator: "\n")
     }
 
-    func rollbackDeploymentRollout(
+    func prepareDeploymentRollback(
         environment: [String: String],
         contextName: String,
         namespace: String,
         deploymentName: String,
         revision: Int?,
-        timeout: TimeInterval,
-        dryRun: Bool = false
-    ) async throws {
+        timeout: TimeInterval
+    ) async throws -> DeploymentRollbackPlan {
         let deploymentRaw = try await resourceJSON(
             environment: environment,
             contextName: contextName,
@@ -1287,6 +1315,12 @@ final class KubernetesRESTClient: @unchecked Sendable {
         )
         let selector = try KubernetesJSON.selectorMatchLabels(from: deploymentRaw)
         let currentRevision = try KubernetesJSON.deploymentRevision(from: deploymentRaw)
+        let identity = try KubernetesManifestIdentity.parse(yaml: deploymentRaw, defaultNamespace: namespace)
+        guard identity.kind == .deployment, identity.name == deploymentName, identity.namespace == namespace,
+              let uid = identity.uid, !uid.isEmpty,
+              let generation = try KubernetesJSON.generation(from: deploymentRaw) else {
+            throw RuneError.invalidInput(message: "Cannot safely roll back a Deployment without its identity and generation.")
+        }
         let selectorString = selector.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
         let replicaSets = try await collection(
             environment: environment,
@@ -1296,7 +1330,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
             timeout: timeout,
             options: KubernetesListOptions(labelSelector: selectorString)
         )
-        let templates = try KubernetesJSON.replicaSetTemplates(from: replicaSets)
+        let templates = try KubernetesJSON.replicaSetTemplates(from: replicaSets, ownedBy: uid)
         let target: KubernetesJSON.RollbackTemplate?
         if let revision {
             target = templates.first { $0.revision == revision }
@@ -1308,21 +1342,41 @@ final class KubernetesRESTClient: @unchecked Sendable {
         guard let target else {
             throw RuneError.invalidInput(message: "No matching ReplicaSet revision was found for deployment \(deploymentName)")
         }
-        let patch = String(decoding: try JSONSerialization.data(withJSONObject: ["spec": ["template": target.template]]), as: UTF8.self)
-        var path = try resourcePath(kind: .deployment, namespace: namespace, resource: "deployments", name: deploymentName, subresource: nil)
-        if dryRun {
-            path += "?dryRun=All"
-        }
+        // The whole template is replaced, as `kubectl rollout undo` does. A
+        // merge would keep every container, variable and probe that came
+        // after the revision, and report a rollback that changed nothing.
+        //
+        // The generation changes with the spec, the resourceVersion also with
+        // every status update. Testing the latter refused the rollback of a
+        // failing rollout, whose status changes all the time.
+        let patch = String(
+            decoding: try JSONSerialization.data(withJSONObject: [
+                ["op": "test", "path": "/metadata/uid", "value": uid],
+                ["op": "test", "path": "/metadata/generation", "value": generation],
+                ["op": "replace", "path": "/spec/template", "value": target.template]
+            ]),
+            as: UTF8.self
+        )
+        let path = try resourcePath(kind: .deployment, namespace: namespace, resource: "deployments", name: deploymentName, subresource: nil)
+        return DeploymentRollbackPlan(contextName: contextName, path: path, patch: patch)
+    }
+
+    func executeDeploymentRollback(
+        _ plan: DeploymentRollbackPlan,
+        environment: [String: String],
+        dryRun: Bool,
+        timeout: TimeInterval
+    ) async throws {
         _ = try await rawRequest(
             environment: environment,
-            contextName: contextName,
+            contextName: plan.contextName,
             method: "PATCH",
-            apiPath: path,
+            apiPath: plan.path + (dryRun ? "?dryRun=All" : ""),
             headers: [
                 "Accept": "application/json",
-                "Content-Type": "application/strategic-merge-patch+json"
+                "Content-Type": "application/json-patch+json"
             ],
-            body: patch,
+            body: plan.patch,
             timeout: timeout
         )
     }
@@ -1418,7 +1472,18 @@ final class KubernetesRESTClient: @unchecked Sendable {
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
 
-        let result = try await receiveExecOutput(task: task, timeout: timeout)
+        let result: (stdout: String, stderr: String, exitCode: Int32)
+        do {
+            result = try await receiveExecOutput(task: task, timeout: timeout)
+        } catch {
+            guard let refusal = await Self.execRefusal(of: task, resolved: resolved) else { throw error }
+            throw RuneError.commandFailed(
+                command: "pod exec",
+                message: [refusal.serverMessage ?? "HTTP \(refusal.statusCode)", refusal.explanation]
+                    .compactMap { $0 }
+                    .joined(separator: " | ")
+            )
+        }
         return PodExecResult(
             podName: podName,
             namespace: namespace,
@@ -1464,6 +1529,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
         let handle = KubernetesExecWebSocketHandle(
             task: task,
             session: restSession.session,
+            resolved: resolved,
             onOutput: onOutput,
             onTermination: onTermination
         )
@@ -1757,15 +1823,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
             request.setValue(value, forHTTPHeaderField: key)
         }
 
-        switch resolved.authentication {
-        case let .bearer(token):
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        case let .basic(username, password):
-            let encoded = Data("\(username):\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(encoded)", forHTTPHeaderField: "Authorization")
-        case .none:
-            break
-        }
+        resolved.identify(&request)
 
         if let body {
             request.httpBody = Data(body.utf8)
@@ -1843,15 +1901,31 @@ final class KubernetesRESTClient: @unchecked Sendable {
             do {
                 if streamingBody != nil {
                     let stream = RESTResponseByteStream()
-                    response = try await stream.open(request, in: restSession.session)
-                    if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                    let opened: URLResponse
+                    var hiddenAnswer: Data?
+                    do {
+                        opened = try await stream.open(request, in: restSession.session)
+                    } catch where Self.hidesServerAnswer(error, method: method, resolved: resolved) {
+                        let answer = try await Self.serverAnswer(to: request, resolved: resolved, hiddenBy: error)
+                        (hiddenAnswer, opened) = (answer.data, answer.response)
+                    }
+                    response = opened
+                    if let hiddenAnswer {
+                        data = hiddenAnswer
+                    } else if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
                         openedStream = stream
                         data = Data()
                     } else {
                         data = try await stream.remainingData()
                     }
+                } else if Self.sendsOverOwnConnection(method: method, resolved: resolved) {
+                    (data, response) = try await Self.sendOverOwnConnection(request, resolved: resolved)
                 } else {
-                    (data, response) = try await restSession.session.data(for: request)
+                    do {
+                        (data, response) = try await restSession.session.data(for: request)
+                    } catch where Self.hidesServerAnswer(error, method: method, resolved: resolved) {
+                        (data, response) = try await Self.serverAnswer(to: request, resolved: resolved, hiddenBy: error)
+                    }
                 }
             } catch {
                 if let sessionKey, Self.isConnectionLevelFailure(error) {
@@ -1966,10 +2040,15 @@ final class KubernetesRESTClient: @unchecked Sendable {
                     outcome: .httpError,
                     started: attemptStarted
                 )
-                let message = KubernetesRESTErrorMessageFormatter.httpErrorMessage(
+                var message = KubernetesRESTErrorMessageFormatter.httpErrorMessage(
                     statusCode: http.statusCode,
                     responseBody: responseBody
                 )
+                // The API server answers a client certificate it does not
+                // trust with a bare 401.
+                if http.statusCode == 401, resolved.clientTLSIdentity != nil, case .none = resolved.authentication {
+                    message += " | The API server did not accept the client certificate from the kubeconfig."
+                }
                 let failure = RuneError.commandFailed(
                     command: "kubernetes REST \(method) \(apiPath)",
                     message: KubernetesRESTErrorMessageFormatter.appendingRetryAdvice(
@@ -2139,22 +2218,19 @@ final class KubernetesRESTClient: @unchecked Sendable {
         let serverPath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = serverPath + String(pathAndQuery.first ?? "")
         if pathAndQuery.count > 1 {
-            components.percentEncodedQuery = String(pathAndQuery[1])
+            // URLComponents leaves both as they are. The server reads "+" as
+            // a space and drops an argument with ";" altogether, so a
+            // command would run as another one than was asked for.
+            components.percentEncodedQuery = pathAndQuery[1]
+                .replacingOccurrences(of: "+", with: "%2B")
+                .replacingOccurrences(of: ";", with: "%3B")
         }
         guard let url = components.url else {
             throw RuneError.invalidInput(message: "Invalid Kubernetes websocket path: \(apiPath)")
         }
         var request = URLRequest(url: url)
         request.setValue(protocols.joined(separator: ", "), forHTTPHeaderField: "Sec-WebSocket-Protocol")
-        switch resolved.authentication {
-        case let .bearer(token):
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        case let .basic(username, password):
-            let encoded = Data("\(username):\(password)".utf8).base64EncodedString()
-            request.setValue("Basic \(encoded)", forHTTPHeaderField: "Authorization")
-        case .none:
-            break
-        }
+        resolved.identify(&request)
         return session.webSocketTask(with: request)
     }
 
@@ -2358,7 +2434,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
         let config = configSnapshot.config
         guard let namedContext = config.contexts.first(where: { $0.name == contextName }),
               let namedCluster = config.clusters.first(where: { $0.name == namedContext.context.cluster }),
-              let serverURL = URL(string: namedCluster.cluster.server) else {
+              let serverURL = URL(string: namedCluster.cluster.server),
+              (1...65535).contains(serverURL.port ?? 443) else {
             throw RuneError.invalidInput(message: "The selected Kubernetes metrics scope is unavailable.")
         }
         return Self.requestMetricsScopeIdentity(
@@ -2418,7 +2495,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
         }
         let namedUser = config.users.first(where: { $0.name == namedContext.context.user })
 
-        guard let serverURL = URL(string: namedCluster.cluster.server) else {
+        guard let serverURL = URL(string: namedCluster.cluster.server),
+              (1...65535).contains(serverURL.port ?? 443) else {
             await activateUnresolvedMetricsScope(
                 contextName: contextName,
                 configIdentity: configSnapshot.cacheIdentity,
@@ -2446,6 +2524,14 @@ final class KubernetesRESTClient: @unchecked Sendable {
 
         let certificateAuthorityData = try namedCluster.cluster.resolvedCertificateAuthorityData()
         let proxy = try KubernetesClusterProxy.parse(namedCluster.cluster.proxyURL)
+        let impersonation = try namedUser.flatMap {
+            try KubernetesImpersonation(
+                user: $0.user.impersonatedUser,
+                uid: $0.user.impersonatedUID,
+                groups: $0.user.impersonatedGroups ?? [],
+                extra: $0.user.impersonatedExtra ?? [:]
+            )
+        }
         let credentials = try await resolveCredentials(
             user: namedUser?.user,
             cluster: namedCluster.cluster,
@@ -2466,7 +2552,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
             tlsServerName: namedCluster.cluster.tlsServerName,
             clientTLSIdentity: credentials.clientTLSIdentity,
             credentialInvalidationKey: credentials.credentialInvalidationKey,
-            proxy: proxy
+            proxy: proxy,
+            impersonation: impersonation
         )
     }
 
@@ -3988,6 +4075,10 @@ private struct NormalizedKubeConfig: Decodable, Sendable {
             let clientKeyData: String?
             let clientCertificate: String?
             let clientKey: String?
+            let impersonatedUser: String?
+            let impersonatedUID: String?
+            let impersonatedGroups: [String]?
+            let impersonatedExtra: [String: [String]]?
 
             init(
                 token: String? = nil,
@@ -3999,7 +4090,11 @@ private struct NormalizedKubeConfig: Decodable, Sendable {
                 clientCertificateData: String? = nil,
                 clientKeyData: String? = nil,
                 clientCertificate: String? = nil,
-                clientKey: String? = nil
+                clientKey: String? = nil,
+                impersonatedUser: String? = nil,
+                impersonatedUID: String? = nil,
+                impersonatedGroups: [String]? = nil,
+                impersonatedExtra: [String: [String]]? = nil
             ) {
                 self.token = token
                 self.tokenFile = tokenFile
@@ -4011,6 +4106,31 @@ private struct NormalizedKubeConfig: Decodable, Sendable {
                 self.clientKeyData = clientKeyData
                 self.clientCertificate = clientCertificate
                 self.clientKey = clientKey
+                self.impersonatedUser = impersonatedUser
+                self.impersonatedUID = impersonatedUID
+                self.impersonatedGroups = impersonatedGroups
+                self.impersonatedExtra = impersonatedExtra
+            }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                token = try values.decodeIfPresent(String.self, forKey: .token)
+                tokenFile = try values.decodeIfPresent(String.self, forKey: .tokenFile)
+                username = try values.decodeIfPresent(String.self, forKey: .username)
+                password = try values.decodeIfPresent(String.self, forKey: .password)
+                authProvider = try values.decodeIfPresent(AuthProviderConfig.self, forKey: .authProvider)
+                exec = try values.decodeIfPresent(ExecConfig.self, forKey: .exec)
+                clientCertificateData = try values.decodeIfPresent(String.self, forKey: .clientCertificateData)
+                clientKeyData = try values.decodeIfPresent(String.self, forKey: .clientKeyData)
+                clientCertificate = try values.decodeIfPresent(String.self, forKey: .clientCertificate)
+                clientKey = try values.decodeIfPresent(String.self, forKey: .clientKey)
+                // An explicit null must fail the empty-user check instead of dropping impersonation.
+                impersonatedUser = values.contains(.impersonatedUser)
+                    ? try values.decodeIfPresent(String.self, forKey: .impersonatedUser) ?? ""
+                    : nil
+                impersonatedUID = try values.decodeIfPresent(String.self, forKey: .impersonatedUID)
+                impersonatedGroups = try values.decodeIfPresent([String].self, forKey: .impersonatedGroups)
+                impersonatedExtra = try values.decodeIfPresent([String: [String]].self, forKey: .impersonatedExtra)
             }
 
             enum CodingKeys: String, CodingKey {
@@ -4024,6 +4144,10 @@ private struct NormalizedKubeConfig: Decodable, Sendable {
                 case clientKeyData = "client-key-data"
                 case clientCertificate = "client-certificate"
                 case clientKey = "client-key"
+                case impersonatedUser = "as"
+                case impersonatedUID = "as-uid"
+                case impersonatedGroups = "as-groups"
+                case impersonatedExtra = "as-user-extra"
             }
 
             func resolvingRelativePaths(baseDirectory: URL) -> UserEntry {
@@ -4037,7 +4161,11 @@ private struct NormalizedKubeConfig: Decodable, Sendable {
                     clientCertificateData: clientCertificateData,
                     clientKeyData: clientKeyData,
                     clientCertificate: Self.resolvedDataPath(clientCertificate, baseDirectory: baseDirectory),
-                    clientKey: Self.resolvedDataPath(clientKey, baseDirectory: baseDirectory)
+                    clientKey: Self.resolvedDataPath(clientKey, baseDirectory: baseDirectory),
+                    impersonatedUser: impersonatedUser,
+                    impersonatedUID: impersonatedUID,
+                    impersonatedGroups: impersonatedGroups,
+                    impersonatedExtra: impersonatedExtra
                 )
             }
 
@@ -4255,6 +4383,17 @@ public struct KubernetesManifestIdentity: Equatable, Sendable {
     public let kind: KubeResourceKind
     public let namespace: String
     public let name: String
+    /// Whether the manifest is an object as the cluster gave it, edited or
+    /// not: it still has its `resourceVersion`. That is what lets the server
+    /// refuse to overwrite someone else's change; a `uid` alone does not.
+    public var isLiveObject: Bool { resourceVersion != nil }
+    public let resourceVersion: String?
+    let uid: String?
+
+    public static func isLiveObject(yaml: String) -> Bool {
+        guard let document = try? YAMLDecoder().decode(ManifestDocument.self, from: yaml) else { return false }
+        return document.version != nil
+    }
 
     public static func parse(
         yaml: String,
@@ -4284,7 +4423,9 @@ public struct KubernetesManifestIdentity: Equatable, Sendable {
             apiVersion: apiVersion,
             kind: kind,
             namespace: kind.isNamespaced ? (namespace?.isEmpty == false ? namespace! : defaultNamespace) : "",
-            name: name
+            name: name,
+            resourceVersion: document.version,
+            uid: document.metadata?.uid
         )
     }
 
@@ -4293,9 +4434,17 @@ public struct KubernetesManifestIdentity: Equatable, Sendable {
         let kind: String?
         let metadata: Metadata?
 
+        var version: String? {
+            guard let value = metadata?.resourceVersion,
+                  !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return value
+        }
+
         struct Metadata: Decodable {
             let name: String?
             let namespace: String?
+            let resourceVersion: String?
+            let uid: String?
         }
     }
 }
@@ -4423,8 +4572,27 @@ private enum KubernetesJSON {
         )
     }
 
-    static func replicaSetRolloutRevisions(from raw: String) throws -> [RolloutRevision] {
+    static func uid(from raw: String) throws -> String? {
+        (try objectDictionary(from: raw)["metadata"] as? [String: Any])?["uid"] as? String
+    }
+
+    static func generation(from raw: String) throws -> Int? {
+        (try objectDictionary(from: raw)["metadata"] as? [String: Any])?["generation"] as? Int
+    }
+
+    /// The listed objects that `uid` controls. Labels do not tell them apart:
+    /// the ReplicaSets of `app=web,track=canary` match `app=web` too.
+    private static func listItems(from raw: String, controlledBy uid: String?) throws -> [[String: Any]] {
         let items = try listItems(from: raw)
+        guard let uid, !uid.isEmpty else { return items }
+        return items.filter { item in
+            let owners = (item["metadata"] as? [String: Any])?["ownerReferences"] as? [[String: Any]] ?? []
+            return owners.contains { $0["controller"] as? Bool == true && $0["uid"] as? String == uid }
+        }
+    }
+
+    static func replicaSetRolloutRevisions(from raw: String, ownedBy deploymentUID: String?) throws -> [RolloutRevision] {
+        let items = try listItems(from: raw, controlledBy: deploymentUID)
         return items.compactMap { item in
             guard
                 let metadata = item["metadata"] as? [String: Any],
@@ -4441,8 +4609,8 @@ private enum KubernetesJSON {
         .sorted { $0.revision < $1.revision }
     }
 
-    static func replicaSetTemplates(from raw: String) throws -> [RollbackTemplate] {
-        let items = try listItems(from: raw)
+    static func replicaSetTemplates(from raw: String, ownedBy deploymentUID: String?) throws -> [RollbackTemplate] {
+        let items = try listItems(from: raw, controlledBy: deploymentUID)
         return items.compactMap { item in
             guard
                 let metadata = item["metadata"] as? [String: Any],
@@ -4489,6 +4657,12 @@ private enum KubernetesJSON {
             metadata.removeValue(forKey: "resourceVersion")
             metadata.removeValue(forKey: "uid")
             metadata.removeValue(forKey: "managedFields")
+            // The Deployment controller's own label on each ReplicaSet; it
+            // is not part of the template the Deployment had.
+            if var labels = metadata["labels"] as? [String: Any] {
+                labels.removeValue(forKey: "pod-template-hash")
+                metadata["labels"] = labels
+            }
             output["metadata"] = metadata
         }
         return output
@@ -4535,6 +4709,29 @@ private struct ResolvedRESTContext {
     let clientTLSIdentity: ClientTLSIdentity?
     let credentialInvalidationKey: RESTCredentialInvalidationKey?
     let proxy: KubernetesClusterProxy?
+    let impersonation: KubernetesImpersonation?
+
+    /// Who the request is from, and who it is to act as: on every request
+    /// to the API server, whatever carries it.
+    var identityHeaders: [(name: String, value: String)] {
+        var headers: [(name: String, value: String)] = []
+        switch authentication {
+        case let .bearer(token):
+            headers.append(("Authorization", "Bearer \(token)"))
+        case let .basic(username, password):
+            let encoded = Data("\(username):\(password)".utf8).base64EncodedString()
+            headers.append(("Authorization", "Basic \(encoded)"))
+        case .none:
+            break
+        }
+        return headers + (impersonation?.headers.map { ($0.name, $0.value) } ?? [])
+    }
+
+    func identify(_ request: inout URLRequest) {
+        for header in identityHeaders {
+            request.setValue(header.value, forHTTPHeaderField: header.name)
+        }
+    }
 
     var requiresLegacySPDYPortForward: Bool {
         serverURL.scheme == "http"
@@ -4825,8 +5022,12 @@ enum KubernetesRESTErrorMessageFormatter {
             return "HTTP \(statusCode)"
         }
 
-        if let data = trimmedBody.data(using: .utf8),
-           let status = try? JSONDecoder().decode(KubernetesStatusPayload.self, from: data),
+        // A request that asks for YAML gets its errors in YAML too.
+        let payload = (try? JSONDecoder().decode(KubernetesStatusPayload.self, from: Data(trimmedBody.utf8)))
+            ?? (trimmedBody.contains("kind: Status")
+                ? try? YAMLDecoder().decode(KubernetesStatusPayload.self, from: trimmedBody)
+                : nil)
+        if let status = payload,
            status.kind == "Status",
            let statusMessage = status.message?.trimmingCharacters(in: .whitespacesAndNewlines),
            !statusMessage.isEmpty {
@@ -4893,6 +5094,147 @@ private struct PortOwner {
             return PortOwner(pid: pid, command: command)
         }
         return nil
+    }
+}
+
+/// A client certificate user's denied requests. CFNetwork turns the API
+/// server's 403 into error -1206 when the server asked for a certificate,
+/// which every API server does, and keeps the answer; these carry such
+/// requests over a connection of Rune's own instead (`KubernetesHTTP1Exchange`).
+extension KubernetesRESTClient {
+    fileprivate static func watchFailure(statusCode: Int, body: Data) -> Error {
+        if statusCode == 410 { return KubernetesResourceWatchError.resourceVersionExpired }
+        let responseBody = String(decoding: body, as: UTF8.self)
+        guard !responseBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return RuneError.commandFailed(
+                command: "kubernetes REST watch",
+                message: "Kubernetes watch failed with HTTP status \(statusCode)."
+            )
+        }
+        return RuneError.commandFailed(
+            command: "kubernetes REST watch",
+            message: "Kubernetes watch failed: "
+                + KubernetesRESTErrorMessageFormatter.httpErrorMessage(statusCode: statusCode, responseBody: responseBody)
+        )
+    }
+
+    /// A certificate user's writes go over a connection of their own from
+    /// the start: a write is never sent twice to learn why it was denied.
+    fileprivate static func sendsOverOwnConnection(method: String, resolved: ResolvedRESTContext) -> Bool {
+        resolved.clientTLSIdentity != nil
+            && resolved.serverURL.scheme?.lowercased() == "https"
+            && !KubernetesRequestRetryPolicy.isSafeRetryMethod(method)
+    }
+
+    /// URLSession's -1206 on a read that carried a client certificate: the
+    /// server answered 403, and the answer can be had by asking again.
+    fileprivate static func hidesServerAnswer(_ error: Error, method: String, resolved: ResolvedRESTContext) -> Bool {
+        (error as? URLError)?.code == .clientCertificateRequired
+            && resolved.clientTLSIdentity != nil
+            && resolved.serverURL.scheme?.lowercased() == "https"
+            && KubernetesRequestRetryPolicy.isSafeRetryMethod(method)
+    }
+
+    fileprivate static func sendOverOwnConnection(
+        _ request: URLRequest,
+        resolved: ResolvedRESTContext,
+        headOnlyOnSuccess: Bool = false
+    ) async throws -> (data: Data, response: HTTPURLResponse) {
+        guard let url = request.url else {
+            throw RuneError.invalidInput(message: "Kubernetes request has no URL.")
+        }
+        let queue = DispatchQueue(label: "rune.kube.own-connection")
+        let connection = try LegacySPDYPortForwardHandle.makeRemoteConnection(resolved: resolved, queue: queue)
+        let answer = try await KubernetesHTTP1Exchange.send(
+            request,
+            over: connection,
+            timeout: request.timeoutInterval,
+            headOnlyOnSuccess: headOnlyOnSuccess
+        )
+        guard let response = answer.httpURLResponse(for: url) else {
+            throw RuneError.commandFailed(command: "kubernetes REST \(request.httpMethod ?? "GET")", message: "Missing HTTP response")
+        }
+        VerboseKubeTrace.append(
+            "k8s.request",
+            "own-connection method=\(request.httpMethod ?? "GET") status=\(answer.statusCode)"
+        )
+        return (answer.body, response)
+    }
+
+    /// Why the server refused to start a shell or a command, or nil when it
+    /// did not refuse but the connection failed.
+    ///
+    /// A refused WebSocket gives the status and drops the server's words.
+    /// So the same address is asked once more as an ordinary GET. The server
+    /// judges it the same way, and cannot run the command: that takes an
+    /// upgraded connection, and when it would have allowed one it says
+    /// "Upgrade request required".
+    fileprivate static func execRefusal(
+        of task: URLSessionWebSocketTask,
+        resolved: ResolvedRESTContext
+    ) async -> ExecRefusal? {
+        guard let statusCode = (task.response as? HTTPURLResponse)?.statusCode, statusCode >= 400 else { return nil }
+
+        guard var components = task.originalRequest?.url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else {
+            return ExecRefusal(statusCode: statusCode, serverMessage: nil)
+        }
+        components.scheme = resolved.serverURL.scheme
+        guard let url = components.url else { return ExecRefusal(statusCode: statusCode, serverMessage: nil) }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        resolved.identify(&request)
+        // Another status is an answer to another question, not the reason.
+        guard let answer = try? await sendOverOwnConnection(request, resolved: resolved, headOnlyOnSuccess: true),
+              answer.response.statusCode == statusCode,
+              !answer.data.isEmpty else {
+            return ExecRefusal(statusCode: statusCode, serverMessage: nil)
+        }
+        return ExecRefusal(
+            statusCode: statusCode,
+            serverMessage: KubernetesRESTErrorMessageFormatter.httpErrorMessage(
+                statusCode: statusCode,
+                responseBody: decodeResponseBody(answer.data)
+            )
+        )
+    }
+
+    /// The server's own answer to a read that URLSession hid, asked once
+    /// more. A success this time is no answer to the failure: the hidden
+    /// error is thrown as it was.
+    fileprivate static func serverAnswer(
+        to request: URLRequest,
+        resolved: ResolvedRESTContext,
+        hiddenBy hidden: Error
+    ) async throws -> (data: Data, response: HTTPURLResponse) {
+        let answer: (data: Data, response: HTTPURLResponse)
+        do {
+            answer = try await sendOverOwnConnection(request, resolved: resolved, headOnlyOnSuccess: true)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            VerboseKubeTrace.append("k8s.request", "own-connection answer unavailable error=\(error.localizedDescription)")
+            throw hidden
+        }
+        guard !(200..<300).contains(answer.response.statusCode) else { throw hidden }
+        return answer
+    }
+}
+
+private struct ExecRefusal {
+    let statusCode: Int
+    /// The server's own words, with the status code before them.
+    let serverMessage: String?
+
+    /// What Rune adds to them.
+    var explanation: String? {
+        switch statusCode {
+        case 400: "if the pod has several containers, choose one."
+        case 401: "the credentials were not accepted."
+        // Newer servers say only "forbidden" to someone who lacks `create`.
+        case 403: "not allowed to exec into this pod. It takes `get` and, on newer servers, `create` on `pods/exec`."
+        case 404: "the pod or container was not found."
+        default: nil
+        }
     }
 }
 
@@ -5210,6 +5552,11 @@ private func networkErrorMessage(_ error: Error, resolved: ResolvedRESTContext, 
     if let tlsFailure {
         details.append("trust=\(tlsFailure)")
     }
+    if (error as? URLError)?.code == .clientCertificateRequired, resolved.clientTLSIdentity != nil {
+        // Added to macOS's own words, which are wrong here: a certificate
+        // was sent, and the server most likely denied the request.
+        details.append("A client certificate was sent. macOS reports this when the API server answers 403 Forbidden to a certificate user; the server's own message could not be read.")
+    }
     if let failingURL = nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL {
         details.append("url=\(failingURL.host ?? failingURL.absoluteString)")
     }
@@ -5281,6 +5628,7 @@ private final class KubernetesExecWebSocketHandle: RunningCommandControlling, @u
     let id = UUID()
     private let task: URLSessionWebSocketTask
     private let session: URLSession
+    private let resolved: ResolvedRESTContext
     private let onOutput: @Sendable (String) -> Void
     private let onTermination: @Sendable (Int32) -> Void
     private let state = State()
@@ -5288,11 +5636,13 @@ private final class KubernetesExecWebSocketHandle: RunningCommandControlling, @u
     init(
         task: URLSessionWebSocketTask,
         session: URLSession,
+        resolved: ResolvedRESTContext,
         onOutput: @escaping @Sendable (String) -> Void,
         onTermination: @escaping @Sendable (Int32) -> Void
     ) {
         self.task = task
         self.session = session
+        self.resolved = resolved
         self.onOutput = onOutput
         self.onTermination = onTermination
     }
@@ -5340,7 +5690,10 @@ private final class KubernetesExecWebSocketHandle: RunningCommandControlling, @u
                     // exec) must not look like one that exited cleanly.
                     if !receivedAnything, await !state.isTerminated {
                         exitCode = 1
-                        onOutput("[rune] \(Self.openFailureDescription(response: task.response, error: error))\r\n")
+                        let refusal = await KubernetesRESTClient.execRefusal(of: task, resolved: resolved)
+                        if await !state.isTerminated {
+                            onOutput(Self.openFailureDescription(refusal: refusal, error: error))
+                        }
                     }
                     await state.markTerminated()
                 }
@@ -5355,17 +5708,21 @@ private final class KubernetesExecWebSocketHandle: RunningCommandControlling, @u
         }
     }
 
-    static func openFailureDescription(response: URLResponse?, error: Error) -> String {
-        guard let status = (response as? HTTPURLResponse)?.statusCode else {
-            return "Could not open a shell: \(error.localizedDescription)"
+    /// Rune's line, with the server's own words under it.
+    private static func openFailureDescription(refusal: ExecRefusal?, error: Error) -> String {
+        guard let refusal else {
+            return "[rune] Could not open a shell: \(error.localizedDescription)\r\n"
         }
-        switch status {
-        case 400: return "Could not open a shell (HTTP 400). If the pod has several containers, choose one."
-        case 401: return "Could not open a shell (HTTP 401): the credentials were not accepted."
-        case 403: return "Could not open a shell (HTTP 403): not allowed to exec into this pod."
-        case 404: return "Could not open a shell (HTTP 404): the pod or container was not found."
-        default: return "Could not open a shell (HTTP \(status))."
+        let explanation = refusal.explanation.map { ": \($0)" } ?? "."
+        var text = "[rune] Could not open a shell (HTTP \(refusal.statusCode))\(explanation)\r\n"
+        if let message = refusal.serverMessage {
+            // Refusal diagnostics are text, never terminal commands.
+            for line in message.split(whereSeparator: \.isNewline) {
+                let safe = line.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+                text += "[rune] The server answered: \(String(safe))\r\n"
+            }
         }
+        return text
     }
 
     func terminate() {
@@ -5738,7 +6095,7 @@ private final class LegacySPDYPortForwardHandle: RunningCommandControlling, @unc
         }
     }
 
-    private static func makeRemoteConnection(
+    fileprivate static func makeRemoteConnection(
         resolved: ResolvedRESTContext,
         queue: DispatchQueue
     ) throws -> NWConnection {
@@ -5746,7 +6103,7 @@ private final class LegacySPDYPortForwardHandle: RunningCommandControlling, @unc
             throw RuneError.invalidInput(message: "Kubernetes server URL is missing a host.")
         }
         let rawPort = resolved.serverURL.port ?? (resolved.serverURL.scheme == "http" ? 80 : 443)
-        guard let port = NWEndpoint.Port(rawValue: UInt16(rawPort)) else {
+        guard let number = UInt16(exactly: rawPort), number > 0, let port = NWEndpoint.Port(rawValue: number) else {
             throw RuneError.invalidInput(message: "Kubernetes server URL has an invalid port.")
         }
 
@@ -5827,15 +6184,7 @@ private final class LegacySPDYPortForwardHandle: RunningCommandControlling, @unc
             "Upgrade: SPDY/3.1",
             "X-Stream-Protocol-Version: portforward.k8s.io"
         ]
-        switch resolved.authentication {
-        case .none:
-            break
-        case let .bearer(token):
-            lines.append("Authorization: Bearer \(token)")
-        case let .basic(username, password):
-            let raw = Data("\(username):\(password)".utf8).base64EncodedString()
-            lines.append("Authorization: Basic \(raw)")
-        }
+        lines += resolved.identityHeaders.map { "\($0.name): \($0.value)" }
         lines.append("")
         lines.append("")
         return Data(lines.joined(separator: "\r\n").utf8)
@@ -5865,7 +6214,7 @@ private final class LegacySPDYConnectionBridge: @unchecked Sendable {
     private var remoteReady = false
     private var didSendUpgrade = false
     private var didUpgrade = false
-    private var handshakeBuffer = Data()
+    private var handshake = KubernetesHTTP1ResponseParser(maximumResponseBytes: 128 * 1024)
     private var remoteBuffer = Data()
     private var errorStreamText = ""
 
@@ -5962,40 +6311,34 @@ private final class LegacySPDYConnectionBridge: @unchecked Sendable {
                     self.close()
                     return
                 }
-                if let data, !data.isEmpty {
-                    self.handshakeBuffer.append(data)
-                }
-                if let headerRange = self.handshakeBuffer.range(of: Data("\r\n\r\n".utf8)) {
-                    let headerData = self.handshakeBuffer.subdata(in: 0..<headerRange.lowerBound)
-                    let remainingStart = headerRange.upperBound
-                    let remainder = self.handshakeBuffer.subdata(in: remainingStart..<self.handshakeBuffer.endIndex)
-                    let response = String(decoding: headerData, as: UTF8.self)
-                    guard response.hasPrefix("HTTP/1.1 101") || response.hasPrefix("HTTP/1.0 101") else {
-                        let preview = response.split(separator: "\r\n", omittingEmptySubsequences: true).prefix(3).joined(separator: " ")
-                        self.onFailure("Kubernetes rejected SPDY port-forward upgrade: \(preview)")
+                do {
+                    let answer = try self.handshake.receive(data ?? Data(), ended: isComplete)
+                    guard case let .complete(status, _, body) = answer else {
+                        self.receiveUpgradeResponse()
+                        return
+                    }
+                    guard status == 101 else {
+                        let reason = KubernetesRESTErrorMessageFormatter.httpErrorMessage(
+                            statusCode: status,
+                            responseBody: String(decoding: body, as: UTF8.self)
+                        )
+                        self.onFailure("Kubernetes rejected the port-forward: \(reason)")
                         self.close()
                         return
                     }
                     self.didUpgrade = true
-                    self.handshakeBuffer.removeAll(keepingCapacity: false)
-                    do {
-                        try self.openRemoteStreams()
-                    } catch {
-                        self.onFailure(error.localizedDescription)
-                        self.close()
-                        return
-                    }
+                    let remainder = self.handshake.upgradeRemainder
+                    self.handshake = KubernetesHTTP1ResponseParser(maximumResponseBytes: 128 * 1024)
+                    try self.openRemoteStreams()
                     if !remainder.isEmpty {
                         self.remoteBuffer.append(remainder)
                         self.processRemoteFrames()
                     }
                     self.receiveFromLocal()
                     self.receiveFromRemote()
-                } else if isComplete {
-                    self.onFailure("Kubernetes closed the port-forward upgrade before sending a response.")
+                } catch {
+                    self.onFailure(error.localizedDescription)
                     self.close()
-                } else {
-                    self.receiveUpgradeResponse()
                 }
             }
         }

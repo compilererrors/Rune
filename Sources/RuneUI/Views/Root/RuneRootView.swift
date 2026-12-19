@@ -65,6 +65,9 @@ public struct RuneRootView: View {
     @State var hasMountedWorkspaceChrome = false
     @State var isManualNamespaceSheetPresented = false
     @State var manualNamespaceInput = ""
+    @State var showsRestartedPods = false
+    @State var pendingDoctorDestination: AuthDoctorEntryResolution?
+    @State var showsDoctorMetrics = false
     @State var isAuthDoctorPanelExpanded = false
     @State var isConfirmingPendingWriteActionFromDialog = false
     @FocusState var textInputFocus: RuneRootTextInputFocus?

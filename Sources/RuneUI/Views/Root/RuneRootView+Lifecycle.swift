@@ -264,7 +264,7 @@ extension RuneRootView {
             switch request.action {
             case .authDoctor:
                 guard !simpleMode else { return }
-                isAuthDoctorPanelExpanded = true
+                viewModel.isAuthDoctorSheetPresented = true
                 viewModel.runAuthDoctor()
             case .commandPalette:
                 viewModel.presentCommandPalette(prefilledQuery: request.query)

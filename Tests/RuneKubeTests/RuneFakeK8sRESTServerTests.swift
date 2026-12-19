@@ -5,6 +5,16 @@ import XCTest
 @testable import RuneKube
 
 final class RuneFakeK8sRESTServerTests: XCTestCase {
+    func testFakeServerKubeconfigUsesSelectedLoopbackAddress() async throws {
+        let server = try await RuneFakeK8sRESTServer.start(host: "::1")
+        defer { server.stop() }
+        let endpoint = "http://[::1]:\(server.port)"
+        XCTAssertTrue(server.kubeconfigYAML().contains("server: \(endpoint)"))
+        let url = try XCTUnwrap(URL(string: "\(endpoint)/api/v1/namespaces"))
+        let (_, response) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+
     func testResourceWatchStreamsEventsAndUsesExactNamespaceScope() async throws {
         let server = try await RuneFakeK8sRESTServer.start()
         defer { server.stop() }
@@ -324,6 +334,55 @@ final class RuneFakeK8sRESTServerTests: XCTestCase {
             previous: false
         )
         XCTAssertTrue(logs.contains("synthetic REST fake log"))
+    }
+
+    func testStoppingServerCancelsFollowBeforeFirstByte() async throws {
+        let pod = "orbit-lens-6f58d7d89b-hx9q2"
+        var fixture = RuneFakeK8sFixture()
+        fixture.podLogFirstByteDelayNanoseconds = [pod: 500_000_000]
+        let server = try await RuneFakeK8sRESTServer.start(fixture: fixture)
+        defer { server.stop() }
+        let path = "/api/v1/namespaces/alpha-zone/pods/\(pod)/log?follow=true"
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)\(path)"))
+        let read = Task {
+            _ = try await URLSession.shared.bytes(for: URLRequest(url: url, timeoutInterval: 3))
+        }
+        defer { read.cancel() }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while server.requestLines().isEmpty && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        server.stop()
+        XCTAssertFalse(server.requestLines().isEmpty)
+        do {
+            try await read.value
+            XCTFail("The delayed stream sent headers after shutdown.")
+        } catch let error as URLError {
+            XCTAssertNotEqual(error.code, .timedOut, "The connection must close when the server stops.")
+        }
+    }
+
+    func testRepeatedLogParameterUsesFirstValue() async throws {
+        let server = try await RuneFakeK8sRESTServer.start()
+        defer { server.stop() }
+        let path = "/api/v1/namespaces/alpha-zone/pods/ember-gate-75c9f746b8-kq2wm/log"
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)\(path)?container=gate&container=metrics"))
+        let (body, response) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("gate namespace="))
+    }
+
+    func testEncodedPodLogPathCombinesNodeAndTargetDelays() async throws {
+        let path = "/api/v1/namespaces/alpha-zone/pods/orbit%2Dlens-6f58d7d89b-hx9q2/log"
+        var fixture = RuneFakeK8sFixture(delayedResponseTargets: [path: 100_000_000])
+        fixture.podLogFirstByteDelayNanoseconds = ["orbit-lens-6f58d7d89b-hx9q2": 150_000_000]
+        let server = try await RuneFakeK8sRESTServer.start(fixture: fixture)
+        defer { server.stop() }
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)\(path)"))
+        let started = ContinuousClock.now
+        let (_, response) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertGreaterThanOrEqual(started.duration(to: .now), .milliseconds(250))
     }
 
     func testPodLogWindowSettingsReachRESTAPIWithoutImplicitRecentTail() async throws {

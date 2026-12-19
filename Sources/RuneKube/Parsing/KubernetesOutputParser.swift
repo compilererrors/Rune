@@ -218,7 +218,14 @@ public struct KubernetesOutputParser {
 
     private func podSummaryFromJSONItem(_ item: KubePodItem, namespace: String) -> PodSummary {
         let phase = (item.status?.phase ?? "Unknown").trimmingCharacters(in: .whitespacesAndNewlines)
-        let restarts = restartSum(from: item.status)
+        var restarts = RestartSummary()
+        for statuses in [item.status?.containerStatuses, item.status?.initContainerStatuses, item.status?.ephemeralContainerStatuses] {
+            for status in statuses ?? [] where (status.restartCount ?? 0) > 0 {
+                let last = status.lastState?.terminated
+                restarts.record(status.restartCount ?? 0, name: nonEmpty(status.name), reason: nonEmpty(last?.reason),
+                                exitCode: last?.exitCode, signal: last?.signal, finishedAt: nonEmpty(last?.finishedAt))
+            }
+        }
         let age = KubernetesAgeFormatting.describe(creationISO8601: item.metadata.creationTimestamp)
         let spec = item.spec
         let st = item.status
@@ -240,7 +247,10 @@ public struct KubernetesOutputParser {
             namespace: namespace,
             status: phase,
             statusReason: display.status == phase ? nil : display.status,
-            totalRestarts: restarts,
+            uid: nonEmpty(item.metadata.uid),
+            readyCondition: readyCondition(st?.conditions?.first { $0.type == "Ready" }?.status),
+            totalRestarts: restarts.total,
+            containerRestarts: restarts.containers,
             ageDescription: age,
             cpuUsage: nil,
             memoryUsage: nil,
@@ -255,16 +265,33 @@ public struct KubernetesOutputParser {
             labels: item.metadata.labels ?? [:],
             containerImagesLine: nonEmpty(containerImagesLine),
             ownerReferencesLine: ownerReferencesLine(from: item.metadata.ownerReferences),
-            defaultContainerName: nonEmpty(item.metadata.annotations?.defaultContainer)
+            defaultContainerName: nonEmpty(item.metadata.annotations?.defaultContainer),
+            staticPodUID: nonEmpty(item.metadata.annotations?.mirror)
         )
     }
 
-    private func restartSum(from status: KubePodRowStatus?) -> Int {
-        guard let status else { return 0 }
-        let regular = status.containerStatuses?.reduce(0) { $0 + ($1.restartCount ?? 0) } ?? 0
-        let inits = status.initContainerStatuses?.reduce(0) { $0 + ($1.restartCount ?? 0) } ?? 0
-        let ephemeral = status.ephemeralContainerStatuses?.reduce(0) { $0 + ($1.restartCount ?? 0) } ?? 0
-        return regular + inits + ephemeral
+    private func readyCondition(_ status: String?) -> Bool? {
+        switch status {
+        case "True": return true
+        case "False": return false
+        default: return nil
+        }
+    }
+
+    private struct RestartSummary {
+        var total = 0
+        var containers: [ContainerRestart]?
+
+        mutating func record(_ count: Int, name: String?, reason: String?, exitCode: Int?, signal: Int?, finishedAt: String?) {
+            guard count > 0 else { return }
+            total += min(Int.max - total, count)
+            guard let name, !name.isEmpty else { return }
+            if containers == nil { containers = [] }
+            containers?.append(ContainerRestart(
+                container: name, count: count, reason: reason, exitCode: exitCode,
+                signal: signal.flatMap { $0 > 0 ? $0 : nil }, finishedAt: finishedAt
+            ))
+        }
     }
 
     private func parsePodListJSONObject(namespace: String, from raw: String, allNamespaces: Bool) throws -> [PodSummary] {
@@ -321,6 +348,16 @@ public struct KubernetesOutputParser {
         let containerStatuses = status?["containerStatuses"] as? [[String: Any]]
         let initContainerStatuses = status?["initContainerStatuses"] as? [[String: Any]]
         let ephemeralContainerStatuses = status?["ephemeralContainerStatuses"] as? [[String: Any]]
+        var restarts = RestartSummary()
+        for statuses in [containerStatuses, initContainerStatuses, ephemeralContainerStatuses] {
+            for status in statuses ?? [] {
+                guard let count = status["restartCount"] as? Int, count > 0 else { continue }
+                let last = (status["lastState"] as? [String: Any])?["terminated"] as? [String: Any]
+                restarts.record(count, name: nonEmpty(status["name"] as? String), reason: nonEmpty(last?["reason"] as? String),
+                                exitCode: last?["exitCode"] as? Int, signal: last?["signal"] as? Int,
+                                finishedAt: nonEmpty(last?["finishedAt"] as? String))
+            }
+        }
         let creationTimestamp = metadata["creationTimestamp"] as? String
         let labels = (metadata["labels"] as? [String: Any])?.compactMapValues { value in
             nonEmpty(value as? String)
@@ -359,9 +396,10 @@ public struct KubernetesOutputParser {
             namespace: namespace,
             status: phase,
             statusReason: display.status == phase ? nil : display.status,
-            totalRestarts: restartSum(from: containerStatuses)
-                + restartSum(from: initContainerStatuses)
-                + restartSum(from: ephemeralContainerStatuses),
+            uid: nonEmpty(metadata["uid"] as? String),
+            readyCondition: readyCondition((status?["conditions"] as? [[String: Any]])?.first { $0["type"] as? String == "Ready" }?["status"] as? String),
+            totalRestarts: restarts.total,
+            containerRestarts: restarts.containers,
             ageDescription: ageDescription,
             cpuUsage: nil,
             memoryUsage: nil,
@@ -378,7 +416,8 @@ public struct KubernetesOutputParser {
             ownerReferencesLine: nonEmpty(ownerReferences),
             defaultContainerName: nonEmpty(
                 (metadata["annotations"] as? [String: Any])?[Self.defaultContainerAnnotation] as? String
-            )
+            ),
+            staticPodUID: nonEmpty((metadata["annotations"] as? [String: Any])?[Self.mirrorAnnotation] as? String)
         )
     }
 
@@ -392,12 +431,6 @@ public struct KubernetesOutputParser {
     private func ownerReferenceLine(kind: String?, name: String?) -> String? {
         guard let kind = nonEmpty(kind), let name = nonEmpty(name) else { return nil }
         return "\(kind)/\(name)"
-    }
-
-    private func restartSum(from statuses: [[String: Any]]?) -> Int {
-        statuses?.reduce(0) { partial, status in
-            partial + ((status["restartCount"] as? Int) ?? (status["restartCount"] as? NSNumber)?.intValue ?? 0)
-        } ?? 0
     }
 
     private func nonEmpty(_ value: String?) -> String? {
@@ -890,7 +923,7 @@ public struct KubernetesOutputParser {
         let decoded = try JSONDecoder().decode(KubeList<KubeEventItem>.self, from: Data(raw.utf8))
         return decoded.items
             .map { item in
-                let stamp = item.lastTimestamp ?? item.firstTimestamp
+                let stamp = item.series?.lastObservedTime ?? item.lastTimestamp ?? item.eventTime ?? item.firstTimestamp
                 return EventSummary(
                     eventIdentifier: item.metadata?.uid ?? item.metadata?.name,
                     eventNamespace: item.metadata?.namespace,
@@ -900,7 +933,8 @@ public struct KubernetesOutputParser {
                     message: item.message ?? "",
                     lastTimestamp: stamp,
                     involvedKind: item.involvedObject.kind,
-                    involvedNamespace: item.involvedObject.namespace
+                    involvedNamespace: item.involvedObject.namespace,
+                    involvedUID: nonEmpty(item.involvedObject.uid)
                 )
             }
             .sorted { lhs, rhs in
@@ -1081,6 +1115,7 @@ public struct KubernetesOutputParser {
     }
 
     private struct KubePodRowMetadata: Decodable {
+        let uid: String?
         let name: String
         let namespace: String?
         let creationTimestamp: String?
@@ -1090,16 +1125,19 @@ public struct KubernetesOutputParser {
         let annotations: KubePodRowAnnotations?
     }
 
-    /// The one annotation the pod list reads; the rest are not kept.
+    /// The annotations the pod list reads; the rest are not kept.
     private struct KubePodRowAnnotations: Decodable {
         let defaultContainer: String?
+        let mirror: String?
 
         enum CodingKeys: String, CodingKey {
             case defaultContainer = "kubectl.kubernetes.io/default-container"
+            case mirror = "kubernetes.io/config.mirror"
         }
     }
 
     private static let defaultContainerAnnotation = "kubectl.kubernetes.io/default-container"
+    private static let mirrorAnnotation = "kubernetes.io/config.mirror"
 
     private struct KubeOwnerReference: Decodable {
         let kind: String?
@@ -1124,6 +1162,7 @@ public struct KubernetesOutputParser {
         let started: Bool?
         let restartCount: Int?
         let state: KubeContainerState?
+        let lastState: KubeContainerState?
     }
 
     private struct KubePodCondition: Decodable {
@@ -1139,6 +1178,7 @@ public struct KubernetesOutputParser {
             let reason: String?
             let exitCode: Int?
             let signal: Int?
+            let finishedAt: String?
         }
         let waiting: Waiting?
         let running: Running?
@@ -1551,12 +1591,16 @@ public struct KubernetesOutputParser {
     }
 
     private struct KubeEventObject: Decodable {
+        let uid: String?
         let kind: String?
         let name: String?
         let namespace: String?
     }
 
     private struct KubeEventItem: Decodable {
+        struct Series: Decodable { let lastObservedTime: String? }
+        let series: Series?
+        let eventTime: String?
         let metadata: KubeMetadata?
         let type: String?
         let reason: String?

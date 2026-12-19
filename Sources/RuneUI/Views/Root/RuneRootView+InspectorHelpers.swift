@@ -153,7 +153,12 @@ extension RuneRootView {
                 inspectorInfoRow(appString(.phase), value: pod.status)
             }
             podOverviewRow(title: appString(.ready), value: pod.containersReady ?? "—")
-            podOverviewRow(title: appString(.restarts), value: "\(pod.totalRestarts)")
+            PodRestartFact(pod: pod, onCopy: copyToClipboard, onDescribe: { podInspectorTab = .describe }) { container in
+                if viewModel.openPreviousLogs(podID: pod.id, container: container) {
+                    podInspectorTab = .logs
+                }
+            }
+            .id(pod.id)
             podOverviewRow(title: appString(.age), value: pod.ageDescription)
             podOverviewRow(title: appString(.cpu), value: pod.cpuDisplay)
             podOverviewRow(title: appString(.memory), value: pod.memoryDisplay)
@@ -437,5 +442,67 @@ extension RuneRootView {
         let stderr = result.stderr.isEmpty ? "" : "\n[stderr]\n\(result.stderr)"
         let merged = stdout + stderr
         return merged.isEmpty ? appString(.execNoOutput) : merged
+    }
+}
+
+private struct PodRestartFact: View {
+    let pod: PodSummary
+    let onCopy: (String) -> Void
+    let onDescribe: () -> Void
+    let onLogs: (String) -> Void
+    @Environment(\.runeLanguage) private var language
+    @State private var expanded = false
+
+    var body: some View {
+        let title = language.text(.restarts)
+        let restarts = pod.containerRestarts ?? []
+        RuneInspectorInfoRow(title, copyValue: String(pod.totalRestarts), onCopy: onCopy) {
+            if pod.totalRestarts == 0 {
+                Text("0").runeText(.body)
+            } else {
+                VStack(alignment: .leading, spacing: RuneSpacing.xs) {
+                    RuneDisclosureRow(
+                        "\(title) \(pod.totalRestarts)", isExpanded: expanded,
+                        help: language.text(.lastContainerTermination), accessibilityIdentifier: "pod-restart-details",
+                        action: { expanded.toggle() }
+                    ) {
+                        Text(String(pod.totalRestarts)).runeText(.body)
+                        if let reason = restarts.first?.reason, restarts.count == 1 {
+                            Text(reason).runeText(.code).foregroundStyle(.runeSecondary)
+                        }
+                    }
+                    if expanded {
+                        RuneSectionLabel(language.text(.lastContainerTermination))
+                        if restarts.isEmpty {
+                            Text(language.text(.terminationNotReported)).runeText(.micro)
+                        }
+                        ForEach(Array(restarts.enumerated()), id: \.offset) { index, item in
+                            if index > 0 { Divider() }
+                            Text("\(item.container) × \(item.count)").runeText(.microEmphasis)
+                            Text(summary(item))
+                                .runeText(.code)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if pod.logContainerNames.contains(item.container) {
+                                RuneFactLink(language.text(.logsIncludePreviousContainer), help: language.text(.previousLogsHelp)) {
+                                    onLogs(item.container)
+                                }
+                            }
+                        }
+                        RuneFactLink(language.text(.describe), help: language.text(.describe), action: onDescribe)
+                    }
+                }
+            }
+        }
+    }
+
+    private func summary(_ item: ContainerRestart) -> String {
+        var facts = [item.reason ?? language.text(.terminationNotReported)]
+        if let code = item.exitCode {
+            facts.append(language.text(.cloudImportExitCodeClassification, ["code": String(code)]))
+        }
+        if let signal = item.signal { facts.append("signal \(signal)") }
+        if let time = item.finishedAt { facts.append(time) }
+        return facts.joined(separator: " · ")
     }
 }

@@ -14,11 +14,14 @@ final class RuneFakeK8sLogFeed: @unchecked Sendable {
         let key: String
         let connection: NWConnection
         let render: @Sendable (Line) -> String
+        // Until headers go out, appended lines belong in the initial body.
+        var initialBody: (@Sendable ([Line]) -> String)?
     }
 
     private let lock = NSLock()
     private var lines: [String: [Line]] = [:]
     private var followers: [UUID: Follower] = [:]
+    private var stopped = false
     /// Added lines come after the fixture's own, five to a second, so a
     /// `sinceTime` cut to whole seconds sends some of them again.
     private var nextNanoseconds = RuneFakeK8sLogFeed.nanoseconds("2026-04-26T10:01:00Z")!
@@ -34,7 +37,7 @@ final class RuneFakeK8sLogFeed: @unchecked Sendable {
         let line = Line(nanoseconds: nextNanoseconds, text: text)
         nextNanoseconds += 200_000_000
         lines[key, default: []].append(line)
-        for follower in followers.values where follower.key == key {
+        for follower in followers.values where follower.key == key && follower.initialBody == nil {
             follower.connection.sendChunk(Data((follower.render(line) + "\n").utf8))
         }
     }
@@ -47,35 +50,54 @@ final class RuneFakeK8sLogFeed: @unchecked Sendable {
 
     /// Sends the log so far and then each added line. Both happen under the
     /// lock, so no line falls between the two.
-    func follow(
-        key: String,
-        connection: NWConnection,
-        initialBody: ([Line]) -> String,
-        render: @escaping @Sendable (Line) -> String
-    ) {
+    func follow(_ log: RuneFakeK8sFollowedLog, connection: NWConnection, delayNanoseconds: Int) {
         let id = UUID()
         lock.lock()
-        connection.sendChunkedHead()
-        let body = initialBody(lines[key] ?? [])
-        if !body.isEmpty {
-            connection.sendChunk(Data(body.utf8))
+        guard !stopped else {
+            lock.unlock()
+            connection.cancel()
+            return
         }
-        followers[id] = Follower(key: key, connection: connection, render: render)
+        followers[id] = Follower(key: log.key, connection: connection, render: log.render, initialBody: log.initialBody)
         lock.unlock()
 
-        // The client hangs up: forget the connection.
+        // A client can hang up even before the first byte.
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1024) { [weak self] _, _, _, _ in
             self?.stopFollowing(id)
         }
+        if delayNanoseconds > 0 {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .nanoseconds(delayNanoseconds)) { [weak self] in
+                self?.sendInitialBody(id)
+            }
+        } else {
+            sendInitialBody(id)
+        }
+    }
+
+    private func sendInitialBody(_ id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let follower = followers[id], let initialBody = follower.initialBody else { return }
+        follower.connection.sendChunkedHead()
+        let body = initialBody(lines[follower.key] ?? [])
+        if !body.isEmpty {
+            follower.connection.sendChunk(Data(body.utf8))
+        }
+        followers[id]?.initialBody = nil
     }
 
     /// Ends every followed log as a server does when a stream times out.
-    func endAllStreams() {
+    func endAllStreams(stopping: Bool = false) {
         lock.lock()
+        if stopping { stopped = true }
         let ended = followers
         followers.removeAll()
         lock.unlock()
         for follower in ended.values {
+            guard follower.initialBody == nil else {
+                follower.connection.cancel()
+                continue
+            }
             follower.connection.send(content: Data("0\r\n\r\n".utf8), completion: .contentProcessed { _ in
                 follower.connection.cancel()
             })

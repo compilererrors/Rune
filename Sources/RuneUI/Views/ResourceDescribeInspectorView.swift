@@ -2,6 +2,7 @@ import SwiftUI
 import RuneCore
 
 struct ResourceDescribeInspectorPane: View {
+    @State private var displayMemo = ManifestDisplayMemo<DescribeManagedFieldsDisplayFilter>()
     let describeText: String
     let resourceReference: String
     let canApplyMutations: Bool
@@ -16,6 +17,7 @@ struct ResourceDescribeInspectorPane: View {
     let onExportAndOpen: () -> Void
     let readOnlyResetID: String
     var documentState: ManifestDocumentState = .ready
+    @RuneSetting(RuneSettingsKeys.describeShowsHiddenCharacters) private var showsHiddenCharacters = false
     @RuneSetting(RuneSettingsKeys.hideManagedFieldsByDefault) private var hidesManagedFields = true
     @RuneSetting(RuneSettingsKeys.simpleMode) private var simpleMode = false
     @RuneSetting(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
@@ -28,9 +30,9 @@ struct ResourceDescribeInspectorPane: View {
     var body: some View {
         let canApplyYAML = canApplyMutations
             && hasUnsavedEdits
-            && !yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !yamlText.allSatisfy(\.isWhitespace)
             && !validationIssues.contains(where: { $0.severity == .error })
-        let managedFieldsFilter = DescribeManagedFieldsDisplayFilter.removingManagedFields(from: describeText)
+        let managedFieldsFilter = displayMemo.value(for: describeText, transform: DescribeManagedFieldsDisplayFilter.removingManagedFields)
         let effectiveHidesManagedFields = simpleMode || hidesManagedFields
         let presentedDescribeText = effectiveHidesManagedFields ? managedFieldsFilter.text : describeText
 
@@ -55,7 +57,7 @@ struct ResourceDescribeInspectorPane: View {
                 }
                 .buttonStyle(RuneToolbarButtonStyle())
                 .accessibilityIdentifier("resource-describe-edit-yaml")
-                .disabled(yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(yamlText.allSatisfy(\.isWhitespace))
                 .help(t(.editYAMLHelp))
             } secondaryActions: {
                 // Export and the managed-fields option in one overflow menu.
@@ -63,8 +65,9 @@ struct ResourceDescribeInspectorPane: View {
                     Button("\(t(.exportDescribe))...", action: onExport)
                     Button(t(.describeSaveToExportFolder), action: onExportToExportFolder)
                     Button(t(.describeSaveAndOpen), action: onExportAndOpen)
+                    Divider()
+                    Toggle(t(.showHiddenCharacters), isOn: $showsHiddenCharacters)
                     if !simpleMode {
-                        Divider()
                         Toggle(t(.hideManaged), isOn: $hidesManagedFields)
                             .disabled(managedFieldsFilter.removedBlockCount == 0)
                     }
@@ -72,7 +75,7 @@ struct ResourceDescribeInspectorPane: View {
                     Label(t(.more), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                 }
-                .disabled(describeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(describeText.allSatisfy(\.isWhitespace))
                 .help(t(.describeMoreMenuHelp))
                 .accessibilityLabel(t(.describeMoreMenuAccessibility))
             }
@@ -128,25 +131,22 @@ struct DescribeManagedFieldsDisplayFilter {
     let removedBlockCount: Int
 
     static func removingManagedFields(from source: String) -> DescribeManagedFieldsDisplayFilter {
-        let lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var output: [String] = []
+        guard source.range(of: "Managed Fields:", options: .caseInsensitive) != nil else {
+            return .init(text: source, removedBlockCount: 0)
+        }
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        var output: [Substring] = []
         var removedBlocks = 0
         var isSkippingManagedFields = false
 
         for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let indent = line.prefix { $0 == " " || $0 == "\t" }.count
-
-            if isSkippingManagedFields {
-                if trimmed.isEmpty {
-                    continue
-                }
-                if indent > 0 {
-                    continue
-                }
-                isSkippingManagedFields = false
+            if line.first == " " || line.first == "\t" {
+                if !isSkippingManagedFields { output.append(line) }
+                continue
             }
-
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if isSkippingManagedFields && trimmed.isEmpty { continue }
+            isSkippingManagedFields = false
             if trimmed.caseInsensitiveCompare("Managed Fields:") == .orderedSame {
                 removedBlocks += 1
                 isSkippingManagedFields = true
@@ -157,7 +157,7 @@ struct DescribeManagedFieldsDisplayFilter {
         }
 
         return DescribeManagedFieldsDisplayFilter(
-            text: output.joined(separator: "\n"),
+            text: removedBlocks > 0 ? output.joined(separator: source.contains("\r\n") ? "\r\n" : "\n") : source,
             removedBlockCount: removedBlocks
         )
     }

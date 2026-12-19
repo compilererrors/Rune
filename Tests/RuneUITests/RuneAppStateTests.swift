@@ -5369,7 +5369,7 @@ final class RuneAppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testOverviewUnhealthyIgnoresSingleRestartOnOtherwiseHealthyPod() {
+    func testOverviewUnhealthyUsesCurrentReadinessInsteadOfLifetimeRestarts() {
         let projector = OverviewInsightsProjector(
             pods: [
                 PodSummary(
@@ -5394,7 +5394,14 @@ final class RuneAppStateTests: XCTestCase {
 
         let unhealthy = projector.unhealthyItems()
         XCTAssertFalse(unhealthy.contains { $0.title == "api-0" })
-        XCTAssertTrue(unhealthy.contains { $0.title == "worker-0" && $0.badge == "Restart" })
+        XCTAssertFalse(unhealthy.contains { $0.title == "worker-0" })
+        let notReady = PodSummary(
+            name: "gated", namespace: "namespace-a", status: "Running",
+            readyCondition: false, totalRestarts: 5, containersReady: "1/1"
+        )
+        let warnings = OverviewInsightsProjector(pods: [notReady], deployments: [], services: [], events: []).unhealthyItems()
+        XCTAssertEqual(warnings.map(\.title), ["gated"])
+        XCTAssertTrue(warnings.first?.detail.contains("NotReady") == true)
     }
 
     @MainActor
@@ -7713,6 +7720,26 @@ final class RuneAppStateTests: XCTestCase {
 
         state.updateResourceYAMLDraft("new edit")
         XCTAssertNil(state.resourceYAMLEditorRestorationRequest)
+    }
+
+    @MainActor
+    func testPendingApplyPreviewFollowsTheCurrentConfirmation() {
+        let state = RuneAppState()
+        let model = RuneAppViewModel(state: state, bookmarkManager: .inMemory())
+        state.selectedContext = KubeContext(name: "demo")
+        let base = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings"
+        for yaml in [base, base + "\n  resourceVersion: \"1\"", base] {
+            let action = PendingWriteAction.apply(kind: .configMap, name: "settings", yaml: yaml, baseline: "")
+            model.pendingWriteAction = action
+            XCTAssertEqual(model.pendingApplyPreview?.isLiveObject, yaml != base)
+            XCTAssertEqual(model.pendingWriteActionMessage, action.message)
+            XCTAssertEqual(
+                action.kubectlCommand(contextName: "demo", namespace: "default", preview: model.pendingApplyPreview),
+                action.kubectlCommand(contextName: "demo", namespace: "default")
+            )
+        }
+        model.cancelPendingWriteAction()
+        XCTAssertNil(model.pendingApplyPreview)
     }
 
     @MainActor

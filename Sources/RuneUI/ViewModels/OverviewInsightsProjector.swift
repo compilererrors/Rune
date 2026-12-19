@@ -198,10 +198,19 @@ public struct OverviewInsightsProjector: Sendable {
         for pod in pods {
             // Critical items come first in the result, so a full set of them is the result.
             if critical.count >= limit { return critical }
-            let status = pod.displayStatus.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The common case needs no Foundation trimming or readiness parsing.
+            // A false Ready condition can still signal a failed readiness gate.
+            let displayed = pod.displayStatus
+            if displayed == "Running", pod.readyCondition != false,
+               pod.containersReady.map(Self.allContainersReady) ?? true {
+                continue
+            }
+            let status = displayed.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = status.lowercased()
             let isSuccessfulTerminalPod = Self.successfulTerminalPodStatuses.contains(normalized)
-            let readyWarning = isSuccessfulTerminalPod ? nil : pod.containersReady.flatMap { readinessWarning($0) }
+            // Restarts are cumulative and belong in the separate restart list.
+            let readyWarning = isSuccessfulTerminalPod ? nil : (pod.containersReady.flatMap { readinessWarning($0) }
+                ?? (pod.readyCondition == false ? language.text(.insightPodStatus, ["status": "NotReady"]) : nil))
             if normalized != "running" && !isSuccessfulTerminalPod {
                 let severity: OverviewSignalSeverity = Self.isCriticalPodStatus(normalized) ? .critical : .warning
                 if hasRoom(for: severity) {
@@ -223,18 +232,6 @@ public struct OverviewInsightsProjector: Sendable {
                     detail: readyWarning,
                     badge: "Pod",
                     severity: .warning,
-                    target: OverviewResourceReference(kind: .pod, namespace: pod.namespace, name: pod.name)
-                ))
-            }
-
-            if !isSuccessfulTerminalPod, pod.totalRestarts >= Self.restartSignalThreshold,
-               hasRoom(for: pod.totalRestarts >= 5 ? .critical : .warning) {
-                append(OverviewSignalItem(
-                    id: "pod-restarts|\(pod.id)|\(pod.totalRestarts)",
-                    title: pod.name,
-                    detail: language.text(.insightContainerRestartCount, count: pod.totalRestarts),
-                    badge: language.text(.insightRestartBadge),
-                    severity: pod.totalRestarts >= 5 ? .critical : .warning,
                     target: OverviewResourceReference(kind: .pod, namespace: pod.namespace, name: pod.name)
                 ))
             }
@@ -279,37 +276,36 @@ public struct OverviewInsightsProjector: Sendable {
     }
 
     public func incidentTimelineItems(limit: Int = 8) -> [OverviewSignalItem] {
-        var critical: [OverviewSignalItem] = []
-        var warning: [OverviewSignalItem] = []
-
-        func append(_ item: OverviewSignalItem) {
-            switch item.severity {
-            case .critical:
-                if critical.count < limit { critical.append(item) }
-            case .warning, .info:
-                if warning.count < limit { warning.append(item) }
+        guard limit > 0 else { return [] }
+        // Events describe observations at a point in time. Current health
+        // comes only from the resource lists, even for an "Unhealthy" event.
+        var history: [OverviewSignalItem] = []
+        let relative = RelativeDateTimeFormatter()
+        relative.locale = Locale(identifier: language.rawValue)
+        relative.unitsStyle = .abbreviated
+        func age(of event: EventSummary) -> String {
+            guard let stamp = event.lastTimestamp?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty else {
+                return language.text(.history)
             }
+            guard let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains(".")).parse(stamp) else {
+                return stamp
+            }
+            return relative.localizedString(for: date, relativeTo: now)
         }
-
         for event in events where event.type.caseInsensitiveCompare("Warning") == .orderedSame {
-            // Every item here is a warning: once they fill the list, the rest
-            // of the events cannot change it.
-            if warning.count >= limit { break }
-            append(OverviewSignalItem(
+            history.append(OverviewSignalItem(
                 id: "timeline-event|\(event.id)",
                 title: event.reason + " • " + event.objectName,
                 detail: event.message,
-                badge: event.lastTimestamp?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Event",
-                severity: .warning,
+                badge: age(of: event),
+                severity: .info,
                 target: OverviewResourceReference(
-                    kind: .event,
-                    namespace: event.involvedNamespace,
-                    name: event.id
+                    kind: .event, namespace: event.involvedNamespace, name: event.id
                 )
             ))
+            if history.count == limit { break }
         }
-
-        return Array((critical + warning).prefix(limit))
+        return history
     }
 
     public func dependencyItems(limit: Int = 8) -> [OverviewDependencyItem] {
@@ -521,8 +517,13 @@ public struct OverviewInsightsProjector: Sendable {
         "completed"
     ])
 
-    private static let restartSignalThreshold = 3
     private static let certificateExpiryWarningWindow: TimeInterval = 14 * 24 * 60 * 60
+
+    private static func allContainersReady(_ text: String) -> Bool {
+        guard let slash = text.firstIndex(of: "/") else { return false }
+        let count = text[..<slash]
+        return !count.isEmpty && count == text[text.index(after: slash)...]
+    }
 
     private func readinessWarning(_ readyText: String) -> String? {
         let parts = readyText

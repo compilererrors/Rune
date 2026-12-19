@@ -1075,19 +1075,18 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(yamlSource.contains("idealWidth: RuneUILayoutMetrics.yamlEditorIdealWidth"))
     }
 
-    func testBulkSelectionBarsUseStableRegularAndCompactControlGroups() throws {
+    func testBulkSelectionBarKeepsOneStableControlGroup() throws {
         let source = try String(contentsOfFile: runeDesignComponentsPath, encoding: .utf8)
         let selectionBar = try functionBlock(
             named: "struct RuneBulkSelectionBar<Actions: View>: View {",
-            endingBefore: "private var selectionCountChip",
+            endingBefore: "private var selectedCountText",
             in: source
         )
-
-        XCTAssertTrue(selectionBar.contains("ViewThatFits(in: .horizontal)"))
-        XCTAssertTrue(selectionBar.contains("regularControls"))
-        XCTAssertTrue(selectionBar.contains("compactControls"))
-        XCTAssertTrue(selectionBar.contains("HStack(spacing: RuneSpacing.tight)"))
-        XCTAssertTrue(selectionBar.contains(".fixedSize(horizontal: true, vertical: false)"))
+        XCTAssertTrue(selectionBar.contains("RuneToolbarButtonGroup(isSelected: selectedCount > 0)"))
+        XCTAssertTrue(selectionBar.contains("RuneStableLabel(selectedCountText, reserving:"))
+        XCTAssertTrue(selectionBar.contains("Button(action: onClearSelection)"))
+        XCTAssertTrue(selectionBar.contains(".disabled(selectedCount == 0)"))
+        XCTAssertFalse(selectionBar.contains("ViewThatFits(in: .horizontal)"))
         XCTAssertFalse(selectionBar.contains("VStack(alignment: .leading"))
     }
 
@@ -2163,7 +2162,11 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(viewModelSource.contains("text(.writeHelmRollbackDryRunAccepted)"))
         XCTAssertTrue(rootViewSource.contains("viewModel.requestHelmRollback(revision: entry.revision)"))
         XCTAssertTrue(kubeClientSource.contains("dryRunRollbackDeploymentRollout"))
-        XCTAssertTrue(restClientSource.contains("dryRun: Bool = false"))
+        XCTAssertTrue(restClientSource.contains("func prepareDeploymentRollback("))
+        XCTAssertTrue(restClientSource.contains("func executeDeploymentRollback("))
+        XCTAssertTrue(restClientSource.contains("body: plan.patch"))
+        XCTAssertTrue(viewModelSource.contains("executeDeploymentRollback(plan, from: scope.kubeConfigSources, dryRun: true)"))
+        XCTAssertTrue(viewModelSource.contains("executeDeploymentRollback(plan, from: scope.kubeConfigSources, dryRun: false)"))
         XCTAssertTrue(restClientSource.contains("dryRun=All"))
     }
 
@@ -3452,8 +3455,10 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(authDoctorBlock.contains("Label(interfaceLanguage.text(.authDoctor), systemImage: \"stethoscope\")"))
         XCTAssertTrue(authDoctorBlock.contains("isAuthDoctorPanelExpanded.toggle()"))
         XCTAssertTrue(authDoctorBlock.contains("func authDoctorHeader(runLabel: String) -> some View"))
-        XCTAssertTrue(authDoctorBlock.contains("ScrollView(.horizontal, showsIndicators: false)"))
-        XCTAssertTrue(authDoctorBlock.contains(".frame(maxWidth: .infinity, minHeight: 32, alignment: .trailing)"))
+        XCTAssertFalse(authDoctorBlock.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertFalse(authDoctorBlock.contains("ScrollView(.horizontal"))
+        XCTAssertTrue(authDoctorBlock.contains("RuneCollapsingLabel(runLabel,"))
+        XCTAssertTrue(authDoctorBlock.contains("if showsDoctorMetrics { requestMetricsSummaryRow }"))
         XCTAssertTrue(authDoctorBlock.contains("var authDoctorDisclosureButton: some View"))
         XCTAssertTrue(authDoctorBlock.contains("RuneDisclosureRow("))
         XCTAssertTrue(authDoctorBlock.contains(".frame(minWidth: 154, alignment: .leading)"))

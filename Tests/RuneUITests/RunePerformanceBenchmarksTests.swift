@@ -1776,8 +1776,11 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
             }
             .joined(separator: "\n")
 
+        // A distinct document on each pass measures parsing instead of lookup.
+        var revision = 0
         measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) {
-            _ = YAMLLanguageService.analyze(manifest)
+            revision += 1
+            _ = YAMLLanguageService.analyze(manifest + "\n# revision \(revision)")
         }
 
         let started = ContinuousClock.now
@@ -2061,8 +2064,11 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
             }
             .joined(separator: "\n")
 
+        // A distinct document on each pass measures parsing instead of lookup.
+        var revision = 0
         measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) {
-            _ = YAMLLanguageService.analyze(manifest)
+            revision += 1
+            _ = YAMLLanguageService.analyze(manifest + "\n# revision \(revision)")
         }
 
         let started = ContinuousClock.now

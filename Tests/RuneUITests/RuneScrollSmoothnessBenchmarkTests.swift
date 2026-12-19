@@ -185,6 +185,7 @@ final class RuneScrollSmoothnessBenchmarkTests: XCTestCase {
         let hitchBudget = 0.02
         #endif
         for (name, stats) in [("pods", podStats), ("root pods", rootStats), ("events", eventStats), ("yaml", yamlStats)] {
+            RuneBenchmarkRecord.emit("scroll-" + name.replacingOccurrences(of: " ", with: "-"), samplesSeconds: stats.samples)
             XCTAssertLessThan(stats.p95, p95Budget, "KPI: \(name) scroll p95 frame cost \(stats.summary)")
             XCTAssertLessThanOrEqual(
                 Double(stats.hitches) / Double(stats.frames),

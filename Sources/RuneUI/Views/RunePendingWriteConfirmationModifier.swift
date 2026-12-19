@@ -83,14 +83,10 @@ struct RunePendingWriteConfirmationSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: RuneSpacing.sm) {
-                Image(systemName: isDestructive ? "exclamationmark.triangle.fill" : "checkmark.shield")
-                    .runeText(.title)
-                    .foregroundStyle(
-                        isDestructive
-                            ? RuneSemanticColorRole.danger.color(in: runeThemePalette)
-                            : RuneSemanticColorRole.info.color(in: runeThemePalette)
-                    )
-                    .frame(width: 28, height: 28)
+                RuneDialogSymbol(
+                    name: isDestructive ? "exclamationmark.triangle.fill" : "checkmark.shield",
+                    tint: (isDestructive ? RuneSemanticColorRole.danger : .info).color(in: runeThemePalette)
+                )
                 Text(title)
                     .runeInterfaceFont(relativeSize: 2, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)

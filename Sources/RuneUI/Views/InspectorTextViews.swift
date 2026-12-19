@@ -83,6 +83,20 @@ struct InspectorReadOnlyTextView: View {
     @RuneSetting(RuneSettingsKeys.terminalFontSize) private var appFontSize = RuneSettingsKeys.terminalFontSizeDefault
     @Environment(\.runeLanguage) private var language
 
+    @RuneSetting(RuneSettingsKeys.yamlShowsHiddenCharacters) private var yamlMarkers = false
+    @RuneSetting(RuneSettingsKeys.describeShowsHiddenCharacters) private var describeMarkers = false
+    @Environment(\.runeResolvedTheme) private var theme
+    @State private var visibleStyles = ManifestLineStyles()
+
+    private var lineStyle: ((String) -> AttributedString)? {
+        guard contentStyle == .yaml || contentStyle == .describe else { return nil }
+        let markers = contentStyle == .yaml ? yamlMarkers : describeMarkers
+        let palette = ManifestPalette.resolved(theme)
+        return { [visibleStyles, contentStyle] in
+            visibleStyles.render($0, style: contentStyle, palette: palette, markers: markers)
+        }
+    }
+
     private var shouldUseLargeTextSurface: Bool {
         usesLargeTextSurface || (allowsAutomaticLargeTextSurface && text.utf8.count > 250_000)
     }
@@ -108,7 +122,8 @@ struct InspectorReadOnlyTextView: View {
                         verticalContentInset: RuneUILayoutMetrics.inspectorDocumentVerticalInset,
                         showsLineNumbers: largeTextShowsLineNumbers,
                         fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize)),
-                        tintsLineLevels: tintsLogLevels
+                        tintsLineLevels: tintsLogLevels,
+                        lineStyle: lineStyle
                     )
                 } else if searchMatchRanges != nil {
                     ProgressView(language.text(.textPreparing))
@@ -126,7 +141,8 @@ struct InspectorReadOnlyTextView: View {
                         verticalContentInset: RuneUILayoutMetrics.inspectorDocumentVerticalInset,
                         showsLineNumbers: largeTextShowsLineNumbers,
                         fontSize: CGFloat(RuneSettingsKeys.clampedTerminalFontSize(appFontSize)),
-                        tintsLineLevels: tintsLogLevels
+                        tintsLineLevels: tintsLogLevels,
+                        lineStyle: lineStyle
                     )
                 }
             } else {
@@ -166,5 +182,71 @@ struct InspectorReadOnlyTextSurface: View {
                 contentStyle: contentStyle
             )
         }
+    }
+}
+
+/// Only decorate rows the virtualized viewer requests. Attributes leave the
+/// original characters and all UTF-16 offsets intact for selection and find.
+final class ManifestLineStyles {
+    private var recent: [String: (source: String, styled: AttributedString)] = [:]
+    private var lastPalette: ManifestPalette?
+    private var lastStyle: AppKitManifestTextView.ContentStyle?
+    private var lastMarkers = false
+
+    func render(
+        _ text: String, style: AppKitManifestTextView.ContentStyle, palette: ManifestPalette, markers: Bool
+    ) -> AttributedString {
+        if palette != lastPalette || style != lastStyle || markers != lastMarkers {
+            recent.removeAll(keepingCapacity: true)
+            lastPalette = palette
+            lastStyle = style
+            lastMarkers = markers
+        }
+        if let entry = recent[text], RuneTextGrowth.isSame(entry.source, text) { return entry.styled }
+        var result = AttributedString(text)
+        func paint(_ range: NSRange, _ color: NSColor) {
+            guard let span = Range(range, in: text),
+                  let start = AttributedString.Index(span.lowerBound, within: result),
+                  let end = AttributedString.Index(span.upperBound, within: result) else { return }
+            result[start..<end].foregroundColor = Color(nsColor: color)
+        }
+        if style == .yaml, text.utf8.count <= 32_768 {
+            for span in YAMLLanguageService.highlights(in: text) {
+                paint(span.range, palette.color(for: span.kind))
+            }
+        } else if style == .describe, let colon = text.firstIndex(of: ":") {
+            let offset = colon.utf16Offset(in: text)
+            let section = text[text.index(after: colon)...].allSatisfy(\.isWhitespace)
+            paint(NSRange(location: 0, length: offset), section ? palette.describeSection : palette.describeKey)
+            paint(NSRange(location: offset, length: 1), palette.describeColon)
+        }
+        if markers {
+            var start: AttributedString.Index?
+            for index in result.characters.indices {
+                if result.characters[index].isWhitespace {
+                    if start == nil { start = index }
+                } else if let lower = start {
+                    result[lower..<index].underlineStyle = Text.LineStyle(pattern: .dot, color: Color(nsColor: palette.comment))
+                    start = nil
+                }
+            }
+            if let start { result[start..<result.endIndex].underlineStyle = Text.LineStyle(pattern: .dot, color: Color(nsColor: palette.comment)) }
+        }
+        if recent.count >= 512 { recent.removeAll(keepingCapacity: true) }
+        if text.utf8.count <= 4096 { recent[text] = (text, result) }
+        return result
+    }
+}
+
+/// Retain just the current document for the lifetime of its inspector.
+/// Identical contents share a result across search, selection and toolbar updates.
+final class ManifestDisplayMemo<Value> {
+    private var last: (source: String, result: Value)?
+
+    func value(for source: String, transform: (String) -> Value) -> Value {
+        if let last, RuneTextGrowth.isSame(last.source, source) { return last.result }
+        let result = transform(source)
+        last = (source, result)
+        return result
     }
 }

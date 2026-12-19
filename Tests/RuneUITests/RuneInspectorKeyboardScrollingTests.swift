@@ -9,6 +9,34 @@ import XCTest
 /// key monitor, Rune's pane focus and the responder chain all take part.
 @MainActor
 final class RuneInspectorKeyboardScrollingTests: XCTestCase {
+    func testSideButtonsReachHistoryThroughTheWorkspaceMonitor() async throws {
+        let harness = try await Harness(initialYAMLInlineEditing: false)
+        defer { harness.close() }
+        let model = harness.viewModel
+        model.setSection(.overview)
+        try await harness.settle()
+        XCTAssertTrue(model.canNavigateBack)
+        func click(_ button: Int64) throws {
+            for type in [NSEvent.EventType.otherMouseDown, .otherMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: harness.inspectorHeaderPoint, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: harness.window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+                let raw = try XCTUnwrap(event.cgEvent)
+                raw.setIntegerValueField(.mouseEventButtonNumber, value: button)
+                let click = try XCTUnwrap(NSEvent(cgEvent: raw))
+                XCTAssertEqual(click.buttonNumber, Int(button))
+                XCTAssertEqual(click.windowNumber, harness.window.windowNumber)
+                NSApp.sendEvent(click)
+            }
+        }
+        try click(3)
+        XCTAssertEqual(model.state.selectedSection, .workloads)
+        try click(4)
+        XCTAssertEqual(model.state.selectedSection, .overview)
+    }
+
     func testClickInInspectorThenKeysScrollTheYAMLDocument() async throws {
         let harness = try await Harness(initialYAMLInlineEditing: false)
         defer { harness.close() }

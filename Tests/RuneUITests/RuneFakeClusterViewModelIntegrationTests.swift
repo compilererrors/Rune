@@ -1293,6 +1293,17 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
             }
         }
 
+        let rollbackRequests = harness.server.requests().prefix { request in
+            !request.requestLine.hasPrefix("PATCH /apis/apps/v1/namespaces/alpha-zone/deployments/orbit-lens HTTP")
+        }
+        XCTAssertEqual(rollbackRequests.filter {
+            $0.requestLine.hasPrefix("GET /apis/apps/v1/namespaces/alpha-zone/replicasets")
+        }.count, 1)
+        let patches = harness.server.requests().filter {
+            $0.requestLine.hasPrefix("PATCH /apis/apps/v1/namespaces/alpha-zone/deployments/orbit-lens")
+        }
+        let reviewed = try XCTUnwrap(patches.first?.body)
+        XCTAssertTrue(patches.allSatisfy { $0.body == reviewed })
         let requestLines = harness.server.requestLines()
         XCTAssertTrue(requestLines.contains { $0.hasPrefix("PATCH /apis/apps/v1/namespaces/alpha-zone/deployments/orbit-lens?dryRun=All") })
         XCTAssertTrue(requestLines.contains { $0.hasPrefix("PATCH /apis/apps/v1/namespaces/alpha-zone/deployments/orbit-lens ") })
@@ -1360,6 +1371,41 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         let requestLines = harness.server.requestLines()
         XCTAssertTrue(requestLines.contains { $0.hasPrefix("PATCH /apis/apps/v1/namespaces/alpha-zone/deployments/ember-gate?dryRun=All") })
         XCTAssertTrue(requestLines.contains { $0.hasPrefix("PATCH /apis/apps/v1/namespaces/alpha-zone/deployments/ember-gate ") })
+    }
+
+    /// Each refresh once wrote the selected Deployment's count into the
+    /// replica field: over a number being dialled in, and under a StatefulSet.
+    func testARefreshLeavesTheReplicaFieldAlone() async throws {
+        let harness = try await makeHarness()
+        defer { harness.cleanup() }
+        try await harness.viewModel.reloadContexts()
+        harness.viewModel.setSection(.workloads)
+        harness.viewModel.setWorkloadKind(.deployment)
+        try await waitUntil { harness.state.deployments.count == 2 && !harness.state.isLoading }
+        let deployment = try XCTUnwrap(harness.state.deployments.first { $0.name == "orbit-lens" })
+        harness.viewModel.selectDeployment(deployment)
+
+        func refresh(_ resource: String) async throws {
+            harness.server.resetRequestLines()
+            harness.viewModel.refreshCurrentView(debounced: false)
+            try await waitUntil {
+                harness.server.requestLines().contains { $0.contains("/namespaces/alpha-zone/\(resource)") }
+                    && !harness.state.isLoading
+            }
+        }
+
+        harness.viewModel.scaleReplicaInput = deployment.desiredReplicas + 5
+        try await refresh("deployments")
+        XCTAssertEqual(harness.viewModel.scaleReplicaInput, deployment.desiredReplicas + 5)
+
+        harness.viewModel.setWorkloadKind(.statefulSet)
+        try await waitUntil { harness.state.statefulSets.count == 1 && !harness.state.isLoading }
+        harness.viewModel.selectStatefulSet(try XCTUnwrap(harness.state.statefulSets.first))
+        XCTAssertEqual(harness.viewModel.scaleReplicaInput, 2)
+        harness.viewModel.scaleReplicaInput = 6
+        try await refresh("statefulsets")
+        XCTAssertEqual(harness.state.selectedDeployment?.name, "orbit-lens", "a Deployment is still selected underneath")
+        XCTAssertEqual(harness.viewModel.scaleReplicaInput, 6)
     }
 
     func testScaleAndRolloutRestartAuditAgainstFakeCluster() async throws {

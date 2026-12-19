@@ -55,23 +55,16 @@ extension RuneRootView {
                 sidebar: AnyView(
                     sidebar
                         .runeAppKitFrameReporter("sidebar")
-                        .overlay(alignment: .trailing) {
-                            splitColumnResizeHandle
-                                .offset(x: 7)
-                        }
                 ),
                 content: AnyView(
                     contentPane
                         .runeAppKitFrameReporter("content")
-                        .overlay(alignment: .trailing) {
-                            splitColumnResizeHandle
-                                .offset(x: 7)
-                        }
                 ),
                 detail: AnyView(
                     detailPane
                         .runeAppKitFrameReporter("detail")
                 ),
+                showsHandles: showSplitResizeHandles,
                 sidebarVisible: viewModel.isSidebarVisible,
                 detailVisible: viewModel.isDetailPaneVisible,
                 sidebarWidth: resolvedSidebarWidth,

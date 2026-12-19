@@ -852,6 +852,10 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case readOnlyBadge
     case readWriteBadge
     case refreshInspector
+    case showHiddenCharacters
+    case lastContainerTermination
+    case terminationNotReported
+    case resizePanelHelp
     case resizeGripHelp
     case resizeGripLabel
     case resourceListControls
@@ -1990,6 +1994,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case writeConfirmScale
     case writeConfirmServerDryRunHeading
     case writeControllerRollbackDryRunUnavailable
+    case writeApplyManifestKeepsOtherFields
     case writeDiffTruncated
     case writeDryRunBlocked
     case writeDryRunChecking

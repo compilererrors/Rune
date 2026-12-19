@@ -80,6 +80,8 @@ fast_kpi_filters=(
   "RuneScrollSmoothnessBenchmarkTests/testScrollingLargeTablesAndDocumentsStaysInsideFrameBudgetKPI"
   "ScrollerReachTests/testScrollingALogKeepsScrollerTrackingStillKPI"
   "ExecCredentialQualityGateTests/testWatchRenewalAfterHTTP401ReconnectsWithinKPI"
+  "LogFollowSlowNodeKPITests/testFollowingALogOnASlowNodeShowsTheFirstLinesWhenTheNodeAnswersKPI"
+  "LogFollowSlowNodeKPITests/testFirstReadOnASlowNodeIsNotHeldBackByAnotherLogsFailedReadsKPI"
   "RuneResourceTableScaleBenchmarkTests/testLargePodTableMountFilterAndLiveResizeBenchmarkKPI"
   "RunePerformanceBenchmarksTests/testColdStartLaunchShellInitialMountKPI"
   "RunePerformanceBenchmarksTests/testFakeRESTRapidViewSwitchBenchmarkKPI"
@@ -95,6 +97,12 @@ fast_kpi_filters=(
   "RuneLiveScrollActivityTests/testCancelledWaiterReturnsWhileScrollingContinues"
   "RunePerformanceBenchmarksTests/testLargeLogInspectorInitialMountBenchmarkKPI"
   "RunePerformanceBenchmarksTests/testLogSearchBenchmarkKPI"
+  "RuneMouseHistoryTests/testHistoryRoundTripKPI"
+  "InspectorOverviewKPITests/testFreshHealthHistoryAndRestartRankingKPI"
+  "InspectorOverviewKPITests/testManagedFieldsAndVisibleDiagnosticsKPI"
+  "InspectorOverviewKPITests/testHighlightWithHiddenCharacterToggleKPI"
+  "SnapshotRefreshFreshnessTests/testRefreshingTheOverviewAsksForPodStatusesAndEventsAgain"
+  "SnapshotRefreshFreshnessTests/testRemovedPodDoesNotTriggerInspectorReadsOrRepeatedListing"
 )
 
 # Auth, cloud import, REST metrics, idle cost, memory and the remaining
@@ -146,11 +154,48 @@ full_only_kpi_filters=(
   "LogStreamKPITests/testSlowestAllowedRegexEndsInTimeKPI"
   "ResourceLogLineToolsTests/testFiftyMegabyteLogFiltersByQueryRegexAndLevelBenchmarkKPI"
   "RunePerformanceBenchmarksTests/testCommandPaletteGlobalSearchAndAliasBenchmarkKPI"
+  "InspectorOverviewKPITests/testPodAndEventDecodingKPI"
+  "OverviewInsightsMemoTests/testWhatTheOverviewAsksPerUpdateStaysCheapForALargeCluster"
+  "RelatedEventsTests/testAskingForRelatedEventsOfALongListStaysCheap"
+  "ResourceTableUnchangedUpdateCostTests/testAnUpdateThatChangesNothingStaysCheapWithFiveThousandPods"
+  "TerminalPodLookupTests/testWhatTheTerminalAsksPerUpdateStaysCheapWithFiveThousandPods"
+  "VisibleListProjectionTests/testSortingManyEventsByLastSeenStaysFast"
+  "VisibleListProjectionTests/testSortingManyEventsByTypeStaysFast"
+  "LogFollowPollPipelineTests/testAReadWithFiftyNewLinesLandsWithinACoupleOfFrames"
+  "RuneInspectorKeyboardScrollingTests/testSideButtonsReachHistoryThroughTheWorkspaceMonitor"
+  "SnapshotRefreshFreshnessTests/testEventChecksAnOldListBeforeOpeningPodDetails"
+  "SnapshotRefreshFreshnessTests/testEmptyListsWinOverOldNonemptyOverview"
+  "SnapshotRefreshFreshnessTests/testRefreshingEventsAsksTheServerEveryTime"
 )
+
+# Each test still runs in a fresh process. Compile once, outside its timing,
+# and discover benchmarks from this exact configuration's XCTest inventory.
+test_home="$(mktemp -d "${TMPDIR:-/tmp}/rune-kpis.XXXXXXXX")"
+trap 'rm -rf -- "$test_home"' EXIT
+export HOME="$test_home" CFFIXED_USER_HOME="$test_home"
+export KUBECONFIG="$test_home/config" RUNE_ISOLATED_KUBECONFIG="$test_home/config"
+export RUNE_DISABLE_DEFAULT_KUBECONFIG_DISCOVERY=1 RUNE_DISABLE_BOOKMARKED_KUBECONFIGS=1
+printf 'apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n' > "$KUBECONFIG"
+inventory="$RESULTS_DIR/tests.txt"
+(cd "$REPO_ROOT" && swift test -c "$CONFIGURATION" list) > "$inventory"
 
 kpi_filters=("${fast_kpi_filters[@]}")
 if [[ "$KPI_TIER" == "full" ]]; then
   kpi_filters+=("${full_only_kpi_filters[@]}")
+  discovered=0
+  while IFS= read -r test_id; do
+    filter="${test_id##*.}"
+    if [[ "$filter" =~ ^[[:alnum:]_]+Tests/test[[:alnum:]_]*(KPI|Benchmark)[[:alnum:]_]*$ ]]; then
+      discovered=$((discovered + 1))
+      if [[ " ${kpi_filters[*]} " != *" $filter "* ]]; then
+        kpi_filters+=("$filter")
+      fi
+    fi
+  done < "$inventory"
+  if (( discovered == 0 )); then
+    echo "No XCTest benchmarks discovered in the test inventory." >&2
+    exit 1
+  fi
 fi
 
 printf "run\tfilter\tstatus\telapsed_seconds\n" > "$RESULTS_FILE"
@@ -161,17 +206,14 @@ for run in $(seq 1 "$RUNS"); do
     safe_name="$(printf "%s" "$filter" | tr -c 'A-Za-z0-9._-' '_')"
     log_file="$RESULTS_DIR/run-${run}-${safe_name}.log"
     start_seconds="$(date +%s)"
-    swift_args=(test --filter "$filter")
-    if [[ "$CONFIGURATION" == "release" ]]; then
-      swift_args=(test -c release --filter "$filter")
-    fi
+    swift_args=(test -c "$CONFIGURATION" --skip-build --filter "(^|[.])${filter}$")
 
     echo "== Selected KPI $filter · run $run/$RUNS · $CONFIGURATION =="
     if (
       cd "$REPO_ROOT"
       swift "${swift_args[@]}"
     ) 2>&1 | tee "$log_file" &&
-      awk '/^Test Case .* passed \(/ { passed = 1 } END { exit !passed }' "$log_file"; then
+      awk '/^Test Case .* passed \(/ { passed++ } END { exit passed != 1 }' "$log_file"; then
       status="pass"
     else
       echo "Selected check failed or did not run successfully: $filter" >&2

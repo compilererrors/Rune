@@ -155,6 +155,14 @@ extension RuneRootView {
                 }
             }
             .toolbarBackground(.visible, for: .windowToolbar)
+            .sheet(isPresented: $viewModel.isAuthDoctorSheetPresented, onDismiss: {
+                if let action = pendingDoctorDestination {
+                    pendingDoctorDestination = nil
+                    performAuthDoctorEntryAction(action)
+                }
+            }) {
+                authDoctorSheet
+            }
             .sheet(isPresented: commandPalettePresentedBinding) {
                 CommandPaletteView(viewModel: viewModel)
             }

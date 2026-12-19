@@ -113,6 +113,37 @@ extension RuneRootView {
             && overviewCardSelectionIndex == index
     }
 
+    var overviewRestarts: some View {
+        let pods = viewModel.restartedOverviewPods
+        return VStack(alignment: .leading, spacing: RuneSpacing.xs) {
+            RuneDisclosureRow(
+                interfaceLanguage.text(.restarts), isExpanded: showsRestartedPods,
+                action: { showsRestartedPods.toggle() }
+            ) {
+                Label(interfaceLanguage.text(.restarts), systemImage: "arrow.clockwise")
+                    .runeText(.microEmphasis)
+                RuneHeaderCapsule(interfaceLanguage.text(.overviewPodTotal, count: pods.count), role: .value)
+            }
+            if showsRestartedPods {
+                LazyVStack(alignment: .leading, spacing: RuneSpacing.xs) {
+                    ForEach(pods) { pod in
+                        HStack(spacing: RuneSpacing.xs) {
+                            RuneFactLink(pod.id, help: pod.id) {
+                                podInspectorTab = .overview
+                                viewModel.openOverviewReference(.init(kind: .pod, namespace: pod.namespace, name: pod.name))
+                            }
+                            Spacer(minLength: 0)
+                            if let reason = pod.containerRestarts?.first?.reason, pod.containerRestarts?.count == 1 {
+                                Text(reason).runeText(.code).foregroundStyle(.runeSecondary)
+                            }
+                            RuneHeaderCapsule(String(pod.totalRestarts), role: .value)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     var overviewPane: some View {
         // Another cluster's overview starts at the top, so its first panels are in view.
         ScrollViewReader { proxy in
@@ -147,6 +178,7 @@ extension RuneRootView {
 
                     if !simpleMode {
                         OverviewClusterSignalsPanelView(
+                            freshness: viewModel.state.snapshotFreshness.status,
                             unhealthy: viewModel.overviewUnhealthyItems,
                             gitOpsRollups: viewModel.overviewGitOpsRollupItems,
                             incidents: viewModel.overviewIncidentTimelineItems,
@@ -178,6 +210,10 @@ extension RuneRootView {
                             healthBadge(label: "Pending", value: podStatusCount("pending"), tone: .warning)
                             healthBadge(label: "Failed", value: podStatusCount("failed"), tone: .danger)
                             healthBadge(label: interfaceLanguage.text(.overviewPodHealthOther), value: max(0, viewModel.state.overviewPods.count - podStatusCount("running") - podStatusCount("pending") - podStatusCount("failed")), tone: .neutral)
+                        }
+                        if !viewModel.restartedOverviewPods.isEmpty {
+                            Divider()
+                            overviewRestarts
                         }
                     }
                     .runePanelCard()

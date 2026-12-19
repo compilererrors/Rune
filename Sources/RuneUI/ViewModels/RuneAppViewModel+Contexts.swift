@@ -284,6 +284,8 @@ extension RuneAppViewModel {
     }
 
     private func invalidateClusterCachesForKubeConfigScopeChange() {
+        scaleReplicaDraft = nil
+        pendingYAMLVersionChange = nil
         overviewPrefetchTask?.cancel()
         overviewPrefetchTask = nil
         invalidateContextOverviewPrefetch()

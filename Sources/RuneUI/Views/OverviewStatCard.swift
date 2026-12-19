@@ -13,6 +13,7 @@ struct OverviewStatCard: View {
     let showsHoverHelp: Bool
     let onOpen: () -> Void
 
+    @State private var hovering = false
     @Environment(\.runeResolvedTheme) private var resolvedTheme
     @Environment(\.runeLanguage) private var language
 
@@ -46,6 +47,11 @@ struct OverviewStatCard: View {
                         .foregroundStyle(tint)
                         .frame(height: RuneGlyphSize.track, alignment: .center)
                     Spacer()
+                    Image(systemName: "chevron.right")
+                        .runeText(.microEmphasis)
+                        .foregroundStyle(.runeSecondary)
+                        .opacity(hovering || isKeyboardFocused ? 1 : 0.45)
+                        .accessibilityHidden(true)
                 }
 
                 countContent
@@ -69,12 +75,13 @@ struct OverviewStatCard: View {
                     style: .continuous
                 )
                 .stroke(
-                    isKeyboardFocused ? Color.accentColor.opacity(0.8) : Color.clear,
+                    isKeyboardFocused ? Color.accentColor.opacity(0.8) : hovering ? tint.opacity(0.55) : Color.clear,
                     lineWidth: 1.5
                 )
             }
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .runeHelp(help ?? openHelpText, enabled: showsHoverHelp)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

@@ -9,6 +9,10 @@ import RuneCore
 @MainActor
 public final class ResourceStore {
     public struct NamespacedSnapshot: Sendable {
+        // An empty API response is authoritative. A section that never
+        // requested this family may still use the warm overview.
+        public var hasLoadedPods = false
+        public var hasLoadedEvents = false
         public var pods: [PodSummary]
         public var deployments: [DeploymentSummary]
         public var statefulSets: [ClusterResourceSummary]
@@ -77,10 +81,15 @@ public final class ResourceStore {
         configMaps: [ClusterResourceSummary],
         secrets: [ClusterResourceSummary],
         serviceAccounts: [ClusterResourceSummary],
-        events: [EventSummary]
+        events: [EventSummary],
+        loadedPods: Bool = false,
+        loadedEvents: Bool = false
     ) {
         let cacheKey = key(context: context, namespace: namespace)
+        let previous = snapshotsByContextAndNamespace[cacheKey]
         snapshotsByContextAndNamespace[cacheKey] = NamespacedSnapshot(
+            hasLoadedPods: loadedPods || !pods.isEmpty || previous?.hasLoadedPods == true,
+            hasLoadedEvents: loadedEvents || !events.isEmpty || previous?.hasLoadedEvents == true,
             pods: pods,
             deployments: deployments,
             statefulSets: statefulSets,

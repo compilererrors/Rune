@@ -46,6 +46,44 @@ struct RuneRootKeyboardPaneNavigation {
     }
 }
 
+/// AppKit numbers the wheel click 2 and the two thumb buttons 3 and 4.
+/// A discrete swipe is a separate gesture. Scroll-wheel deltas always belong
+/// to the view under the pointer, including wide tables and text editors.
+@MainActor
+final class RuneMouseHistory {
+    private var consumed = Set<Int>()
+
+    func handle(
+        _ event: NSEvent, workspace: Int?, keyWindow: Int?, blocked: Bool,
+        perform: (RuneKeyBindingAction) -> Bool
+    ) -> Bool {
+        if event.type == .otherMouseUp { return consumed.remove(event.buttonNumber) != nil }
+        if event.type == .otherMouseDragged { return consumed.contains(event.buttonNumber) }
+        guard event.type == .otherMouseDown || event.type == .swipe else { return false }
+        if event.type == .otherMouseDown { consumed.remove(event.buttonNumber) }
+        guard !blocked, let workspace, keyWindow == nil || workspace == keyWindow,
+              RuneRootKeyboardWindowScope.owns(
+                  eventWindowNumber: event.windowNumber, workspaceWindowNumber: workspace, keyWindowNumber: keyWindow
+              ),
+              event.modifierFlags.intersection([.command, .option, .control, .shift, .function]).isEmpty
+        else { return false }
+
+        if event.type == .swipe {
+            guard abs(event.deltaX) > abs(event.deltaY) else { return false }
+            return perform(event.deltaX > 0 ? .historyBack : .historyForward)
+        }
+        let action: RuneKeyBindingAction
+        switch event.buttonNumber {
+        case 3: action = .historyBack
+        case 4: action = .historyForward
+        default: return false
+        }
+        guard perform(action) else { return false }
+        consumed.insert(event.buttonNumber)
+        return true
+    }
+}
+
 struct RuneRootKeyboardWindowScope {
     static func owns(
         eventWindowNumber: Int,

@@ -58,6 +58,25 @@ final class AppKitTripleSplitWindowResizeTests: XCTestCase {
         AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = originalMouseState
     }
 
+    func testBothDividerHandlesMatchTheNativeDragAreas() async throws {
+        let model = Model(sidebarWidth: 280, detailWidth: 520)
+        let (window, split) = try await mount(model, width: 1500)
+        defer { RuneTestWindow.close(window) }
+        let areas = split.trackingAreas.filter { $0.owner is RunePanelGrip }
+        XCTAssertEqual(areas.count, 2)
+        for area in areas {
+            let grip = try XCTUnwrap(area.owner as? RunePanelGrip)
+            XCTAssertTrue(grip.responds(to: #selector(NSResponder.mouseEntered(with:))))
+            XCTAssertTrue(grip.responds(to: #selector(NSResponder.mouseExited(with:))))
+        }
+        for pane in split.arrangedSubviews.dropLast() {
+            let center = pane.frame.maxX + split.dividerThickness / 2
+            XCTAssertTrue(areas.contains {
+                $0.rect.midX == center && $0.rect.width == RuneResizeGripMetrics.hitHeight && $0.rect.height == split.bounds.height
+            })
+        }
+    }
+
     func testResizingTheWindowKeepsTheSavedWidths() async throws {
         let model = Model(sidebarWidth: 280, detailWidth: 520)
         let (window, split) = try await mount(model, width: 1500)

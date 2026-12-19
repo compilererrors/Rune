@@ -970,6 +970,21 @@ struct RuneAdaptiveFormRow<Content: View>: View {
     }
 }
 
+/// One icon treatment for the heading of a task or a confirmation.
+struct RuneDialogSymbol: View {
+    let name: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.system(size: RuneGlyphSize.dialog, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 36, height: 36)
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: RuneRadius.card, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 /// Consistent bottom action area for custom macOS sheets. Actions remain
 /// right-aligned, use regular controls, and are separated from body content.
 struct RuneDialogActionBar<Actions: View>: View {

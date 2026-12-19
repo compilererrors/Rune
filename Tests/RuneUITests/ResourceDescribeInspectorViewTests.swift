@@ -16,9 +16,63 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         XCTAssertFalse(source.contains("struct DescribeReadOnlyTextView"))
     }
 
+    func testVirtualStylesPreserveTextAndToggleWithoutChangingSearchOffsets() {
+        let styles = ManifestLineStyles()
+        let palette = ManifestPalette.resolved(RuneAppearanceTheme.native.resolvedTheme)
+        let line = "  🚀: \tvalue"
+        for style in [AppKitManifestTextView.ContentStyle.yaml, .describe] {
+            let plain = styles.render(line, style: style, palette: palette, markers: false)
+            let marked = styles.render(line, style: style, palette: palette, markers: true)
+            XCTAssertTrue(String(marked.characters).utf8.elementsEqual(line.utf8))
+            XCTAssertNotEqual(plain, marked)
+            XCTAssertGreaterThan(plain.runs.count, 1)
+            XCTAssertEqual(plain, styles.render(line, style: style, palette: palette, markers: false))
+        }
+    }
+
+    func testDisplayFiltersPreserveUserDataAndWindowsLineEndings() {
+        let yaml = "metadata:\r\n  annotations:\r\n    managedFields: keep\r\n  managedFields: []\r\ndata:\r\n  managedFields: value"
+        let filtered = KubernetesManagedFieldsDisplayFilter.removingManagedFields(from: yaml)
+        XCTAssertEqual(filtered.text, yaml.replacingOccurrences(of: "  managedFields: []\r\n", with: ""))
+        let describe = "Data:\r\n  Managed Fields:\r\n    kept\r\nManaged Fields:\r\n  removed\r\nStatus: Ready"
+        XCTAssertEqual(DescribeManagedFieldsDisplayFilter.removingManagedFields(from: describe).text,
+                       describe.replacingOccurrences(of: "\r\nManaged Fields:\r\n  removed", with: ""))
+    }
+
+    func testDiagnosticPositionsAcrossHiddenBlocksAndMixedLineBreaks() {
+        let source = "metadata:\r\n  managedFields: []\n  name: 🚀\r\n---\nmetadata:\n  managedFields:\n  - item: 🚀\r\nspec: ok"
+        let output = KubernetesManagedFieldsDisplayFilter.removingManagedFields(from: source)
+        XCTAssertEqual(output.text, "metadata:\r\n  name: 🚀\r\n---\nmetadata:\nspec: ok")
+        let markers = [(1, "metadata"), (2, "managedFields"), (3, "name"), (7, "item"), (8, "ok")]
+        let issues = markers.map { line, token in
+            let range = (source as NSString).range(of: token)
+            return YAMLValidationIssue(source: .syntax, severity: .error, message: token, line: line, column: 1,
+                                       range: YAMLValidationRange(location: range.location, length: range.length))
+        }
+        let visible = output.mapIssues(issues)
+        XCTAssertEqual(visible.compactMap(\.line), [1, 2, 5])
+        for issue in visible {
+            XCTAssertEqual(issue.range?.location, (output.text as NSString).range(of: issue.message).location)
+        }
+    }
+
+    func testDisplayProjectionOnlyRunsOnExactDocumentChange() {
+        let memo = ManifestDisplayMemo<Int>()
+        var calls = 0
+        for line in ["é", "é", "e\u{301}", "e\u{301}"] {
+            let length = memo.value(for: line) { text in
+                calls += 1
+                return text.utf16.count
+            }
+            XCTAssertEqual(length, line.utf16.count)
+        }
+        XCTAssertEqual(calls, 2)
+    }
+
     func testDescribeOutputHighlightsKubectlDescribeKeys() async throws {
         let describeText = """
         Name: api-0
+        🚀: example
         Namespace: default
         Containers:
           api:
@@ -44,6 +98,10 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
         let valueColor = textView.textStorage?.attribute(.foregroundColor, at: valueRange.location, effectiveRange: nil) as? NSColor
         let sectionColor = textView.textStorage?.attribute(.foregroundColor, at: sectionRange.location, effectiveRange: nil) as? NSColor
 
+        let emoji = source.range(of: "🚀:")
+        let colon = source.range(of: "Name:").location + 4
+        XCTAssertEqual(textView.textStorage?.attribute(.foregroundColor, at: NSMaxRange(emoji) - 1, effectiveRange: nil) as? NSColor,
+                       textView.textStorage?.attribute(.foregroundColor, at: colon, effectiveRange: nil) as? NSColor)
         XCTAssertNotNil(keyColor)
         XCTAssertNotEqual(keyColor, valueColor, "Describe keys should be visually distinct from values, matching the k9s-style key/value scan pattern.")
         XCTAssertNotEqual(sectionColor, valueColor, "Describe section headers should stand out from plain values.")
@@ -1142,6 +1200,48 @@ final class ResourceDescribeInspectorViewTests: XCTestCase {
             ceil(twoDigitMetrics.leadingPadding + twoDigitMetrics.numberColumnWidth + twoDigitMetrics.trailingPadding),
             accuracy: 0.001
         )
+    }
+
+    func testViewportOnlyStylesNewLinesUnlessBothEdgesMoveOut() {
+        let previous = NSRange(location: 100, length: 200)
+        func entering(_ start: Int, _ length: Int) -> NSRange {
+            ManifestViewport.enteringRange(previous: previous, next: NSRange(location: start, length: length))
+        }
+        XCTAssertEqual(entering(110, 200), NSRange(location: 300, length: 10))
+        XCTAssertEqual(entering(70, 200), NSRange(location: 70, length: 30))
+        XCTAssertEqual(entering(110, 100).length, 0)
+        XCTAssertEqual(entering(0, 400), NSRange(location: 0, length: 400))
+        XCTAssertEqual(entering(400, 180), NSRange(location: 400, length: 180))
+    }
+
+    func testDeepScrollingRestylesYAMLAndDescribeWithoutChangingTextOrSelection() async throws {
+        for style in [AppKitManifestTextView.ContentStyle.yaml, .describe] {
+            let text = (0..<5000).map { "field\($0): value" }.joined(separator: "\n")
+            let host = NSHostingController(rootView: AppKitManifestTextView(
+                text: .constant(text), isEditable: style == .yaml, contentStyle: style, showsLineNumbers: style == .yaml
+            ).frame(width: 520, height: 300))
+            let window = NSWindow(contentViewController: host)
+            window.makeKeyAndOrderFront(nil)
+            defer { RuneTestWindow.close(window) }
+            try await settle(window: window)
+            let scroll = try XCTUnwrap(findTextScrollView(in: host.view))
+            let editor = try XCTUnwrap(scroll.documentView as? NSTextView)
+            let storage = try XCTUnwrap(editor.textStorage)
+            let target = (text as NSString).range(of: "field4800")
+            let first = try XCTUnwrap(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+            editor.setSelectedRange(target)
+            editor.scrollRangeToVisible(target)
+            try await settle(window: window)
+            XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0)
+            XCTAssertEqual(storage.attribute(.foregroundColor, at: target.location, effectiveRange: nil) as? NSColor, first)
+            let key = style == .yaml ? RuneSettingsKeys.yamlShowsHiddenCharacters : RuneSettingsKeys.describeShowsHiddenCharacters
+            let previous = UserDefaults.standard.object(forKey: key)
+            defer { UserDefaults.standard.set(previous, forKey: key) }
+            UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: key), forKey: key)
+            try await settle(window: window)
+            XCTAssertEqual(editor.selectedRange(), target)
+            XCTAssertEqual(editor.string, text)
+        }
     }
 
     func testAppKitYAMLTextViewReservesIntegratedLineNumberGutter() async throws {

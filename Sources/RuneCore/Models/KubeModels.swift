@@ -351,6 +351,25 @@ public enum KubeResourceKind: String, CaseIterable, Codable, Sendable, Identifia
     }
 }
 
+/// Kubernetes reports a cumulative count and at most one previous termination per container.
+public struct ContainerRestart: Hashable, Codable, Sendable {
+    public let container: String
+    public let count: Int
+    public let reason: String?
+    public let exitCode: Int?
+    public let signal: Int?
+    public let finishedAt: String?
+
+    public init(container: String, count: Int, reason: String?, exitCode: Int?, signal: Int? = nil, finishedAt: String? = nil) {
+        self.container = container
+        self.count = count
+        self.reason = reason
+        self.exitCode = exitCode
+        self.signal = signal
+        self.finishedAt = finishedAt
+    }
+}
+
 public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
     public let name: String
     public let namespace: String
@@ -358,8 +377,11 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
     public let status: String
     /// kubectl-style STATUS when it differs from the phase (e.g. `CrashLoopBackOff`, `Init:0/2`).
     public let statusReason: String?
+    public let uid: String?
+    public let readyCondition: Bool?
     /// Total restarts Rune shows in the workloads table (sum of container restart counts).
     public let totalRestarts: Int
+    public let containerRestarts: [ContainerRestart]?
     /// Human-readable age from `metadata.creationTimestamp` (e.g. `5d`, `3h`).
     public let ageDescription: String
     /// Live CPU/memory strings when metrics are available for this row; otherwise nil and the UI shows an em dash.
@@ -389,13 +411,19 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
     public let ownerReferencesLine: String?
     /// The pod's `kubectl.kubernetes.io/default-container` annotation; optional for backward-compatible decoded snapshots.
     public let defaultContainerName: String?
+    /// For a static pod, the UID its kubelet knows it by
+    /// (`kubernetes.io/config.mirror`). The API server gives the pod another.
+    public let staticPodUID: String?
 
     public init(
         name: String,
         namespace: String,
         status: String,
         statusReason: String? = nil,
+        uid: String? = nil,
+        readyCondition: Bool? = nil,
         totalRestarts: Int = 0,
+        containerRestarts: [ContainerRestart]? = nil,
         ageDescription: String = "—",
         cpuUsage: String? = nil,
         memoryUsage: String? = nil,
@@ -410,13 +438,17 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
         labels: [String: String] = [:],
         containerImagesLine: String? = nil,
         ownerReferencesLine: String? = nil,
-        defaultContainerName: String? = nil
+        defaultContainerName: String? = nil,
+        staticPodUID: String? = nil
     ) {
         self.name = name
         self.namespace = namespace
         self.status = status
         self.statusReason = statusReason
+        self.uid = uid
+        self.readyCondition = readyCondition
         self.totalRestarts = totalRestarts
+        self.containerRestarts = containerRestarts
         self.ageDescription = ageDescription
         self.cpuUsage = cpuUsage
         self.memoryUsage = memoryUsage
@@ -432,6 +464,13 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
         self.containerImagesLine = containerImagesLine
         self.ownerReferencesLine = ownerReferencesLine
         self.defaultContainerName = defaultContainerName
+        self.staticPodUID = staticPodUID
+    }
+
+    /// Whether an event about `involvedUID` is about this pod. The kubelet
+    /// reports a static pod's events under its own UID for it.
+    public func isObject(withUID involvedUID: String) -> Bool {
+        involvedUID == uid || involvedUID == staticPodUID
     }
 
     public var id: String { "\(namespace)/\(name)" }
@@ -503,12 +542,16 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
 
     /// Merge a detail fetch into the table row: keep list metrics and age, fill IP, node, QoS, and readiness from the richer snapshot.
     public func mergingInspectorDetail(_ detail: PodSummary) -> PodSummary {
-        PodSummary(
+        if let uid, let incoming = detail.uid, uid != incoming { return detail }
+        return PodSummary(
             name: detail.name,
             namespace: detail.namespace,
             status: status,
             statusReason: statusReason,
-            totalRestarts: totalRestarts,
+            uid: detail.uid ?? uid,
+            readyCondition: detail.readyCondition ?? readyCondition,
+            totalRestarts: detail.containerRestarts == nil ? totalRestarts : detail.totalRestarts,
+            containerRestarts: detail.containerRestarts ?? containerRestarts,
             ageDescription: ageDescription,
             cpuUsage: cpuUsage ?? detail.cpuUsage,
             memoryUsage: memoryUsage ?? detail.memoryUsage,
@@ -523,7 +566,8 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
             labels: detail.labels.isEmpty ? labels : detail.labels,
             containerImagesLine: detail.containerImagesLine ?? containerImagesLine,
             ownerReferencesLine: detail.ownerReferencesLine ?? ownerReferencesLine,
-            defaultContainerName: detail.defaultContainerName ?? defaultContainerName
+            defaultContainerName: detail.defaultContainerName ?? defaultContainerName,
+            staticPodUID: detail.staticPodUID ?? staticPodUID
         )
     }
 }
@@ -656,6 +700,8 @@ public struct EventSummary: Identifiable, Hashable, Codable, Sendable {
     public let involvedKind: String?
     /// Namespace of the involved object, when namespaced.
     public let involvedNamespace: String?
+    /// The object identity is distinct from the event's own metadata UID.
+    public let involvedUID: String?
 
     public init(
         eventIdentifier: String? = nil,
@@ -666,7 +712,8 @@ public struct EventSummary: Identifiable, Hashable, Codable, Sendable {
         message: String,
         lastTimestamp: String? = nil,
         involvedKind: String? = nil,
-        involvedNamespace: String? = nil
+        involvedNamespace: String? = nil,
+        involvedUID: String? = nil
     ) {
         self.eventIdentifier = eventIdentifier
         self.eventNamespace = eventNamespace
@@ -677,6 +724,7 @@ public struct EventSummary: Identifiable, Hashable, Codable, Sendable {
         self.lastTimestamp = lastTimestamp
         self.involvedKind = involvedKind
         self.involvedNamespace = involvedNamespace
+        self.involvedUID = involvedUID
     }
 
     public var id: String {

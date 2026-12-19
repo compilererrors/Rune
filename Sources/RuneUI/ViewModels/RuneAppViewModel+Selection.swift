@@ -248,9 +248,7 @@ extension RuneAppViewModel {
         if state.selectedWorkloadKind != .deployment {
             state.selectedWorkloadKind = .deployment
         }
-        if let deployment {
-            scaleReplicaInput = max(0, deployment.desiredReplicas)
-        }
+        scaleReplicaDraft = nil
         loadResourceDetailsForCurrentSelectionIfNeeded()
         if trackHistory {
             recordNavigationCheckpoint()
@@ -323,9 +321,7 @@ extension RuneAppViewModel {
         if state.selectedWorkloadKind != .statefulSet {
             state.selectedWorkloadKind = .statefulSet
         }
-        if let replicas = Self.replicaCounts(from: resource?.primaryText)?.desired {
-            scaleReplicaInput = max(0, replicas)
-        }
+        scaleReplicaDraft = nil
         loadResourceDetailsForCurrentSelectionIfNeeded()
         if trackHistory {
             recordNavigationCheckpoint()

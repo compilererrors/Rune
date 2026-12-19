@@ -15,24 +15,20 @@ struct KubernetesConnectionOnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RuneSpacing.sm) {
             HStack(alignment: .top, spacing: RuneSpacing.sm) {
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: RuneGlyphSize.onboarding, weight: .semibold))
-                    .foregroundStyle(.runeAccent)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color.accentColor.opacity(0.13)))
-                    .accessibilityHidden(true)
+                RuneDialogSymbol(name: "point.3.connected.trianglepath.dotted", tint: .accentColor)
 
                 VStack(alignment: .leading, spacing: RuneSpacing.xxs) {
                     Text(language.text(.onboardingConnectKubernetes))
                         .runeText(.title, weight: .bold)
                         .accessibilityAddTraits(.isHeader)
                     Text(language.text(.onboardingIntro))
-                        .runeText(.micro)
+                        .runeText(.body)
                         .foregroundStyle(.runeSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
+            Divider()
             Toggle(language.text(.addClusterFavoriteImportedContexts), isOn: $favoriteImportedContexts)
                 .toggleStyle(.checkbox)
                 .controlSize(.small)
@@ -52,7 +48,7 @@ struct KubernetesConnectionOnboardingView: View {
                 }
             }
         }
-        .runePanelCard(padding: 18)
+        .runePanelCard(padding: RuneSpacing.lg)
         .frame(maxWidth: 680, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("rune.onboarding.connect-kubernetes")

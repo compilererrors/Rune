@@ -69,6 +69,7 @@ struct ResourceYAMLEditorSurface: View {
 }
 
 struct ResourceYAMLInspectorPane: View {
+    @State private var displayMemo = ManifestDisplayMemo<KubernetesManagedFieldsDisplayFilter>()
     let resourceReference: String
     let documentIdentity: ResourceDetailScope?
     @Binding var yamlText: String
@@ -109,7 +110,7 @@ struct ResourceYAMLInspectorPane: View {
     @State private var selectedFindMatchIndex = 0
 
     var body: some View {
-        let documentText = yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let documentText = yamlText.allSatisfy(\.isWhitespace)
             ? ""
             : yamlDisplayText
         let resolvedDocumentState = documentState ?? (
@@ -117,7 +118,9 @@ struct ResourceYAMLInspectorPane: View {
                 ? .empty(title: t(.yamlNoneAvailable), message: yamlFooterText)
                 : .ready
         )
-        let filteredYAML = KubernetesManagedFieldsDisplayFilter.removingManagedFields(from: documentText)
+        let filteredYAML = isInlineEditing
+            ? KubernetesManagedFieldsDisplayFilter(text: documentText, removedBlockCount: 0)
+            : displayMemo.value(for: documentText, transform: KubernetesManagedFieldsDisplayFilter.removingManagedFields)
         let canHideManagedFields = filteredYAML.removedBlockCount > 0 && !isInlineEditing
         let effectiveHidesManagedFields = simpleMode || hidesManagedFields
         let displayedYAML = effectiveHidesManagedFields && canHideManagedFields ? filteredYAML.text : documentText
@@ -128,11 +131,11 @@ struct ResourceYAMLInspectorPane: View {
         // With managed fields hidden, markers move onto the filtered lines
         // instead of disappearing.
         let surfaceIssues = effectiveHidesManagedFields && canHideManagedFields
-            ? filteredYAML.mapIssues(presentedIssues, source: documentText)
+            ? filteredYAML.mapIssues(presentedIssues)
             : presentedIssues
         let canApplyYAML = canApplyMutations
             && hasUnsavedEdits
-            && !yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !yamlText.allSatisfy(\.isWhitespace)
             && !presentedIssues.contains(where: { $0.severity == .error })
 
         // Edit mode changes state in place: the hint and the unsaved-edits chip
@@ -405,10 +408,10 @@ struct ResourceYAMLEditorSheetView: View {
         )
         let canApplyYAML = canApplyMutations
             && hasUnsavedEdits
-            && !yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !yamlText.allSatisfy(\.isWhitespace)
             && !presentedIssues.contains(where: { $0.severity == .error })
         let resolvedDocumentState = documentState ?? (
-            yamlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            yamlText.allSatisfy(\.isWhitespace)
                 ? .empty(title: t(.yamlNoneAvailable), message: yamlFooterText)
                 : .ready
         )
@@ -845,30 +848,35 @@ private enum YAMLIssuePresentation {
 struct KubernetesManagedFieldsDisplayFilter {
     let text: String
     let removedBlockCount: Int
-    /// For each line of `text`, its 1-based line number in the source, so
-    /// validation issues can be shown on the filtered view.
-    var keptSourceLines: [Int] = []
+    /// One cumulative offset per run of hidden lines. Reuse this with the
+    /// cached display text instead of indexing both documents on each redraw.
+    struct HiddenLines {
+        let lines: Range<Int>
+        let removedLines: Int
+        let removedUTF16: Int
+    }
+    var hidden: [HiddenLines] = []
 
-    /// Moves issues found in the full document onto the filtered text. Issues
-    /// inside the hidden blocks are dropped from the view (the status line
-    /// still counts them).
-    func mapIssues(_ issues: [YAMLValidationIssue], source: String) -> [YAMLValidationIssue] {
-        guard removedBlockCount > 0 else { return issues }
-        let sourceIndex = YAMLValidationLineIndex(source)
-        let filteredIndex = YAMLValidationLineIndex(text)
-        var filteredLineForSource: [Int: Int] = [:]
-        for (offset, sourceLine) in keptSourceLines.enumerated() {
-            filteredLineForSource[sourceLine] = offset + 1
-        }
+    func mapIssues(_ issues: [YAMLValidationIssue]) -> [YAMLValidationIssue] {
+        guard !hidden.isEmpty, !issues.isEmpty else { return issues }
         return issues.compactMap { issue in
-            guard let line = issue.line, let filteredLine = filteredLineForSource[line] else { return nil }
-            var range: YAMLValidationRange?
-            if let sourceRange = issue.range {
-                let withinLine = sourceRange.location - sourceIndex.utf16Offset(line: line, column: 1)
-                range = YAMLValidationRange(
-                    location: filteredIndex.utf16Offset(line: filteredLine, column: 1) + max(0, withinLine),
-                    length: sourceRange.length
-                )
+            guard let line = issue.line, line > 0 else { return nil }
+            var lower = 0
+            var upper = hidden.count
+            while lower < upper {
+                let mid = (lower + upper) / 2
+                if hidden[mid].lines.lowerBound <= line {
+                    lower = mid + 1
+                } else {
+                    upper = mid
+                }
+            }
+            guard lower > 0 else { return issue }
+            let block = hidden[lower - 1]
+            guard !block.lines.contains(line) else { return nil }
+            let filteredLine = line - block.removedLines
+            let range = issue.range.map {
+                YAMLValidationRange(location: max(0, $0.location - block.removedUTF16), length: $0.length)
             }
             return YAMLValidationIssue(
                 source: issue.source,
@@ -882,42 +890,61 @@ struct KubernetesManagedFieldsDisplayFilter {
     }
 
     static func removingManagedFields(from source: String) -> KubernetesManagedFieldsDisplayFilter {
-        let lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var output: [String] = []
-        var keptSourceLines: [Int] = []
+        guard source.contains("managedFields:") else { return .init(text: source, removedBlockCount: 0) }
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        var output = ""
+        var start = source.startIndex
+        var firstHidden: Int?
+        var hidden: [HiddenLines] = []
+        var inMetadata = false
+        var childIndent: Int?
         var removedBlocks = 0
         var skippingIndent: Int?
 
-        for (lineOffset, line) in lines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let indent = line.prefix { $0 == " " }.count
+        func finishHiddenLines(before end: Int) {
+            guard let first = firstHidden else { return }
+            let lower = lines[first].startIndex
+            let upper = end == lines.count ? source.endIndex : lines[end].startIndex
+            output.append(contentsOf: source[start..<lower])
+            hidden.append(HiddenLines(
+                lines: (first + 1)..<(end + 1),
+                removedLines: (hidden.last?.removedLines ?? 0) + (end - first),
+                removedUTF16: (hidden.last?.removedUTF16 ?? 0) + source[lower..<upper].utf16.count
+            ))
+            start = upper
+            firstHidden = nil
+        }
 
+        for (lineOffset, line) in lines.enumerated() {
+            if !inMetadata && line.first == " " { continue }
+            let indent = line.utf8.prefix { $0 == 32 }.count
+            if let blockIndent = skippingIndent, indent > blockIndent { continue }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let blockIndent = skippingIndent {
-                if trimmed.isEmpty {
-                    continue
-                }
-                if indent > blockIndent || (indent == blockIndent && trimmed.hasPrefix("-")) {
-                    continue
-                }
+                if trimmed.isEmpty || (indent == blockIndent && trimmed.hasPrefix("-")) { continue }
                 skippingIndent = nil
             }
+            finishHiddenLines(before: lineOffset)
 
-            if trimmed == "managedFields:" || trimmed.hasPrefix("managedFields: ") {
+            if !trimmed.isEmpty, !trimmed.hasPrefix("#") {
+                if indent == 0 {
+                    inMetadata = trimmed == "metadata:" || trimmed.hasPrefix("metadata: #")
+                    childIndent = nil
+                } else if inMetadata, childIndent == nil {
+                    childIndent = indent
+                }
+            }
+            if inMetadata, indent == childIndent, trimmed == "managedFields:" || trimmed.hasPrefix("managedFields: ") {
+                firstHidden = lineOffset
                 removedBlocks += 1
                 if trimmed == "managedFields:" {
                     skippingIndent = indent
                 }
-                continue
             }
-
-            output.append(line)
-            keptSourceLines.append(lineOffset + 1)
         }
-
-        return KubernetesManagedFieldsDisplayFilter(
-            text: output.joined(separator: "\n"),
-            removedBlockCount: removedBlocks,
-            keptSourceLines: keptSourceLines
-        )
+        guard removedBlocks > 0 else { return .init(text: source, removedBlockCount: 0) }
+        finishHiddenLines(before: lines.count)
+        output.append(contentsOf: source[start...])
+        return KubernetesManagedFieldsDisplayFilter(text: output, removedBlockCount: removedBlocks, hidden: hidden)
     }
 }

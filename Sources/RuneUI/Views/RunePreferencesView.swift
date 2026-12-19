@@ -503,7 +503,7 @@ public struct RunePreferencesView: View {
     @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
     @AppStorage(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
     @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showResourceTableScrollEdgeGlow = false
-    @AppStorage(RuneSettingsKeys.showSplitResizeHandles) private var showSplitResizeHandles = false
+    @AppStorage(RuneSettingsKeys.showSplitResizeHandles) private var showSplitResizeHandles = true
     @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
         RuneSettingsKeys.interfaceLanguageDefault
     @AppStorage(RuneSettingsKeys.appearanceTheme) private var appearanceThemeRaw = RuneSettingsKeys.appearanceThemeDefault
