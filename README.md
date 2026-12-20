@@ -105,20 +105,15 @@ See [PRIVACY.md](PRIVACY.md) for the full privacy policy.
 
 ## Install with Homebrew
 
-On Apple silicon, install the GitHub edition with Homebrew. Homebrew asks you to trust a cask from a tap outside its own repositories before it loads it:
+On Apple silicon, run this command in Terminal to install the GitHub edition.
 
 ```sh
-brew tap compilererrors/rune https://github.com/compilererrors/Rune.git
-brew trust --cask compilererrors/rune/rune
-brew install --cask compilererrors/rune/rune
+brew install --cask compilererrors/tap/rune
 ```
 
-To get a newer build through Homebrew, run:
+If Homebrew asks for confirmation, check that it names `compilererrors/tap/rune` before you approve.
 
-```sh
-brew update
-brew upgrade --cask compilererrors/rune/rune
-```
+To update this installation, run `brew update` followed by `brew upgrade --cask compilererrors/tap/rune`. If you installed from the original app tap, use `brew upgrade --cask compilererrors/rune/rune` instead.
 
 The GitHub edition is signed with Developer ID and notarized by Apple. It also supports kubeconfig exec plugins, which the App Store edition disables.
 
