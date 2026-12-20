@@ -67,7 +67,8 @@ public struct RuneFakeK8sFixture: Sendable {
                             podIP: "10.42.0.10",
                             nodeName: "orbit-node-a",
                             labels: ["app": "orbit-lens", "tier": "alpha-zone"],
-                            containers: ["lens"]
+                            containers: ["lens"],
+                            limits: ["memory": "128Mi"]
                         ),
                         RuneFakeK8sPod(
                             name: "ember-gate-75c9f746b8-kq2wm",
@@ -217,6 +218,8 @@ public struct RuneFakeK8sPod: Sendable {
     public var blockingInitContainer: String? = nil
     public var containerWaitingReason: String? = nil
     public var isTerminating: Bool = false
+    /// `resources.limits` of every container.
+    public var limits: [String: String] = [:]
 }
 
 public struct RuneFakeK8sDeployment: Sendable {

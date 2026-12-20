@@ -82,7 +82,12 @@ extension RuneAppViewModel {
                 nodeName: "demo-node-a",
                 qosClass: "Burstable",
                 containersReady: "1/1",
-                containerNamesLine: "api"
+                containerNamesLine: "api",
+                containerResources: [ContainerResourceUse(
+                    name: "api",
+                    cpu: .init(request: 100, limit: 250, used: 42),
+                    memory: .init(request: 64 << 20, limit: 128 << 20, used: 96 << 20)
+                )]
             ),
             PodSummary(
                 name: "worker-7c9d8f6b5c-mk42q",
@@ -98,7 +103,12 @@ extension RuneAppViewModel {
                 nodeName: "demo-node-b",
                 qosClass: "Burstable",
                 containersReady: "1/1",
-                containerNamesLine: "worker"
+                containerNamesLine: "worker",
+                containerResources: [ContainerResourceUse(
+                    name: "worker",
+                    cpu: .init(request: 50, limit: 200, used: 21),
+                    memory: .init(request: 64 << 20, limit: 256 << 20, used: 74 << 20)
+                )]
             ),
             PodSummary(
                 name: "checkout-5d79f6c8b9-vx4lp",
@@ -114,7 +124,12 @@ extension RuneAppViewModel {
                 nodeName: "demo-node-b",
                 qosClass: "Burstable",
                 containersReady: "0/1",
-                containerNamesLine: "checkout"
+                containerNamesLine: "checkout",
+                containerResources: [ContainerResourceUse(
+                    name: "checkout",
+                    cpu: .init(request: 50, limit: 200, used: 8),
+                    memory: .init(request: 32 << 20, limit: 56 << 20, used: 52 << 20)
+                )]
             )
         ]
         let deployments = [

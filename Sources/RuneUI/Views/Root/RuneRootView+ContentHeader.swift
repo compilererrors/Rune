@@ -325,7 +325,8 @@ extension RuneRootView {
             RuneResourceSortMenu(
                 options: [
                     (.name, appString(.columnName)), (.status, appString(.columnStatus)), (.age, appString(.columnAge)),
-                    (.cpu, appString(.columnCPU)), (.memory, appString(.sortMemory)), (.restarts, appString(.columnRestarts))
+                    (.cpu, appString(.columnCPU)), (.cpuPercent, appString(.columnCPU) + " %"),
+                    (.memory, appString(.sortMemory)), (.memoryPercent, appString(.sortMemory) + " %"), (.restarts, appString(.columnRestarts))
                 ],
                 column: viewModel.podSortColumn,
                 ascending: viewModel.podSortAscending,

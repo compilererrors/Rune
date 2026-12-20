@@ -299,6 +299,10 @@ final class RuneFakeK8sRESTServerTests: XCTestCase {
         XCTAssertEqual(pods.map(\.name), ["ember-gate-75c9f746b8-kq2wm", "orbit-lens-6f58d7d89b-hx9q2"])
         XCTAssertEqual(pods.first(where: { $0.name.hasPrefix("orbit-lens") })?.cpuUsage, "42m")
         XCTAssertEqual(pods.first(where: { $0.name.hasPrefix("orbit-lens") })?.memoryUsage, "96Mi")
+        let share = pods.first { $0.name.hasPrefix("orbit-lens") }?.memoryShare
+        XCTAssertEqual(share?.percent, 75, "96Mi of the limit of 128Mi")
+        XCTAssertEqual(share?.isOfLimit, true)
+        XCTAssertNil(pods.first { $0.name.hasPrefix("ember-gate") }?.memoryShare, "nothing to compare with")
         XCTAssertTrue(pods.contains { $0.containerNamesLine != nil || !$0.labels.isEmpty || $0.nodeName != nil })
 
         let deployments = try await client.listDeployments(from: sources, context: context, namespace: "alpha-zone")

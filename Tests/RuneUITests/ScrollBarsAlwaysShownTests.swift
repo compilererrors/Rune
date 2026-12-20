@@ -388,11 +388,13 @@ final class ScrollBarsAlwaysShownTests: XCTestCase {
     @MainActor
     private final class EventFeed {
         private var events: [NSEvent]
+        private let repeatsLast: Bool
         private var timer: Timer?
 
-        init(_ events: [NSEvent]) {
+        init(_ events: [NSEvent], after delay: TimeInterval = 0, repeatsLast: Bool = false) {
             self.events = events
-            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            self.repeatsLast = repeatsLast
+            let timer = Timer(fire: Date(timeIntervalSinceNow: delay), interval: 1.0 / 60, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.postNext() }
             }
             RunLoop.main.add(timer, forMode: .common)
@@ -404,8 +406,9 @@ final class ScrollBarsAlwaysShownTests: XCTestCase {
         }
 
         private func postNext() {
-            guard !events.isEmpty else { return }
-            NSApp.postEvent(events.removeFirst(), atStart: false)
+            guard let event = events.first else { return }
+            if !repeatsLast || events.count > 1 { events.removeFirst() }
+            NSApp.postEvent(event, atStart: false)
         }
     }
 
@@ -536,6 +539,10 @@ final class ScrollBarsAlwaysShownTests: XCTestCase {
     private func press(at start: NSPoint, draggingTo end: NSPoint? = nil, in window: NSWindow) {
         if let end { NSApp.postEvent(mouse(.leftMouseDragged, end, in: window), atStart: false) }
         NSApp.postEvent(mouse(.leftMouseUp, end ?? start, in: window), atStart: false)
+        // A release gets lost while the display sleeps, and the scroll bar
+        // would wait for it for ever.
+        let rescue = EventFeed([mouse(.leftMouseUp, end ?? start, in: window)], after: 2, repeatsLast: true)
+        defer { rescue.stop() }
         window.sendEvent(mouse(.leftMouseDown, start, in: window))
         // Without a scroll bar there to take it, the release is left.
         while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: nil, inMode: .default, dequeue: true) != nil {}

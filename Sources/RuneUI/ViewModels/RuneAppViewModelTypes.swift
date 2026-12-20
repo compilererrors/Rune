@@ -403,6 +403,8 @@ public enum PodListSortColumn: String, Sendable {
     case name
     case cpu
     case memory
+    case cpuPercent
+    case memoryPercent
     case restarts
     case age
     case status

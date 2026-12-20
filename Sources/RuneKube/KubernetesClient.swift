@@ -3130,7 +3130,8 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             containerImagesLine: detail.containerImagesLine ?? base.containerImagesLine,
             ownerReferencesLine: detail.ownerReferencesLine ?? base.ownerReferencesLine,
             defaultContainerName: detail.defaultContainerName ?? base.defaultContainerName,
-            staticPodUID: detail.staticPodUID ?? base.staticPodUID
+            staticPodUID: detail.staticPodUID ?? base.staticPodUID,
+            containerResources: ContainerResourceUse.merging(detail.containerResources, useFrom: base.containerResources)
         )
     }
 
@@ -3138,7 +3139,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         environment: [String: String],
         context: KubeContext,
         namespace: String
-    ) async throws -> [String: (cpu: String, memory: String)] {
+    ) async throws -> [String: PodMetrics] {
         let raw = try await restClient.rawGET(
             environment: environment,
             contextName: context.name,
@@ -3151,7 +3152,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
     private func podMetricsByNamespaceAndNameViaREST(
         environment: [String: String],
         context: KubeContext
-    ) async throws -> [String: (cpu: String, memory: String)] {
+    ) async throws -> [String: PodMetrics] {
         let raw = try await restClient.rawGET(
             environment: environment,
             contextName: context.name,
@@ -3192,7 +3193,13 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         return (cpu, memory)
     }
 
-    private static func parsePodMetrics(_ raw: String, namespaced: Bool) throws -> [String: (cpu: String, memory: String)] {
+    private struct PodMetrics {
+        let cpu: String
+        let memory: String
+        let containers: [ContainerResourceUse]
+    }
+
+    private static func parsePodMetrics(_ raw: String, namespaced: Bool) throws -> [String: PodMetrics] {
         guard
             let root = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
             let items = root["items"] as? [[String: Any]]
@@ -3200,7 +3207,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             return [:]
         }
 
-        var result: [String: (cpu: String, memory: String)] = [:]
+        var result: [String: PodMetrics] = [:]
         for item in items {
             guard
                 let metadata = item["metadata"] as? [String: Any],
@@ -3212,13 +3219,23 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             let containers = item["containers"] as? [[String: Any]] ?? []
             var cpuMilli = 0
             var memoryBytes = 0.0
+            var uses: [ContainerResourceUse] = []
             for container in containers {
                 guard let usage = container["usage"] as? [String: Any] else { continue }
-                cpuMilli += parseCPUMilli(usage["cpu"] as? String)
-                memoryBytes += parseMemoryBytes(usage["memory"] as? String)
+                let cpu = parseCPUMilli(usage["cpu"] as? String)
+                let memory = parseMemoryBytes(usage["memory"] as? String)
+                cpuMilli += cpu
+                memoryBytes += memory
+                if let name = container["name"] as? String {
+                    uses.append(ContainerResourceUse(
+                        name: name,
+                        cpu: .init(used: Int64(cpu)),
+                        memory: .init(used: Int64(KubernetesQuantity.clampedInt(memory)))
+                    ))
+                }
             }
             let key = namespaced ? "\(namespace)/\(name)" : name
-            result[key] = (formatCPUMilli(cpuMilli), formatMemoryBytes(memoryBytes))
+            result[key] = PodMetrics(cpu: formatCPUMilli(cpuMilli), memory: formatMemoryBytes(memoryBytes), containers: uses)
         }
         return result
     }
@@ -3285,7 +3302,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
 
     private func mergePodNameMetrics(
         _ pods: [PodSummary],
-        _ metrics: [String: (cpu: String, memory: String)]
+        _ metrics: [String: PodMetrics]
     ) -> [PodSummary] {
         pods.map { pod in
             guard let m = metrics[pod.name] else { return pod }
@@ -3313,14 +3330,15 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                 containerImagesLine: pod.containerImagesLine,
                 ownerReferencesLine: pod.ownerReferencesLine,
                 defaultContainerName: pod.defaultContainerName,
-                staticPodUID: pod.staticPodUID
+                staticPodUID: pod.staticPodUID,
+                containerResources: ContainerResourceUse.merging(pod.containerResources, useFrom: m.containers)
             )
         }
     }
 
     private func mergePodNamespacedMetrics(
         _ pods: [PodSummary],
-        _ metrics: [String: (cpu: String, memory: String)]
+        _ metrics: [String: PodMetrics]
     ) -> [PodSummary] {
         pods.map { pod in
             let key = "\(pod.namespace)/\(pod.name)"
@@ -3349,7 +3367,8 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                 containerImagesLine: pod.containerImagesLine,
                 ownerReferencesLine: pod.ownerReferencesLine,
                 defaultContainerName: pod.defaultContainerName,
-                staticPodUID: pod.staticPodUID
+                staticPodUID: pod.staticPodUID,
+                containerResources: ContainerResourceUse.merging(pod.containerResources, useFrom: m.containers)
             )
         }
     }

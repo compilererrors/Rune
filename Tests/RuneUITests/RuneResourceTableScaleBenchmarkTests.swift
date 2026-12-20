@@ -39,6 +39,13 @@ final class RuneResourceTableScaleBenchmarkTests: XCTestCase {
     }
 
     func testLargePodTableMountFilterAndLiveResizeBenchmarkKPI() throws {
+        // Columns somebody has resized no longer follow the window. Widths an
+        // earlier run left behind would hide what most windows do.
+        let defaults = VolatileTestDefaults(self)
+        let keys = ["name", "status", "restarts", "age", "cpu", "memory"].map { "rune.settings.layout.resourceColumnWidths.pods." + $0 }
+        keys.forEach { defaults.set(0.0, forKey: $0) }
+        discardResourceColumnWidthStateForTesting(storageKeys: keys)
+
         let statuses = ["Running", "Pending", "Failed", "Succeeded"]
         let reasons: [String?] = [nil, nil, "CrashLoopBackOff", "ContainerStatusUnknown", nil, "Init:0/2"]
         let allPods = (0..<5_000).map { index in

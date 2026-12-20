@@ -954,7 +954,8 @@ extension RuneAppViewModel {
                 containerImagesLine: pod.containerImagesLine,
                 ownerReferencesLine: pod.ownerReferencesLine,
                 defaultContainerName: pod.defaultContainerName,
-                staticPodUID: pod.staticPodUID
+                staticPodUID: pod.staticPodUID,
+                containerResources: ContainerResourceUse.merging(pod.containerResources, useFrom: usage.containerResources)
             )
         }
     }

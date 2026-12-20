@@ -502,6 +502,10 @@ public struct RunePreferencesView: View {
     @AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault) private var hideManagedFieldsByDefault = true
     @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
     @AppStorage(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
+    @AppStorage(RuneSettingsKeys.podColorBasis) private var podColorBasisRaw = PodColorRule.Basis.memory.rawValue
+    @AppStorage(RuneSettingsKeys.podColorScope) private var podColorScopeRaw = PodColorRule.Scope.value.rawValue
+    @AppStorage(RuneSettingsKeys.podColorWarningPercent) private var podColorWarningPercent = PodColorRule.defaultWarningPercent
+    @AppStorage(RuneSettingsKeys.podColorCriticalPercent) private var podColorCriticalPercent = PodColorRule.defaultCriticalPercent
     @AppStorage(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showResourceTableScrollEdgeGlow = false
     @AppStorage(RuneSettingsKeys.showSplitResizeHandles) private var showSplitResizeHandles = true
     @AppStorage(RuneSettingsKeys.interfaceLanguage) private var interfaceLanguageRaw =
@@ -720,6 +724,8 @@ public struct RunePreferencesView: View {
                 }
             }
 
+            podColorSettings
+
             settingsSection(settingsString(.settingsDemoCluster)) {
                 settingsToggleRow(
                     settingsString(.settingsShowDemoClusterContext),
@@ -728,6 +734,47 @@ public struct RunePreferencesView: View {
                 )
             }
         }
+    }
+
+    private var podColorSettings: some View {
+        settingsSection(settingsString(.settingsPodColors)) {
+            settingsControlRow(
+                title: settingsString(.settingsPodColorBasis),
+                detail: settingsString(.settingsPodColorBasisHelp)
+            ) {
+                RuneToolbarPicker(title: settingsString(.settingsPodColorBasis), selection: $podColorBasisRaw, options: [
+                    (PodColorRule.Basis.off.rawValue, settingsString(.logsToggleOff)),
+                    (PodColorRule.Basis.memory.rawValue, settingsString(.memory)),
+                    (PodColorRule.Basis.cpu.rawValue, settingsString(.cpu)),
+                    (PodColorRule.Basis.health.rawValue, settingsString(.podColorHealth))
+                ])
+                .frame(width: RuneSettingsMetrics.compactMenuControlWidth, alignment: .trailing)
+            }
+
+            Group {
+                settingsControlRow(
+                    title: settingsString(.settingsPodColorScope),
+                    detail: settingsString(.settingsPodColorScopeHelp)
+                ) {
+                    RuneToolbarPicker(title: settingsString(.settingsPodColorScope), selection: $podColorScopeRaw, options: [
+                        (PodColorRule.Scope.value.rawValue, settingsString(.podColorValue)),
+                        (PodColorRule.Scope.row.rawValue, settingsString(.podColorRow))
+                    ])
+                    .frame(width: RuneSettingsMetrics.compactMenuControlWidth, alignment: .trailing)
+                }
+
+                podColorPercentRow(.settingsPodColorWarning, $podColorWarningPercent, PodColorRule.defaultWarningPercent)
+                podColorPercentRow(.settingsPodColorCritical, $podColorCriticalPercent, PodColorRule.defaultCriticalPercent)
+            }
+            .disabled(podColorBasisRaw == PodColorRule.Basis.off.rawValue)
+        }
+    }
+
+    private func podColorPercentRow(_ title: RuneLocalizedStringKey, _ value: Binding<Int>, _ defaultValue: Int) -> some View {
+        RuneSettingsIntegerLimitEditor(
+            title: settingsString(title), value: value, valueSuffix: "%", step: 5, placeholder: "\(defaultValue)",
+            defaultValue: defaultValue, detail: settingsString(.settingsPodColorPercentHelp), normalize: { min(100, max(1, $0)) }
+        )
     }
 
     private var themesSettingsForm: some View {

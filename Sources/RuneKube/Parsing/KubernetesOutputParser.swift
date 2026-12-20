@@ -266,7 +266,11 @@ public struct KubernetesOutputParser {
             containerImagesLine: nonEmpty(containerImagesLine),
             ownerReferencesLine: ownerReferencesLine(from: item.metadata.ownerReferences),
             defaultContainerName: nonEmpty(item.metadata.annotations?.defaultContainer),
-            staticPodUID: nonEmpty(item.metadata.annotations?.mirror)
+            staticPodUID: nonEmpty(item.metadata.annotations?.mirror),
+            containerResources: Self.containerResources(
+                (spec?.containers ?? []) + (spec?.initContainers ?? []).filter { $0.restartPolicy == "Always" },
+                name: \.name, request: { $0.resources?.requests?[$1] }, limit: { $0.resources?.limits?[$1] }
+            )
         )
     }
 
@@ -417,7 +421,12 @@ public struct KubernetesOutputParser {
             defaultContainerName: nonEmpty(
                 (metadata["annotations"] as? [String: Any])?[Self.defaultContainerAnnotation] as? String
             ),
-            staticPodUID: nonEmpty((metadata["annotations"] as? [String: Any])?[Self.mirrorAnnotation] as? String)
+            staticPodUID: nonEmpty((metadata["annotations"] as? [String: Any])?[Self.mirrorAnnotation] as? String),
+            containerResources: Self.containerResources(
+                (containers ?? []) + (initContainers ?? []).filter { $0["restartPolicy"] as? String == "Always" },
+                name: { $0["name"] as? String ?? "" },
+                request: { Self.quantity($1, in: "requests", of: $0) }, limit: { Self.quantity($1, in: "limits", of: $0) }
+            )
         )
     }
 
@@ -1112,6 +1121,58 @@ public struct KubernetesOutputParser {
         let name: String
         let image: String?
         let restartPolicy: String?
+        let resources: KubeContainerResources?
+    }
+
+    private struct KubeContainerResources: Decodable {
+        let requests: [String: KubeQuantityText]?
+        let limits: [String: KubeQuantityText]?
+    }
+
+    /// A quantity is text, but a whole number may come as one.
+    private struct KubeQuantityText: Decodable {
+        let text: String?
+
+        init(text: String) {
+            self.text = text
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let text = try? container.decode(String.self) {
+                self.text = text
+            } else {
+                text = (try? container.decode(Double.self)).map { "\($0)" }
+            }
+        }
+    }
+
+    private static func quantity(_ resource: String, in list: String, of container: [String: Any]) -> KubeQuantityText? {
+        let value = ((container["resources"] as? [String: Any])?[list] as? [String: Any])?[resource]
+        return (value as? String ?? (value as? NSNumber)?.stringValue).map(KubeQuantityText.init(text:))
+    }
+
+    private static func containerResources<Container>(
+        _ containers: [Container],
+        name: (Container) -> String,
+        request: (Container, String) -> KubeQuantityText?,
+        limit: (Container, String) -> KubeQuantityText?
+    ) -> [ContainerResourceUse]? {
+        guard !containers.isEmpty else { return nil }
+        // Zero means unset for a limit, and says nothing as a request.
+        func cpu(_ quantity: KubeQuantityText?) -> Int64? {
+            quantity.map { Int64(KubernetesQuantity.cpuMillicores($0.text)) }.flatMap { $0 > 0 ? $0 : nil }
+        }
+        func memory(_ quantity: KubeQuantityText?) -> Int64? {
+            quantity.map { Int64(KubernetesQuantity.clampedInt(KubernetesQuantity.memoryBytes($0.text))) }.flatMap { $0 > 0 ? $0 : nil }
+        }
+        return containers.map { container in
+            ContainerResourceUse(
+                name: name(container),
+                cpu: .init(request: cpu(request(container, "cpu")), limit: cpu(limit(container, "cpu"))),
+                memory: .init(request: memory(request(container, "memory")), limit: memory(limit(container, "memory")))
+            )
+        }
     }
 
     private struct KubePodRowMetadata: Decodable {

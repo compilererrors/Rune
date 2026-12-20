@@ -1194,7 +1194,9 @@ private struct RuneFakeK8sRouter {
         var spec: [String: Any] = [
             "nodeName": pod.nodeName,
             "containers": pod.containers.map { container in
-                ["name": container, "image": image]
+                pod.limits.isEmpty
+                    ? ["name": container, "image": image]
+                    : ["name": container, "image": image, "resources": ["limits": pod.limits]]
             }
         ]
         let initSpecs: [[String: Any]] = pod.nativeSidecars.map { ["name": $0, "image": image, "restartPolicy": "Always"] }

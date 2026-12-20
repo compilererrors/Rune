@@ -12,6 +12,7 @@ extension RuneAppViewModel {
         let isFavorite: Bool
         let cpuMilli: Int?
         let memoryBytes: Int64?
+        let sharePercent: Int?
         let ageSeconds: Int?
     }
 
@@ -42,6 +43,7 @@ extension RuneAppViewModel {
                 isFavorite: isFavorite(pod),
                 cpuMilli: column == .cpu ? cpuMilliValue(pod.cpuUsage) : nil,
                 memoryBytes: column == .memory ? memoryByteValue(pod.memoryUsage) : nil,
+                sharePercent: sharePercent(of: pod, column: column),
                 ageSeconds: column == .age ? ageSeconds(pod.ageDescription) : nil
             )
         }
@@ -75,6 +77,14 @@ extension RuneAppViewModel {
         return sorted
     }
 
+    private func sharePercent(of pod: PodSummary, column: PodListSortColumn) -> Int? {
+        switch column {
+        case .cpuPercent: pod.cpuShare?.percent
+        case .memoryPercent: pod.memoryShare?.percent
+        default: nil
+        }
+    }
+
     private func podSortKey(_ record: PodSortRecord, column: PodListSortColumn) -> PodSortKey {
         switch column {
         case .name:
@@ -87,6 +97,8 @@ extension RuneAppViewModel {
             return PodSortKey(isFavorite: record.isFavorite, text: nil, number: record.cpuMilli.map(Int64.init))
         case .memory:
             return PodSortKey(isFavorite: record.isFavorite, text: nil, number: record.memoryBytes)
+        case .cpuPercent, .memoryPercent:
+            return PodSortKey(isFavorite: record.isFavorite, text: nil, number: record.sharePercent.map(Int64.init))
         case .age:
             return PodSortKey(isFavorite: record.isFavorite, text: nil, number: record.ageSeconds.map(Int64.init))
         }
@@ -99,6 +111,7 @@ extension RuneAppViewModel {
                 isFavorite: isFavoriteResource(kind: .pod, namespace: lhs.namespace, name: lhs.name),
                 cpuMilli: cpuMilliValue(lhs.cpuUsage),
                 memoryBytes: memoryByteValue(lhs.memoryUsage),
+                sharePercent: sharePercent(of: lhs, column: podSortColumn),
                 ageSeconds: ageSeconds(lhs.ageDescription)
             ),
             PodSortRecord(
@@ -106,6 +119,7 @@ extension RuneAppViewModel {
                 isFavorite: isFavoriteResource(kind: .pod, namespace: rhs.namespace, name: rhs.name),
                 cpuMilli: cpuMilliValue(rhs.cpuUsage),
                 memoryBytes: memoryByteValue(rhs.memoryUsage),
+                sharePercent: sharePercent(of: rhs, column: podSortColumn),
                 ageSeconds: ageSeconds(rhs.ageDescription)
             )
         )
@@ -159,6 +173,13 @@ extension RuneAppViewModel {
                 ascending: ascending,
                 lhsValue: lhs.memoryBytes,
                 rhsValue: rhs.memoryBytes,
+                tieBreak: identityOrder()
+            )
+        case .cpuPercent, .memoryPercent:
+            return comparePodsOptionalMetric(
+                ascending: ascending,
+                lhsValue: lhs.sharePercent,
+                rhsValue: rhs.sharePercent,
                 tieBreak: identityOrder()
             )
         case .age:

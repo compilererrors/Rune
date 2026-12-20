@@ -160,9 +160,19 @@ extension RuneRootView {
             }
             .id(pod.id)
             podOverviewRow(title: appString(.age), value: pod.ageDescription)
-            podOverviewRow(title: appString(.cpu), value: pod.cpuDisplay)
-            podOverviewRow(title: appString(.memory), value: pod.memoryDisplay)
+            podAmountRow(title: appString(.cpu), amount: pod.cpuUsage, share: pod.cpuShare, text: ResourceAmountText.cpu)
+            podAmountRow(title: appString(.memory), amount: pod.memoryUsage, share: pod.memoryShare, text: ResourceAmountText.memory)
         }
+    }
+
+    /// What the pod uses, and how much that is of what it may use.
+    private func podAmountRow(
+        title: String, amount: String?, share: PodResourceShare?, text: (Int64) -> String
+    ) -> some View {
+        let value = amount.map { amount in
+            share == nil ? amount : amount + " · " + PodResourceText.explanation(of: share, amount: text, language: interfaceLanguage)
+        }
+        return podOverviewRow(title: title, value: value ?? "—")
     }
 
     func podOverviewRow(title: String, value: String) -> some View {

@@ -2677,7 +2677,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             ).count - 1,
             1
         )
-        XCTAssertEqual(appKitPodTableSource.components(separatedBy: "override func menu(for event: NSEvent)").count - 1, 1)
+        XCTAssertEqual(appKitPodTableSource.components(separatedBy: "override func menu(for event: NSEvent)").count - 1, 3, "the rows, the header and its columns button")
         XCTAssertEqual(appKitPodTableSource.components(separatedBy: "override func keyDown(with event: NSEvent)").count - 1, 1)
         XCTAssertTrue(appKitPodTableSource.contains("private struct RuneAppKitResourceTableTheme"))
         XCTAssertTrue(appKitPodTableSource.contains("let headerFill: NSColor"))
@@ -2710,8 +2710,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(layout.contains("min(nameColumnMaximumWidth, max(nameColumnMinimumWidth, pixelAlignedWidth))"))
         XCTAssertTrue(layout.contains("nameColumnDefaultWidth: CGFloat = 260"))
         XCTAssertTrue(layout.contains("nameColumnMinimumWidth: CGFloat = 104"))
-        XCTAssertTrue(layout.contains("cpuWidth: CGFloat = 74"))
-        XCTAssertTrue(layout.contains("memoryWidth: CGFloat = 80"))
+        XCTAssertTrue(layout.contains("cpuWidth: CGFloat = 104"))
+        XCTAssertTrue(layout.contains("memoryWidth: CGFloat = 112"))
         XCTAssertTrue(layout.contains("restartsWidth: CGFloat = 100"))
         XCTAssertTrue(layout.contains("ageWidth: CGFloat = 74"))
         XCTAssertTrue(layout.contains("statusTextWidth: CGFloat = 94"))
@@ -4592,7 +4592,7 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(appKitSource.contains("case printerColumns"))
         XCTAssertTrue(appKitSource.contains("return RuneLanguage.current.text(.columnPrinterColumns)"))
         XCTAssertTrue(appKitSource.contains("operatorPrinterColumnsColumnWidth"))
-        XCTAssertTrue(appKitSource.contains("tableColumn.isHidden = !parent.showsPrinterColumns"))
+        XCTAssertTrue(appKitSource.contains("unavailable: parent.showsPrinterColumns ? [] : [OperatorResourceColumn.printerColumns.rawValue]"))
     }
 
     private var runeRootViewPath: String {

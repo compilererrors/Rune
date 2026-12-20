@@ -1344,7 +1344,7 @@ final class AppKitResourceTableInfrastructureTests: XCTestCase {
         XCTAssertEqual(source.components(separatedBy: "let scrollView = RuneAppKitResourceListScrollView()").count - 1, 1)
         XCTAssertEqual(source.components(separatedBy: "RuneAppKitResourceTableStyle.apply(to: tableView").count - 1, 1)
         XCTAssertEqual(source.components(separatedBy: "final class RuneAppKitResourceTableView: NSTableView").count - 1, 1)
-        XCTAssertEqual(source.components(separatedBy: "override func menu(for event: NSEvent)").count - 1, 1)
+        XCTAssertEqual(source.components(separatedBy: "override func menu(for event: NSEvent)").count - 1, 3, "the rows, the header and its columns button")
         XCTAssertEqual(source.components(separatedBy: "override func keyDown(with event: NSEvent)").count - 1, 1)
         XCTAssertTrue(source.contains("headerView.tableView as? RuneAppKitResourceTableView"))
         XCTAssertFalse(source.contains("private final class PodNSTableView"))

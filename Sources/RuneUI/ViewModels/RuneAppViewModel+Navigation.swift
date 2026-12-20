@@ -207,7 +207,7 @@ extension RuneAppViewModel {
         } else {
             podSortColumn = column
             switch column {
-            case .cpu, .memory, .restarts:
+            case .cpu, .memory, .cpuPercent, .memoryPercent, .restarts:
                 podSortAscending = false
             case .age:
                 podSortAscending = true

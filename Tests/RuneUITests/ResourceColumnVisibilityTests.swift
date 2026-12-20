@@ -1,0 +1,249 @@
+import AppKit
+import RuneCore
+@testable import RuneUI
+import SwiftUI
+import XCTest
+
+/// Columns are shown and hidden from the menu of a list's header, in every
+/// list, and one command brings them back.
+@MainActor
+final class ResourceColumnVisibilityTests: XCTestCase {
+    private static let keyPrefixes = ["rune.settings.layout.hiddenColumns.", "rune.settings.layout.resourceColumnWidths."]
+
+    /// Starts from lists nobody has changed, and puts back what was there.
+    override func setUp() async throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.dictionaryRepresentation().filter { key, _ in Self.keyPrefixes.contains { key.hasPrefix($0) } }
+        saved.keys.forEach(defaults.removeObject(forKey:))
+        discardResourceColumnWidthStateForTesting(storageKeys: Array(saved.keys))
+        addTeardownBlock { @MainActor in
+            let left = defaults.dictionaryRepresentation().keys.filter { key in Self.keyPrefixes.contains { key.hasPrefix($0) } }
+            left.forEach(defaults.removeObject(forKey:))
+            discardResourceColumnWidthStateForTesting(storageKeys: left)
+            saved.forEach { defaults.set($0.value, forKey: $0.key) }
+        }
+    }
+
+    func testEveryColumnOfEveryListHidesAndComesBack() async throws {
+        for (name, flexible, prepare) in Self.lists {
+            let list = try await List(prepare)
+            defer { list.close() }
+            let items = list.columnItems
+            XCTAssertGreaterThan(items.count, 0, "\(name): has columns to choose")
+            XCTAssertFalse(items.contains { $0.representedObject as? String == flexible }, "\(name): the column that names the rows stays")
+            XCTAssertTrue(items.allSatisfy { $0.state == .on && !$0.title.isEmpty }, name)
+            XCTAssertFalse(try XCTUnwrap(list.reset).isEnabled, "\(name): nothing to reset")
+            let before = list.widths
+
+            for item in items {
+                let id = try XCTUnwrap(item.representedObject as? String)
+                list.choose(id)
+                XCTAssertFalse(list.visible.contains(id), "\(name): \(id) is hidden")
+                XCTAssertEqual(list.columnItems.first { $0.representedObject as? String == id }?.state, .off, "\(name): \(id)")
+                XCTAssertGreaterThanOrEqual(list.contentWidth, min(before.values.reduce(0, +), list.room) - 2, "\(name): no gap without \(id)")
+                list.choose(id)
+                XCTAssertEqual(list.widths, before, "\(name): \(id) came back as it was")
+            }
+
+            items.forEach { list.choose($0.representedObject as? String ?? "") }
+            XCTAssertTrue(list.visible.contains(flexible), name)
+            XCTAssertTrue(list.visible.isDisjoint(with: items.compactMap { $0.representedObject as? String }), name)
+            let reset = try XCTUnwrap(list.reset)
+            XCTAssertTrue(reset.isEnabled, name)
+            list.send(reset)
+            XCTAssertEqual(list.widths, before, "\(name): reset brings every column back")
+            XCTAssertFalse(try XCTUnwrap(list.reset).isEnabled, name)
+        }
+    }
+
+    /// The choice is kept, per list, and a list that refreshes keeps it.
+    func testAHiddenColumnStaysHidden() async throws {
+        let first = try await List(Self.pods(20))
+        first.choose("age")
+        first.close()
+        let second = try await List(Self.pods(20))
+        defer { second.close() }
+        XCTAssertFalse(second.visible.contains("age"), "in a new window")
+        let widths = second.widths
+        for round in 0..<5 {
+            second.viewModel.state.setPods((0..<20).map { Self.pod($0, restarts: round) })
+            try await Task.sleep(nanoseconds: 60_000_000)
+            XCTAssertEqual(second.widths, widths, "a refresh moves no column")
+        }
+        let deployments = try await List(Self.lists[1].prepare)
+        defer { deployments.close() }
+        XCTAssertFalse(try XCTUnwrap(deployments.reset).isEnabled, "other lists are as they were")
+    }
+
+    /// The button in the header and a right-click open the same menu, however
+    /// far the list is scrolled sideways.
+    func testTheButtonIsAlwaysInView() async throws {
+        let list = try await List(Self.pods(20), width: 700)
+        defer { list.close() }
+        let scrollView = try XCTUnwrap(list.table.enclosingScrollView)
+        XCTAssertGreaterThan(list.table.frame.width, scrollView.contentView.bounds.width, "the list scrolls sideways")
+        for x in [0, 200, 10_000] as [CGFloat] {
+            let end = list.table.frame.width - scrollView.contentView.bounds.width
+            scrollView.contentView.scroll(to: NSPoint(x: min(x, end), y: scrollView.contentView.bounds.minY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            let button = try XCTUnwrap(scrollView.subviews.compactMap { $0 as? RuneResourceColumnsButton }.first)
+            XCTAssertFalse(button.isHidden)
+            let middle = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            XCTAssertTrue(list.window.contentView?.superview?.hitTest(middle) === button, "scrolled to \(x)")
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: middle, modifierFlags: [], timestamp: 0, windowNumber: list.window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            XCTAssertEqual(button.menu(for: event)?.items.count, list.header.menu(for: event)?.items.count)
+            XCTAssertNotNil(button.toolTip)
+        }
+    }
+
+    func testHidingAndShowingColumnsOfALongListKPI() async throws {
+        let list = try await List(Self.pods(5_000))
+        defer { list.close() }
+        var samples: [Double] = []
+        for _ in 0..<6 {
+            for id in ["age", "cpu", "memory", "restarts", "status"] {
+                let started = ContinuousClock.now
+                list.choose(id)
+                list.window.layoutIfNeeded()
+                list.window.displayIfNeeded()
+                samples.append(RuneBenchmarkRecord.seconds(started.duration(to: .now)))
+            }
+        }
+        RuneBenchmarkRecord.emit("toggle_column_5000_pods", samplesSeconds: samples)
+        let sorted = samples.sorted()
+        let p95 = sorted[Int(Double(sorted.count - 1) * 0.95)] * 1_000
+        print("KPI hide or show a column of 5,000 pods, median ms:", Int(sorted[sorted.count / 2] * 1_000), "p95:", Int(p95))
+        #if DEBUG
+        let budget = 120.0
+        #else
+        let budget = 50.0
+        #endif
+        XCTAssertLessThan(p95, budget, "KPI: a column comes and goes at once")
+    }
+
+    // MARK: Lists
+
+    private typealias Prepare = @MainActor (RuneAppState) -> Void
+
+    private static func pod(_ index: Int, restarts: Int = 0) -> PodSummary {
+        PodSummary(
+            name: "sample-api-\(index)-7c9db", namespace: "team-alpha", status: "Running", totalRestarts: restarts, ageDescription: "2h",
+            cpuUsage: "10m", memoryUsage: "96Mi", containerNamesLine: "app",
+            containerResources: [ContainerResourceUse(name: "app", cpu: .init(limit: 100, used: 10), memory: .init(limit: 128 << 20, used: 96 << 20))]
+        )
+    }
+
+    private static func pods(_ count: Int) -> Prepare {
+        { state in
+            state.selectedWorkloadKind = .pod
+            state.setPods((0..<count).map { pod($0) })
+        }
+    }
+
+    private static let lists: [(name: String, flexible: String, prepare: Prepare)] = [
+        ("pods", "name", pods(20)),
+        ("deployments", "name", { state in
+            state.selectedWorkloadKind = .deployment
+            state.setDeployments((0..<20).map {
+                DeploymentSummary(name: "sample-service-\($0)", namespace: "team-alpha", readyReplicas: 3, desiredReplicas: 3)
+            })
+        }),
+        ("services", "name", { state in
+            state.selectedSection = .networking
+            state.selectedWorkloadKind = .service
+            state.setServices((0..<20).map {
+                ServiceSummary(name: "sample-svc-\($0)", namespace: "team-alpha", type: "ClusterIP", clusterIP: "10.96.0.\($0 + 10)")
+            })
+        }),
+        ("config maps", "name", { state in
+            state.selectedSection = .config
+            state.selectedWorkloadKind = .configMap
+            state.setConfigMaps((0..<20).map {
+                ClusterResourceSummary(kind: .configMap, name: "sample-config-\($0)", namespace: "team-alpha", primaryText: "2 keys", secondaryText: "3d")
+            })
+        }),
+        ("Helm releases", "name", { state in
+            state.selectedSection = .helm
+            state.setHelmReleases((0..<20).map {
+                HelmReleaseSummary(
+                    name: "sample-release-\($0)", namespace: "team-alpha", revision: 1, updated: "2h", status: "deployed",
+                    chart: "sample-1.0.\($0)", appVersion: "1.0"
+                )
+            })
+        }),
+        ("events", "reason", { state in
+            state.selectedSection = .events
+            state.setEvents((0..<20).map {
+                EventSummary(
+                    eventIdentifier: "event-\($0)", eventNamespace: "team-alpha", type: "Normal", reason: "Scheduled",
+                    objectName: "sample-api-\($0)-7c9db", message: "Synthetic event \($0)", lastTimestamp: "\($0 + 1)m",
+                    involvedKind: "Pod", involvedNamespace: "team-alpha"
+                )
+            })
+        })
+    ]
+
+    @MainActor
+    private final class List {
+        let window: NSWindow
+        let viewModel: RuneAppViewModel
+        let table: NSTableView
+
+        init(_ prepare: Prepare, width: CGFloat = 1_600) async throws {
+            let state = RuneAppState()
+            state.setNamespaces(["team-alpha"])
+            state.selectedNamespace = "team-alpha"
+            state.selectedSection = .workloads
+            prepare(state)
+            let viewModel = RuneAppViewModel(state: state, bookmarkManager: .inMemory())
+            self.viewModel = viewModel
+            viewModel.isSidebarVisible = false
+            viewModel.isDetailPaneVisible = false
+            let host = NSHostingController(rootView: RuneRootView(
+                viewModel: viewModel, onLayoutSnapshotChange: nil, debugDisableBootstrap: true, debugDisableLayoutPersistence: true
+            ))
+            host.sizingOptions = []
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: width, height: 700), styleMask: [.titled, .resizable], backing: .buffered, defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.contentViewController = host
+            window.setContentSize(NSSize(width: width, height: 700))
+            window.makeKeyAndOrderFront(nil)
+            self.window = window
+            func tables(_ view: NSView) -> [NSTableView] { ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
+            var found: NSTableView?
+            for _ in 0..<50 where found == nil {
+                try await Task.sleep(nanoseconds: 60_000_000)
+                found = window.contentView.map(tables)?.first { $0.numberOfRows > 0 && $0.headerView is RuneAppKitResourceTableHeaderView }
+            }
+            table = try XCTUnwrap(found)
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+
+        func close() { RuneTestWindow.close(window) }
+
+        var header: RuneAppKitResourceTableHeaderView { table.headerView as! RuneAppKitResourceTableHeaderView }
+        var items: [NSMenuItem] { header.makeColumnsMenu()?.items ?? [] }
+        var columnItems: [NSMenuItem] { items.filter { $0.representedObject != nil } }
+        var reset: NSMenuItem? { items.last }
+        var visible: Set<String> { Set(table.tableColumns.filter { !$0.isHidden }.map(\.identifier.rawValue)) }
+        var widths: [String: CGFloat] {
+            Dictionary(uniqueKeysWithValues: table.tableColumns.filter { !$0.isHidden }.map { ($0.identifier.rawValue, $0.width) })
+        }
+        var contentWidth: CGFloat { widths.values.reduce(0, +) }
+        /// The room for columns, less the insets of a row.
+        var room: CGFloat { (table.enclosingScrollView?.contentView.bounds.width ?? 0) - 60 }
+
+        func choose(_ columnID: String) {
+            columnItems.first { $0.representedObject as? String == columnID }.map(send)
+        }
+
+        func send(_ item: NSMenuItem) {
+            _ = item.action.map { NSApp.sendAction($0, to: item.target, from: item) }
+        }
+    }
+}

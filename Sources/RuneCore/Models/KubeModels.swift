@@ -414,6 +414,8 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
     /// For a static pod, the UID its kubelet knows it by
     /// (`kubernetes.io/config.mirror`). The API server gives the pod another.
     public let staticPodUID: String?
+    /// Requests, limits and use of each container that runs with the pod.
+    public let containerResources: [ContainerResourceUse]?
 
     public init(
         name: String,
@@ -439,7 +441,8 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
         containerImagesLine: String? = nil,
         ownerReferencesLine: String? = nil,
         defaultContainerName: String? = nil,
-        staticPodUID: String? = nil
+        staticPodUID: String? = nil,
+        containerResources: [ContainerResourceUse]? = nil
     ) {
         self.name = name
         self.namespace = namespace
@@ -465,6 +468,7 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
         self.ownerReferencesLine = ownerReferencesLine
         self.defaultContainerName = defaultContainerName
         self.staticPodUID = staticPodUID
+        self.containerResources = containerResources
     }
 
     /// Whether an event about `involvedUID` is about this pod. The kubelet
@@ -567,7 +571,8 @@ public struct PodSummary: Identifiable, Hashable, Codable, Sendable {
             containerImagesLine: detail.containerImagesLine ?? containerImagesLine,
             ownerReferencesLine: detail.ownerReferencesLine ?? ownerReferencesLine,
             defaultContainerName: detail.defaultContainerName ?? defaultContainerName,
-            staticPodUID: detail.staticPodUID ?? staticPodUID
+            staticPodUID: detail.staticPodUID ?? staticPodUID,
+            containerResources: ContainerResourceUse.merging(detail.containerResources, useFrom: containerResources)
         )
     }
 }

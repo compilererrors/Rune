@@ -205,6 +205,20 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case settingsAppearance
     case settingsCache
     case settingsClearCachedClusterData
+    case settingsPodColors
+    case settingsPodColorBasis
+    case settingsPodColorBasisHelp
+    case podColorHealth
+    case settingsPodColorScope
+    case settingsPodColorScopeHelp
+    case podColorValue
+    case podColorRow
+    case settingsPodColorWarning
+    case settingsPodColorCritical
+    case settingsPodColorPercentHelp
+    case podShareOfLimit
+    case podShareOfRequest
+    case podShareNone
     case settingsDemoCluster
     case settingsDiagnostics
     case settingsDiagnosticsSubtitle
@@ -1745,6 +1759,7 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case tableHeaderSortHelp
     case tableHeaderSortedAscending
     case tableHeaderSortedDescending
+    case tableResetColumns
     case tableMoreColumnsHelp
     case tableNoCustomColumns
     case tableToggleNotSelected
