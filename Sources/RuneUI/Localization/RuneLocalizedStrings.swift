@@ -206,6 +206,10 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case settingsCache
     case settingsClearCachedClusterData
     case settingsPodColors
+    case settingsPodShowsLimitShare
+    case settingsPodShowsLimitShareHelp
+    case settingsPodColorEnabled
+    case settingsPodColorEnabledHelp
     case settingsPodColorBasis
     case settingsPodColorBasisHelp
     case podColorHealth

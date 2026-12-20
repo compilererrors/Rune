@@ -1282,6 +1282,11 @@ final class AppKitResourceTableInfrastructureTests: XCTestCase {
             onDelete: { _ in }
         ).frame(width: 960, height: 280))
         host.frame = NSRect(x: 0, y: 0, width: 960, height: 280)
+        // Rows get their views when the window draws them.
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFront(nil)
+        defer { RuneTestWindow.close(window) }
         settle(host)
 
         let scrollView = try XCTUnwrap(findResourceTableScrollView(in: host))

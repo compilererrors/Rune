@@ -111,6 +111,16 @@ public struct PodColorRule: Hashable, Sendable {
     public let warningPercent: Int
     public let criticalPercent: Int
 
+    /// Colours are off until someone turns them on. Turned on, an older
+    /// saved "off" means memory, the first choice.
+    public init(
+        isEnabled: Bool, storedBasis: String, scope: Scope = .value,
+        warningPercent: Int = defaultWarningPercent, criticalPercent: Int = defaultCriticalPercent
+    ) {
+        let basis = Basis(rawValue: storedBasis).flatMap { $0 == .off ? nil : $0 } ?? .memory
+        self.init(basis: isEnabled ? basis : .off, scope: scope, warningPercent: warningPercent, criticalPercent: criticalPercent)
+    }
+
     public init(
         basis: Basis = .memory, scope: Scope = .value,
         warningPercent: Int = defaultWarningPercent, criticalPercent: Int = defaultCriticalPercent

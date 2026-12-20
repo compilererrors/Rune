@@ -25,6 +25,8 @@ public enum RuneSettingsKeys {
     public static let logsShowTimestamps = "rune.settings.logs.showTimestamps"
     public static let logsShowInsights = "rune.settings.logs.showInsights"
     public static let logsTintLevels = "rune.settings.logs.tintLevels"
+    public static let podShowsLimitShare = "rune.settings.pods.showsLimitShare"
+    public static let podColorEnabled = "rune.settings.pods.colorEnabled"
     public static let podColorBasis = "rune.settings.pods.colorBasis"
     public static let podColorScope = "rune.settings.pods.colorScope"
     public static let podColorWarningPercent = "rune.settings.pods.colorWarningPercent"

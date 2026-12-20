@@ -502,6 +502,8 @@ public struct RunePreferencesView: View {
     @AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault) private var hideManagedFieldsByDefault = true
     @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
     @AppStorage(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
+    @AppStorage(RuneSettingsKeys.podShowsLimitShare) private var podShowsLimitShare = true
+    @AppStorage(RuneSettingsKeys.podColorEnabled) private var podColorEnabled = false
     @AppStorage(RuneSettingsKeys.podColorBasis) private var podColorBasisRaw = PodColorRule.Basis.memory.rawValue
     @AppStorage(RuneSettingsKeys.podColorScope) private var podColorScopeRaw = PodColorRule.Scope.value.rawValue
     @AppStorage(RuneSettingsKeys.podColorWarningPercent) private var podColorWarningPercent = PodColorRule.defaultWarningPercent
@@ -738,20 +740,31 @@ public struct RunePreferencesView: View {
 
     private var podColorSettings: some View {
         settingsSection(settingsString(.settingsPodColors)) {
-            settingsControlRow(
-                title: settingsString(.settingsPodColorBasis),
-                detail: settingsString(.settingsPodColorBasisHelp)
-            ) {
-                RuneToolbarPicker(title: settingsString(.settingsPodColorBasis), selection: $podColorBasisRaw, options: [
-                    (PodColorRule.Basis.off.rawValue, settingsString(.logsToggleOff)),
-                    (PodColorRule.Basis.memory.rawValue, settingsString(.memory)),
-                    (PodColorRule.Basis.cpu.rawValue, settingsString(.cpu)),
-                    (PodColorRule.Basis.health.rawValue, settingsString(.podColorHealth))
-                ])
-                .frame(width: RuneSettingsMetrics.compactMenuControlWidth, alignment: .trailing)
-            }
+            settingsToggleRow(
+                settingsString(.settingsPodShowsLimitShare),
+                help: settingsString(.settingsPodShowsLimitShareHelp),
+                isOn: $podShowsLimitShare
+            )
+
+            settingsToggleRow(
+                settingsString(.settingsPodColorEnabled),
+                help: settingsString(.settingsPodColorEnabledHelp),
+                isOn: $podColorEnabled
+            )
 
             Group {
+                settingsControlRow(
+                    title: settingsString(.settingsPodColorBasis),
+                    detail: settingsString(.settingsPodColorBasisHelp)
+                ) {
+                    RuneToolbarPicker(title: settingsString(.settingsPodColorBasis), selection: podColorBasisSelection, options: [
+                        (PodColorRule.Basis.memory.rawValue, settingsString(.memory)),
+                        (PodColorRule.Basis.cpu.rawValue, settingsString(.cpu)),
+                        (PodColorRule.Basis.health.rawValue, settingsString(.podColorHealth))
+                    ])
+                    .frame(width: RuneSettingsMetrics.compactMenuControlWidth, alignment: .trailing)
+                }
+
                 settingsControlRow(
                     title: settingsString(.settingsPodColorScope),
                     detail: settingsString(.settingsPodColorScopeHelp)
@@ -766,8 +779,16 @@ public struct RunePreferencesView: View {
                 podColorPercentRow(.settingsPodColorWarning, $podColorWarningPercent, PodColorRule.defaultWarningPercent)
                 podColorPercentRow(.settingsPodColorCritical, $podColorCriticalPercent, PodColorRule.defaultCriticalPercent)
             }
-            .disabled(podColorBasisRaw == PodColorRule.Basis.off.rawValue)
+            .disabled(!podColorEnabled)
         }
+    }
+
+    /// The switch turns colours on and off; an older saved "off" shows as memory.
+    private var podColorBasisSelection: Binding<String> {
+        Binding(
+            get: { PodColorRule(isEnabled: true, storedBasis: podColorBasisRaw).basis.rawValue },
+            set: { podColorBasisRaw = $0 }
+        )
     }
 
     private func podColorPercentRow(_ title: RuneLocalizedStringKey, _ value: Binding<Int>, _ defaultValue: Int) -> some View {

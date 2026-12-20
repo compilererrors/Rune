@@ -14,7 +14,10 @@ enum RuneAppKitResourceListLayout {
     static let sortIndicatorResizeSafetyGap: CGFloat = 3
     static let sortIndicatorSize = NSSize(width: 10, height: 8)
     static let sortIndicatorReservedWidth: CGFloat = sortIndicatorTrailingInset + sortIndicatorSize.width + 4
-    static let viewportTrailingPadding: CGFloat = 18
+    /// What the inset table style adds to the columns: 10 pt beside the first
+    /// and the last, which are also drawn 6 pt wider than set. Columns that
+    /// fill the pane leave this much, or the list scrolls sideways.
+    static let viewportTrailingPadding: CGFloat = 32
     static let deploymentReplicaColumnWidth: CGFloat = 88
     static let deploymentFavoriteColumnWidth: CGFloat = PodTableLayout.favoriteColumnWidth
     static let deploymentMinimumNameColumnWidth: CGFloat = 260
@@ -629,18 +632,60 @@ private struct RuneResourceColumnVisibility {
         }
     }
 
-    /// Gives the room of hidden columns to the one that names the rows.
-    static func fillHiddenSpace(in tableView: NSTableView, visibleWidth: CGFloat) {
-        guard let visibility = (tableView.headerView as? RuneAppKitResourceTableHeaderView)?.columnVisibility,
-              !visibility.hidden.isEmpty,
-              let flexible = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(visibility.flexibleColumn))
-        else { return }
-        let room = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
-            - RuneAppKitResourceTableStyle.columnContentWidth(in: tableView)
-        guard room >= 1 else { return }
+    /// Sets the widths `propose` gives, fitted to the pane, each column once,
+    /// so an update that changes nothing touches no width.
+    static func setWidths(in tableView: NSTableView, visibleWidth: CGFloat, _ propose: () -> Void) {
         RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
-            flexible.width = min(flexible.maxWidth, flexible.width + room)
+            let outer = stagedResourceColumnWidths
+            stagedResourceColumnWidths = [:]
+            propose()
+            let proposed = stagedResourceColumnWidths ?? [:]
+            stagedResourceColumnWidths = outer
+            let widths = fitted(proposed, in: tableView, visibleWidth: visibleWidth)
+            for column in tableView.tableColumns {
+                guard let width = widths[ObjectIdentifier(column)], abs(column.width - width) >= 1 else { continue }
+                column.width = width
+            }
         }
+    }
+
+    /// The list fills its pane, and scrolls sideways only when the columns'
+    /// minimum widths don't fit. The room of hidden columns goes to the one
+    /// that names the rows. Saved widths that are too wide for the pane, such
+    /// as a name width saved in a wider window, give way: the other columns
+    /// first, down to their minimums, then the name. They stay saved, so a
+    /// wider pane shows them again.
+    static func fitted(
+        _ proposed: [ObjectIdentifier: CGFloat], in tableView: NSTableView, visibleWidth: CGFloat
+    ) -> [ObjectIdentifier: CGFloat] {
+        guard let visibility = (tableView.headerView as? RuneAppKitResourceTableHeaderView)?.columnVisibility,
+              let flexible = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(visibility.flexibleColumn)),
+              !flexible.isHidden
+        else { return proposed }
+        var widths = proposed
+        func width(_ column: NSTableColumn) -> CGFloat { widths[ObjectIdentifier(column)] ?? column.width }
+        let visible = tableView.tableColumns.filter { !$0.isHidden }
+        let available = RuneAppKitResourceListLayout.availableColumnWidth(visibleWidth: visibleWidth)
+        let room = available - visible.reduce(CGFloat(0)) { $0 + width($1) }
+        if room >= 1, !visibility.hidden.isEmpty {
+            widths[ObjectIdentifier(flexible)] = min(flexible.maxWidth, width(flexible) + room)
+        } else if room <= -1 {
+            let others = visible.filter { $0 !== flexible }
+            let slack = others.reduce(CGFloat(0)) { $0 + max(0, width($1) - $1.minWidth) }
+            let share = slack > 0 ? min(1, -room / slack) : 0
+            var othersWidth: CGFloat = 0
+            for column in others {
+                let current = width(column)
+                let fitted = max(column.minWidth, current - (max(0, current - column.minWidth) * share).rounded(.up))
+                if fitted != current { widths[ObjectIdentifier(column)] = fitted }
+                othersWidth += fitted
+            }
+            // In steps of 4 pt, as the solver changes the other columns: every
+            // width that changes lays out the column's cells again.
+            let room = ((available - othersWidth) / 4).rounded(.down) * 4
+            widths[ObjectIdentifier(flexible)] = min(flexible.maxWidth, max(flexible.minWidth, room))
+        }
+        return widths
     }
 
     /// Columns without a title, such as the check box and the star, belong to
@@ -1227,6 +1272,9 @@ enum RuneAppKitResourceTableStyle {
 
     static func apply(to tableView: NSTableView, allowsColumnResizing: Bool) {
         tableView.usesAlternatingRowBackgroundColors = false
+        // What `.automatic` gives a list in the content pane, stated so the
+        // padding the widths leave for it stays right.
+        tableView.style = .inset
         tableView.backgroundColor = .clear
         tableView.gridStyleMask = []
         tableView.rowSizeStyle = .medium
@@ -1470,12 +1518,20 @@ func isSuppressedSynchronizedResourceColumnResize(_ notification: Notification) 
     RuneAppKitResourceColumnResizeNotificationGate.isSuppressed(notification)
 }
 
+/// The widths a list proposes inside `RuneResourceColumnVisibility.setWidths`.
+@MainActor
+private var stagedResourceColumnWidths: [ObjectIdentifier: CGFloat]?
+
 @MainActor
 private func setResourceTableColumnWidthIfNeeded(
     _ width: CGFloat,
     on tableColumn: NSTableColumn
 ) {
     let clampedWidth = min(max(width, tableColumn.minWidth), tableColumn.maxWidth)
+    if stagedResourceColumnWidths != nil {
+        stagedResourceColumnWidths?[ObjectIdentifier(tableColumn)] = clampedWidth
+        return
+    }
     guard abs(tableColumn.width - clampedWidth) >= 1 else { return }
     tableColumn.width = clampedWidth
 }
@@ -1518,7 +1574,8 @@ private func resourceTableLabelCell(
     alignment: NSTextAlignment,
     textColor: NSColor = .labelColor,
     tooltip: String? = nil,
-    lineBreakMode: NSLineBreakMode = .byTruncatingTail
+    lineBreakMode: NSLineBreakMode = .byTruncatingTail,
+    extraTrailingInset: CGFloat = 0
 ) -> RuneAppKitCenteredLabelCell {
     dequeueResourceTableCell(
         resourceTableCellIdentifier(for: column),
@@ -1531,7 +1588,8 @@ private func resourceTableLabelCell(
             alignment: alignment,
             textColor: textColor,
             tooltip: tooltip,
-            lineBreakMode: lineBreakMode
+            lineBreakMode: lineBreakMode,
+            extraTrailingInset: extraTrailingInset
         )
     }
 }
@@ -1880,6 +1938,8 @@ struct AppKitPodTableView: NSViewRepresentable {
     let onDelete: (PodSummary) -> Void
     @Environment(\.runeResolvedTheme) private var resolvedTheme
     @RuneSetting(RuneSettingsKeys.showResourceTableScrollEdgeGlow) private var showsHorizontalOverflowEdgeGlow = false
+    @RuneSetting(RuneSettingsKeys.podShowsLimitShare) var showsLimitShare = true
+    @RuneSetting(RuneSettingsKeys.podColorEnabled) private var colorEnabled = false
     @RuneSetting(RuneSettingsKeys.podColorBasis) private var colorBasis = PodColorRule.Basis.memory.rawValue
     @RuneSetting(RuneSettingsKeys.podColorScope) private var colorScope = PodColorRule.Scope.value.rawValue
     @RuneSetting(RuneSettingsKeys.podColorWarningPercent) private var colorWarningPercent = PodColorRule.defaultWarningPercent
@@ -1888,7 +1948,8 @@ struct AppKitPodTableView: NSViewRepresentable {
     /// Which pods stand out as close to what they may use.
     private var colorRule: PodColorRule {
         PodColorRule(
-            basis: PodColorRule.Basis(rawValue: colorBasis) ?? .memory,
+            isEnabled: colorEnabled,
+            storedBasis: colorBasis,
             scope: PodColorRule.Scope(rawValue: colorScope) ?? .value,
             warningPercent: colorWarningPercent,
             criticalPercent: colorCriticalPercent
@@ -1961,6 +2022,7 @@ struct AppKitPodTableView: NSViewRepresentable {
         private var applyGeneration = 0
         private var displayedRows: [RuneAppKitResourceTableRowSnapshot<PodSummary>]?
         private var hasAppliedDisplayedRows = false
+        private var appliedShowsLimitShare: Bool?
         private var inputMemo = RuneAppKitResourceTableInputMemo<PodSummary>()
         private let tableID = "pods"
 
@@ -2014,16 +2076,29 @@ struct AppKitPodTableView: NSViewRepresentable {
             in tableView: NSTableView, column: NSTableColumn, amount: String?, share: PodResourceShare?,
             text: (Int64) -> String, level: PodColorRule.Level
         ) -> NSView {
-            resourceTableLabelCell(
+            let showsShare = parent.showsLimitShare
+            return resourceTableLabelCell(
                 in: tableView,
                 column: column,
-                text: PodResourceText.cell(amount: amount, share: share),
+                text: PodResourceText.cell(amount: amount, share: share, showsShare: showsShare),
                 font: level == .critical ? criticalMetricsFont : metricsFont,
                 alignment: .right,
                 textColor: Self.color(of: level) ?? .labelColor,
-                tooltip: amount == nil ? nil : PodResourceText.explanation(of: share, amount: text)
+                tooltip: amount == nil ? nil : PodResourceText.explanation(of: share, amount: text),
+                extraTrailingInset: CGFloat(PodResourceText.trailingRoom(amount: amount, share: share, showsShare: showsShare))
+                    * (level == .critical ? Self.metricsCharacterWidths.bold : Self.metricsCharacterWidths.regular)
             )
         }
+
+        /// The metrics fonts are monospaced, so one character gives the width of any.
+        private static let metricsCharacterWidths: (regular: CGFloat, bold: CGFloat) = {
+            func width(_ weight: NSFont.Weight) -> CGFloat {
+                ("0" as NSString).size(withAttributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: weight)
+                ]).width
+            }
+            return (width(.regular), width(.bold))
+        }()
 
         func apply(parent: AppKitPodTableView) {
             self.parent = parent
@@ -2065,7 +2140,19 @@ struct AppKitPodTableView: NSViewRepresentable {
                 self.applySelection(on: tableView, rows: rows, generation: generation)
                 self.isApplyingSelection = false
                 self.updateSortIndicator(on: tableView)
+                self.reloadAmountsIfTheShareSettingChanged(on: tableView)
             }
+        }
+
+        /// Turning "% of the limit" on or off redraws the CPU and memory cells.
+        private func reloadAmountsIfTheShareSettingChanged(on tableView: NSTableView) {
+            let showsShare = parent.showsLimitShare
+            defer { appliedShowsLimitShare = showsShare }
+            guard let applied = appliedShowsLimitShare, applied != showsShare, tableView.numberOfRows > 0 else { return }
+            let columns = IndexSet([PodColumn.cpu, .memory].map {
+                tableView.column(withIdentifier: NSUserInterfaceItemIdentifier($0.rawValue))
+            }.filter { $0 >= 0 })
+            tableView.reloadData(forRowIndexes: IndexSet(integersIn: 0..<tableView.numberOfRows), columnIndexes: columns)
         }
 
         func numberOfRows(in tableView: NSTableView) -> Int {
@@ -2459,53 +2546,42 @@ struct AppKitPodTableView: NSViewRepresentable {
                 .favorite: widths.favorite
             ]
 
+            // The name takes what the others leave, and at least the width the
+            // user gave it.
+            var preferredNameWidth = PodTableLayout.clampedNameColumnWidth(parent.nameColumnWidth)
             for column in PodColumn.allCases where column.isUserResizable {
                 guard projected[column] != nil,
                       let storedWidth = RuneAppKitColumnWidthStore.shared.width(
                           tableID: tableID,
                           columnID: column.rawValue
                       ) else { continue }
-                projected[column] = min(
-                    max(storedWidth, column.minimumWidth),
-                    column.maximumWidth
-                )
+                let width = min(max(storedWidth, column.minimumWidth), column.maximumWidth)
+                if column == .name {
+                    preferredNameWidth = width
+                } else {
+                    projected[column] = width
+                }
             }
             let occupiedWidth = projected.reduce(CGFloat(0)) { partialResult, element in
                 element.key == .name ? partialResult : partialResult + element.value
             }
             projected[.name] = RuneAppKitResourceListLayout.viewportFillingFlexibleWidth(
-                baseWidth: projected[.name] ?? widths.name,
+                baseWidth: preferredNameWidth,
                 occupiedWidth: occupiedWidth,
                 visibleWidth: visibleWidth,
                 minimumWidth: PodColumn.name.minimumWidth,
                 maximumWidth: PodColumn.name.maximumWidth
             )
 
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            // The name gives way before the list scrolls, so the metrics stay
+            // in view. Narrower still, the metrics scroll, never the pod state.
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = PodColumn(rawValue: tableColumn.identifier.rawValue),
                           let projectedWidth = projected[column] else { continue }
-                    let width = min(
-                        max(projectedWidth, tableColumn.minWidth),
-                        tableColumn.maxWidth
-                    )
-                    if abs(tableColumn.width - width) >= 1 {
-                        tableColumn.width = width
-                    }
-                }
-                // Narrow tables scroll the metrics columns, never the pod state:
-                // the name gives way so selection, name and status stay in view.
-                let statusIndex = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier(PodColumn.status.rawValue))
-                let nameIndex = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier(PodColumn.name.rawValue))
-                if statusIndex >= 0, nameIndex >= 0 {
-                    let overflow = tableView.rect(ofColumn: statusIndex).maxX - visibleWidth
-                    let nameColumn = tableView.tableColumns[nameIndex]
-                    if overflow > 0.5 {
-                        nameColumn.width = max(nameColumn.minWidth, nameColumn.width - overflow)
-                    }
+                    setResourceTableColumnWidthIfNeeded(projectedWidth, on: tableColumn)
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -3023,7 +3099,7 @@ struct AppKitDeploymentListView: NSViewRepresentable {
                 minimumWidth: DeploymentColumn.name.minimumWidth,
                 maximumWidth: DeploymentColumn.name.maximumWidth
             )
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = DeploymentColumn(rawValue: tableColumn.identifier.rawValue) else { continue }
                     switch column {
@@ -3033,7 +3109,6 @@ struct AppKitDeploymentListView: NSViewRepresentable {
                     }
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -3535,7 +3610,7 @@ struct AppKitServiceListView: NSViewRepresentable {
                 minimumWidth: ServiceColumn.name.minimumWidth,
                 maximumWidth: ServiceColumn.name.maximumWidth
             )
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = ServiceColumn(rawValue: tableColumn.identifier.rawValue) else { continue }
                     switch column {
@@ -3546,7 +3621,6 @@ struct AppKitServiceListView: NSViewRepresentable {
                     }
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -4112,7 +4186,7 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
                 minimumWidth: GenericResourceColumn.name.minimumWidth(presentation: presentation),
                 maximumWidth: GenericResourceColumn.name.maximumWidth
             )
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = GenericResourceColumn(rawValue: tableColumn.identifier.rawValue) else { continue }
                     switch column {
@@ -4125,7 +4199,6 @@ struct AppKitGenericResourceListView: NSViewRepresentable {
                     }
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -4580,7 +4653,7 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
                 minimumWidth: HelmReleaseColumn.name.minimumWidth,
                 maximumWidth: HelmReleaseColumn.name.maximumWidth
             )
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = HelmReleaseColumn(rawValue: tableColumn.identifier.rawValue) else { continue }
                     switch column {
@@ -4593,7 +4666,6 @@ struct AppKitHelmReleaseListView: NSViewRepresentable {
                     }
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -5075,7 +5147,7 @@ struct AppKitEventListView: NSViewRepresentable {
                 minimumWidth: EventColumn.reason.minimumWidth,
                 maximumWidth: EventColumn.reason.maximumWidth
             )
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = EventColumn(rawValue: tableColumn.identifier.rawValue) else { continue }
                     switch column {
@@ -5088,7 +5160,6 @@ struct AppKitEventListView: NSViewRepresentable {
                     }
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -5634,7 +5705,7 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
                 minimumWidth: OperatorResourceColumn.name.minimumWidth,
                 maximumWidth: OperatorResourceColumn.name.maximumWidth
             )
-            RuneAppKitResourceColumnResizeNotificationGate.withSuppressedNotifications(for: tableView) {
+            RuneResourceColumnVisibility.setWidths(in: tableView, visibleWidth: visibleWidth) {
                 for tableColumn in tableView.tableColumns {
                     guard let column = OperatorResourceColumn(rawValue: tableColumn.identifier.rawValue) else { continue }
                     switch column {
@@ -5650,7 +5721,6 @@ struct AppKitOperatorResourceListView: NSViewRepresentable {
                     }
                 }
             }
-            RuneResourceColumnVisibility.fillHiddenSpace(in: tableView, visibleWidth: visibleWidth)
             updateTableWidth(on: tableView)
         }
 
@@ -6531,7 +6601,8 @@ private final class RuneAppKitCenteredLabelCell: NSView {
         alignment: NSTextAlignment,
         textColor: NSColor = .labelColor,
         tooltip: String? = nil,
-        lineBreakMode: NSLineBreakMode = .byTruncatingTail
+        lineBreakMode: NSLineBreakMode = .byTruncatingTail,
+        extraTrailingInset: CGFloat = 0
     ) {
         if label.stringValue != text { label.stringValue = text }
         if label.font != font { label.font = font }
@@ -6542,7 +6613,7 @@ private final class RuneAppKitCenteredLabelCell: NSView {
         if label.toolTip != tooltip { label.toolTip = tooltip }
         let leading = alignment == .left ? RuneAppKitResourceTableStyle.contentLeadingInset : 0
         if leadingConstraint.constant != leading { leadingConstraint.constant = leading }
-        let trailing = alignment == .right ? -RuneAppKitResourceTableStyle.contentTrailingInset : 0
+        let trailing = alignment == .right ? -(RuneAppKitResourceTableStyle.contentTrailingInset + extraTrailingInset) : 0
         if trailingConstraint.constant != trailing { trailingConstraint.constant = trailing }
     }
 }

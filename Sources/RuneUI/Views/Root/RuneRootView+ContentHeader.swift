@@ -117,7 +117,9 @@ extension RuneRootView {
                     )
                 }
 
-                if viewModel.state.selectedSection == .overview {
+                // The cluster's load is in view in every section, as in k9s.
+                // The Terminal doesn't read it.
+                if viewModel.state.selectedSection != .terminal {
                     contextUsageBadge(label: "CPU", value: contextUsageValue(viewModel.state.overviewClusterCPUPercent))
                     contextUsageBadge(label: "MEM", value: contextUsageValue(viewModel.state.overviewClusterMemoryPercent))
                 }

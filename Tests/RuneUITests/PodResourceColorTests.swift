@@ -29,8 +29,13 @@ final class PodResourceColorTests: XCTestCase {
 
     func testTheCellSaysHowMuchOfTheLimit() {
         let text = { (pod: PodSummary) in PodResourceText.cell(amount: pod.memoryUsage, share: pod.memoryShare).replacingOccurrences(of: "\u{00A0}", with: " ") }
-        XCTAssertEqual(text(pods[1]), "96Mi   75% ")
-        XCTAssertEqual(text(pods[3]), "300Mi     — ")
+        XCTAssertEqual(text(pods[1]), "96Mi   75%")
+        XCTAssertEqual(text(pods[3]), "300Mi", "no limit: the amount alone")
+        // A right-aligned label drops trailing spaces, so the cell keeps that room.
+        XCTAssertEqual(PodResourceText.trailingRoom(amount: "96Mi", share: pods[1].memoryShare, showsShare: true), 1)
+        XCTAssertEqual(PodResourceText.trailingRoom(amount: "300Mi", share: nil, showsShare: true), 7)
+        XCTAssertEqual(PodResourceText.trailingRoom(amount: "300Mi", share: nil, showsShare: false), 0)
+        XCTAssertEqual(PodResourceText.cell(amount: "96Mi", share: pods[1].memoryShare, showsShare: false), "96Mi")
         XCTAssertEqual(PodResourceText.cell(amount: nil, share: nil), "—")
         let requested = PodResourceShare(container: "app", used: 96 << 20, allowed: 64 << 20, isOfLimit: false)
         XCTAssertTrue(PodResourceText.cell(amount: "96Mi", share: requested).hasSuffix("150%*"))
@@ -47,7 +52,19 @@ final class PodResourceColorTests: XCTestCase {
         try await check(basis: "health", scope: "value", memory: (orange, red), cpu: ([], ["busy"]), rows: ([], []))
         try await check(basis: "memory", scope: "row", memory: ([], []), cpu: ([], []), rows: (orange, red))
         try await check(basis: "health", scope: "row", memory: ([], []), cpu: ([], []), rows: (orange, ["critical", "busy", "failing"]))
-        try await check(basis: "off", scope: "row", memory: ([], []), cpu: ([], []), rows: ([], []))
+        try await check(basis: "health", scope: "row", enabled: false, memory: ([], []), cpu: ([], []), rows: ([], []))
+    }
+
+    /// Colours are off until someone turns them on, and an older saved "off"
+    /// then means memory.
+    func testColorsAreOffUntilTurnedOn() async throws {
+        let defaults = VolatileTestDefaults(self)
+        let (window, table) = try await makeTable(defaults, basis: "memory", scope: "value", enabled: false)
+        defer { RuneTestWindow.close(window) }
+        XCTAssertEqual(colored(table, "memory"), [])
+        XCTAssertEqual(PodColorRule(isEnabled: false, storedBasis: "cpu").basis, .off)
+        XCTAssertEqual(PodColorRule(isEnabled: true, storedBasis: "off").basis, .memory)
+        XCTAssertEqual(PodColorRule(isEnabled: true, storedBasis: "cpu").basis, .cpu)
     }
 
     /// Changing the setting recolours the table that is on screen.
@@ -72,8 +89,10 @@ final class PodResourceColorTests: XCTestCase {
 
     private typealias Levels = (orange: [String], red: [String])
 
-    private func check(basis: String, scope: String, memory: Levels, cpu: Levels, rows: Levels) async throws {
-        let (window, table) = try await makeTable(VolatileTestDefaults(self), basis: basis, scope: scope)
+    private func check(
+        basis: String, scope: String, enabled: Bool = true, memory: Levels, cpu: Levels, rows: Levels
+    ) async throws {
+        let (window, table) = try await makeTable(VolatileTestDefaults(self), basis: basis, scope: scope, enabled: enabled)
         defer { RuneTestWindow.close(window) }
         let name = "\(basis), \(scope)"
         XCTAssertEqual(bold(table, "memory"), memory.red, "\(name): memory in red")
@@ -84,7 +103,10 @@ final class PodResourceColorTests: XCTestCase {
         XCTAssertEqual(tinted(table, .systemRed).sorted(), rows.red.sorted(), "\(name): red rows")
     }
 
-    private func makeTable(_ defaults: VolatileTestDefaults, basis: String, scope: String) async throws -> (NSWindow, NSTableView) {
+    private func makeTable(
+        _ defaults: VolatileTestDefaults, basis: String, scope: String, enabled: Bool = true
+    ) async throws -> (NSWindow, NSTableView) {
+        defaults.set(enabled, forKey: RuneSettingsKeys.podColorEnabled)
         defaults.set(basis, forKey: RuneSettingsKeys.podColorBasis)
         defaults.set(scope, forKey: RuneSettingsKeys.podColorScope)
         let state = RuneAppState()
