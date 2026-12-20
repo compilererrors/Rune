@@ -1,6 +1,6 @@
 cask "rune" do
-  version "3.4,91"
-  sha256 "dd5a62ef5585d4ba84cdceff0e5e35b4e5c9506d94a3974fb3589ad71f0ee712"
+  version "3.5,92"
+  sha256 "f8693982ee06fb7dfe2359e13993b234153b784837323aadc513ef98e3def408"
 
   url "https://github.com/compilererrors/Rune/releases/download/v#{version.csv.first}-build#{version.csv.second}/Rune-#{version.csv.first}-macOS-arm64.zip"
   name "Rune"
