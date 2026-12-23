@@ -5,6 +5,47 @@ import SwiftUI
 import XCTest
 
 final class AppKitResourceTableInfrastructureTests: XCTestCase {
+    func testShareSpaceRequiresRenderableValuesPerColumn() {
+        func pod(cpu: Int64? = nil, memory: Int64? = nil, measured: Bool = true) -> PodSummary {
+            PodSummary(
+                name: "sample", namespace: "sample", status: "Running", ageDescription: "1m",
+                cpuUsage: measured ? "0m" : nil, memoryUsage: measured ? "1Mi" : nil,
+                containerResources: [ContainerResourceUse(
+                    name: "app", cpu: .init(limit: cpu, used: 0), memory: .init(request: memory, used: 1)
+                )]
+            )
+        }
+        let empty = PodShareVisibility.available(in: [pod(), pod(cpu: 0), pod(cpu: 10, memory: 2, measured: false)])
+        XCTAssertFalse(empty.cpu)
+        XCTAssertFalse(empty.memory)
+        let cpuOnly = PodShareVisibility.available(in: [pod(), pod(cpu: 10)])
+        XCTAssertTrue(cpuOnly.cpu)
+        XCTAssertFalse(cpuOnly.memory)
+        let requestOnly = PodShareVisibility.available(in: [pod(memory: 2)])
+        XCTAssertFalse(requestOnly.cpu)
+        XCTAssertTrue(requestOnly.memory)
+    }
+
+    func testPodShareVisibilityMigratesAndControlsCPUAndMemoryIndependently() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "hiddenColumns.pods"
+        defaults.set(false, forKey: RuneSettingsKeys.podShowsLimitShare)
+        defaults.set(true, forKey: RuneSettingsKeys.podShowsCPUShare)
+        defaults.set(["age"], forKey: key)
+        PodShareVisibility.migrate(hiddenKey: key, in: defaults)
+        XCTAssertEqual(defaults.stringArray(forKey: key), ["age", "memoryPercent"])
+        defaults.removeObject(forKey: key)
+        PodShareVisibility.migrate(hiddenKey: key, in: defaults)
+        XCTAssertNil(defaults.stringArray(forKey: key), "A reset must survive relaunch")
+        let secondKey = "other"
+        defaults.set(["cpu"], forKey: secondKey)
+        defaults.set(true, forKey: RuneSettingsKeys.podShowsMemoryShare)
+        PodShareVisibility.migrate(hiddenKey: secondKey, in: defaults)
+        XCTAssertEqual(defaults.stringArray(forKey: secondKey), ["cpu", "cpuPercent"])
+    }
+
     func testRefreshPlanSkipsUnchangedRowsAndTargetsOnlyChangedRows() {
         let baseline = (0..<2_500).map { index in
             RuneAppKitResourceTableRowSnapshot(

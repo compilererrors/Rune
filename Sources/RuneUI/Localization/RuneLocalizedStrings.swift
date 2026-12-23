@@ -453,6 +453,15 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case onboardingUseDefaultKubeconfig
     case refresh
     case authDoctor
+    case healthCluster
+    case healthOperation
+    case healthPower
+    case healthPools
+    case healthNodeImages
+    case healthControlPlane
+    case healthVersionMismatch
+    case healthTagHint
+    case healthAzureUnavailable
     case authDoctorAKSKubelogin
     case authDoctorAKSLoginDocs
     case authDoctorAKSLoginDocsHelp
@@ -1204,6 +1213,9 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case helmReleaseFacts
     case helmReleaseSubtitle
     case helmReloadAfterConfigChange
+    case helmFirstDeployed
+    case helmChartAPIVersion
+    case helmHooks
     case helmUpdated
     case hideHistory
     case hideInactiveReplicaSetsHelp
@@ -1889,6 +1901,10 @@ public enum RuneLocalizedStringKey: String, CaseIterable, Sendable {
     case settingsResetToDefault
     case settingsRevealInFinder
     case settingsRollbackSafety
+    case settingsRememberScopeViews
+    case settingsRememberScopeViewsHelp
+    case settingsRememberNavigationHistory
+    case settingsRememberNavigationHistoryHelp
     case settingsSaveLastAppState
     case settingsSaveLastAppStateHelp
     case settingsScrollback

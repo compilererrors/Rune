@@ -21,8 +21,10 @@ extension RuneRootView {
         return viewModel.state.isLoading ? "..." : appString(.notAvailableShort)
     }
 
-    func healthBadge(label: String, value: Int, tone: RuneBadgeTone) -> some View {
-        HStack(spacing: RuneSpacing.tight) {
+    /// A state that no pod is in stays neutral, so colour marks only what is there.
+    func healthBadge(label: String, value: Int, tone stateTone: RuneBadgeTone) -> some View {
+        let tone = value == 0 ? .neutral : stateTone
+        return HStack(spacing: RuneSpacing.tight) {
             RuneStatusDot(tone.tint(in: activeAppearanceTheme.palette) ?? activeAppearanceTheme.palette?.secondaryText ?? Color.secondary)
             Text(interfaceLanguage.text(.inspectorLabelValue, ["label": label, "value": "\(value)"]))
         }
@@ -429,13 +431,7 @@ extension RuneRootView {
     }
 
     func statusColor(for status: String) -> Color {
-        switch status.lowercased() {
-        case "running": return RuneSemanticColorRole.success.color(in: activeAppearanceTheme.palette)
-        case "pending": return RuneSemanticColorRole.warning.color(in: activeAppearanceTheme.palette)
-        case "failed": return RuneSemanticColorRole.danger.color(in: activeAppearanceTheme.palette)
-        case "succeeded": return RuneSemanticColorRole.info.color(in: activeAppearanceTheme.palette)
-        default: return .gray
-        }
+        RuneInspectorStatus.tone(for: status).tint(in: activeAppearanceTheme.palette) ?? .secondary
     }
 
     func portForwardStatusColor(_ status: PortForwardStatus) -> Color {

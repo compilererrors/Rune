@@ -423,6 +423,28 @@ extension RuneAppViewModel {
               let descriptor = analysis.contexts.first(where: { $0.contextName == contextName })
         else { return nil }
 
+        let identity = Self.sourceIdentity(descriptor)
+        lastAppStateSourceScopeIdentityCache = (fingerprint, contextName, identity)
+        return identity
+    }
+
+    /// Match all saved destinations with one kubeconfig read, even across many contexts.
+    func navigationSourceIdentities(for names: Set<String>) -> [String: String] {
+        let sources = state.kubeConfigSources
+        if names.count == 1, let name = names.first {
+            guard let identity = lastAppStateSourceScopeIdentity(for: sources, contextName: name) else { return [:] }
+            return [name: identity]
+        }
+        guard !names.isEmpty, let analysis = try? KubeConfigNativeAuthAnalyzer().analyze(sources: sources)
+        else { return [:] }
+        var result: [String: String] = [:]
+        for descriptor in analysis.contexts where names.contains(descriptor.contextName) {
+            result[descriptor.contextName] = Self.sourceIdentity(descriptor)
+        }
+        return result
+    }
+
+    private static func sourceIdentity(_ descriptor: KubernetesNativeAuthContextDescriptor) -> String {
         var hasher = SHA256()
         let stableClusterFields = [
             descriptor.contextName,
@@ -436,11 +458,9 @@ extension RuneAppViewModel {
             hasher.update(data: Data(field.utf8))
             hasher.update(data: Data([0]))
         }
-        let identity = hasher.finalize()
+        return hasher.finalize()
             .map { String(format: "%02x", $0) }
             .joined()
-        lastAppStateSourceScopeIdentityCache = (fingerprint, contextName, identity)
-        return identity
     }
 
     func retireClusterBoundTerminalStateIfNeeded(

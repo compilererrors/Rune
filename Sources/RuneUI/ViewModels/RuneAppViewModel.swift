@@ -81,8 +81,10 @@ public final class RuneAppViewModel: ObservableObject {
     @Published public var selectedLogContainer: String = ""
 
     @Published public internal(set) var pendingWriteDryRunStatus: String?
+    var pendingWriteDryRunSummary: String?
 
     @Published public internal(set) var resourceYAMLDryRunStatus: String?
+    @Published public internal(set) var resourceYAMLDryRunSummary: String?
 
     @Published public internal(set) var isRunningResourceYAMLDryRun = false
 
@@ -212,6 +214,7 @@ public final class RuneAppViewModel: ObservableObject {
             objectWillChange.send()
             pendingRollbackPreparation = nil
             pendingApplyPreview = newValue?.applyPreview
+            pendingWriteDryRunSummary = nil
             pendingWriteActionValue = newValue
             let appState = state
             if let pendingWriteAction,
@@ -557,6 +560,9 @@ public final class RuneAppViewModel: ObservableObject {
     var nativeGKECredentialConnectPickerReservation: UUID?
 
     var authDoctorTask: Task<Void, Never>?
+    var clusterHealthTask: Task<[RuneHealthCheck], Never>?
+    @Published var clusterHealthChecks: [RuneHealthCheck] = []
+    @Published var clusterHealthScopeID = UUID()
 
     var activeAuthDoctorRunID: UUID?
 
@@ -582,7 +588,13 @@ public final class RuneAppViewModel: ObservableObject {
     var latestHelmDetailsRequestID = UUID()
 
     /// The context and release the Helm values, manifest and history on screen belong to.
-    var helmDetailsOwnerKey: String?
+    struct HelmDetailsOwner: Equatable {
+        let context: KubeContext
+        let release: HelmReleaseSummary
+        let fingerprint: KubeConfigSourceFingerprint
+    }
+    var helmDetailsOwnerKey: HelmDetailsOwner?
+    var helmSelectionTask: Task<Void, Never>?
 
     var latestHelmReleaseListRequestID = UUID()
 
@@ -739,10 +751,14 @@ public final class RuneAppViewModel: ObservableObject {
 
     /// The save-last-state setting as last seen; nil before the first settings change.
     private var observedSaveLastAppState: Bool?
+    private var observedRememberNavigationHistory = UserDefaults.standard.runeRememberNavigationHistory
 
     private var observedLogsShowTimestamps = UserDefaults.standard.runeLogsShowTimestamps
 
     var lastSavedAppStateSnapshot: LastAppStateSnapshot?
+    var previousScopeViews: [RememberedScopeView] = []
+    var pendingScopeView: RememberedScopeView?
+    var restoringScopeView = false
 
     private var observedCustomLogPresetOne =
         UserDefaults.standard.runeCustomLogPresetConfig(slot: .one)
@@ -761,6 +777,15 @@ public final class RuneAppViewModel: ObservableObject {
 
     var clusterUsageRefreshTask: Task<Void, Never>?
     var podMetricsRefreshTask: Task<Void, Never>?
+    struct PodMetricsRead {
+        let context: KubeContext
+        let namespace: String
+        let sources: [KubeConfigSource]
+        let fingerprint: KubeConfigSourceFingerprint
+        let started = ContinuousClock.now
+        let task: Task<KubernetesClient.PodMetricsSnapshot?, Never>
+    }
+    var podMetricsRead: PodMetricsRead?
 
     /// In-memory overview rows keyed by `overviewCacheKey(contextName:namespace:)`; TTL `overviewSnapshotFreshnessTTL`. Mirrors disk where possible; merged with `ResourceStore` on apply.
     var overviewSnapshotCache: [String: OverviewSnapshotCacheEntry] = [:]
@@ -972,7 +997,17 @@ public final class RuneAppViewModel: ObservableObject {
         }
 
         if UserDefaults.standard.runeSaveLastAppState,
-           let snapshot = lastAppStateStore.loadLastAppState() {
+           var snapshot = lastAppStateStore.loadLastAppState() {
+            if !UserDefaults.standard.runeRememberNavigationHistory, snapshot.navigation != nil {
+                snapshot.navigation = nil
+                lastAppStateStore.saveLastAppState(snapshot)
+            }
+            if UserDefaults.standard.runeRememberScopeViews {
+                previousScopeViews = Array((snapshot.previousViews ?? []).prefix(RememberedScopeView.limit))
+            } else if snapshot.previousViews != nil {
+                snapshot.previousViews = nil
+                lastAppStateStore.saveLastAppState(snapshot)
+            }
             pendingLastAppStateRestore = snapshot
             pendingLastAppStateRestoreGeneration = deferredSelectionRestoreGeneration
             applyInitialLastAppState(snapshot)
@@ -1153,7 +1188,10 @@ public final class RuneAppViewModel: ObservableObject {
         }
         .removeDuplicates()
         .dropFirst()
-        .sink { [weak self] _ in
+        .sink { [weak self] scope in
+            if self?.state.selectedContext != scope.selectedContext || self?.state.kubeConfigSources != scope.kubeConfigSources {
+                self?.invalidateClusterHealth()
+            }
             self?.invalidateAuthDoctorRunForScopeChange()
             self?.invalidateRBACCanIRun()
         }
@@ -1225,6 +1263,14 @@ public final class RuneAppViewModel: ObservableObject {
         // `saveLastAppStateIfChanged`), and turning saving off clears what
         // was kept once, not on every later write.
         let savesLastAppState = UserDefaults.standard.runeSaveLastAppState
+        let remembersHistory = UserDefaults.standard.runeRememberNavigationHistory
+        if remembersHistory != observedRememberNavigationHistory {
+            observedRememberNavigationHistory = remembersHistory
+            navigationPersistenceChanged(enabled: remembersHistory, keepingLastSession: savesLastAppState)
+        }
+        if !UserDefaults.standard.runeRememberScopeViews {
+            clearRememberedScopeViews(keepingLastSession: savesLastAppState)
+        }
         if savesLastAppState {
             scheduleLastAppStatePersistence()
         } else if observedSaveLastAppState != false {
@@ -1346,7 +1392,17 @@ public final class RuneAppViewModel: ObservableObject {
     }
 
     public var overviewUnhealthyItems: [OverviewSignalItem] {
-        overviewInsight(\.unhealthy) { $0.unhealthyItems() }
+        let items = overviewInsight(\.unhealthy) { $0.unhealthyItems() }
+        let issues = clusterHealthIssues
+        guard !issues.isEmpty else { return items }
+        let health = issues.map {
+            OverviewSignalItem(
+                id: $0.id, title: $0.title, detail: $0.message, badge: RuneLanguage.current.text(.authDoctor),
+                severity: $0.status == .failed ? .critical : .warning
+            )
+        }
+        return health.filter { $0.severity == .critical } + items.filter { $0.severity == .critical }
+            + health.filter { $0.severity != .critical } + items.filter { $0.severity != .critical }
     }
 
     public var overviewIncidentTimelineItems: [OverviewSignalItem] {

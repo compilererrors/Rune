@@ -710,8 +710,12 @@ extension RuneAppViewModel {
     }
 
     func loadHelmDetailsForCurrentSelection() {
-        Task {
-            await loadHelmDetailsForCurrentSelectionAsync()
+        helmSelectionTask?.cancel()
+        latestHelmDetailsRequestID = UUID()
+        let requestID = latestHelmDetailsRequestID
+        helmSelectionTask = Task { [weak self] in
+            guard !Task.isCancelled, self?.latestHelmDetailsRequestID == requestID else { return }
+            await self?.loadHelmDetailsForCurrentSelectionAsync()
         }
     }
 
@@ -858,8 +862,22 @@ extension RuneAppViewModel {
     }
 
     func loadHelmDetailsForCurrentSelectionAsync() async {
+        await loadHelmDetailsForCurrentSelectionAsync { sources, context, release in
+            let details = try await kubeClient.releaseDetails(from: sources, context: context, release: release)
+            return (details.values, details.manifest, details.history)
+        }
+    }
+
+    func loadHelmDetailsForCurrentSelectionAsync(
+        fetch: ([KubeConfigSource], KubeContext, HelmReleaseSummary) async throws
+            -> (values: String, manifest: String, history: [HelmReleaseRevision])
+    ) async {
         let requestID = UUID()
         latestHelmDetailsRequestID = requestID
+        let sources = state.kubeConfigSources
+        let fingerprint = kubeConfigSourceFingerprint(for: sources)
+        let selection = state.selectedHelmRelease
+        let selectedContext = state.selectedContext
 
         do {
             guard let context = state.selectedContext, let release = state.selectedHelmRelease else {
@@ -873,7 +891,7 @@ extension RuneAppViewModel {
             // Another release's documents never stand under this one while
             // its own load, or after that load fails: the History rows'
             // Rollback acts on the selected release.
-            let ownerKey = "\(context.name)\u{0}\(release.namespace)\u{0}\(release.name)"
+            let ownerKey = HelmDetailsOwner(context: context, release: release, fingerprint: fingerprint)
             if helmDetailsOwnerKey != ownerKey {
                 state.setHelmValues("")
                 state.setHelmManifest("")
@@ -886,42 +904,24 @@ extension RuneAppViewModel {
                 return
             }
 
-            async let values = kubeClient.releaseValues(
-                from: state.kubeConfigSources,
-                context: context,
-                namespace: release.namespace,
-                releaseName: release.name
-            )
-            async let manifest = kubeClient.releaseManifest(
-                from: state.kubeConfigSources,
-                context: context,
-                namespace: release.namespace,
-                releaseName: release.name
-            )
-            async let history = kubeClient.releaseHistory(
-                from: state.kubeConfigSources,
-                context: context,
-                namespace: release.namespace,
-                releaseName: release.name
-            )
-
-            let loadedValues = try await values
-            let loadedManifest = try await manifest
-            let loadedHistory = try await history
-            guard isCurrentHelmDetailsRequest(requestID, context: context, release: release) else {
+            let details = try await fetch(sources, context, release)
+            guard !Task.isCancelled,
+                  isCurrentHelmDetailsRequest(requestID, context: context, release: release),
+                  state.kubeConfigSources == sources, kubeConfigSourceFingerprint(for: sources) == fingerprint else {
                 diagnostics.trace("helm", "discarded stale details load")
                 return
             }
-
-            state.setHelmValues(loadedValues)
-            state.setHelmManifest(loadedManifest)
-            state.setHelmHistory(loadedHistory)
+            state.setHelmValues(details.values)
+            state.setHelmManifest(details.manifest)
+            state.setHelmHistory(details.history)
         } catch {
             if Self.isBenignCancellationError(error) {
                 diagnostics.trace("helm", "details load cancelled")
                 return
             }
-            guard isCurrentHelmDetailsRequest(requestID) else {
+            guard isCurrentHelmDetailsRequest(requestID), !Task.isCancelled,
+                  state.selectedContext == selectedContext, state.selectedHelmRelease == selection,
+                  state.kubeConfigSources == sources, kubeConfigSourceFingerprint(for: sources) == fingerprint else {
                 diagnostics.trace("helm", "discarded stale details error")
                 return
             }

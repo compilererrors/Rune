@@ -563,6 +563,11 @@ final class RuneFakeClusterYAMLWorkflowIntegrationTests: XCTestCase {
         }
         XCTAssertEqual(dryRunRequests.count, 1)
         XCTAssertEqual(dryRunRequests.first?.body, validDraft)
+        let summary = try XCTUnwrap(harness.viewModel.resourceYAMLDryRunSummary)
+        XCTAssertTrue(summary.contains("PATCH bravo-zone/ConfigMap/bravo-spoke-settings"))
+        XCTAssertTrue(summary.contains("dryRun=All"))
+        XCTAssertTrue(summary.contains("HTTP 2"))
+        XCTAssertFalse(summary.contains("manual-check"))
         XCTAssertFalse(harness.server.requestLines().contains {
             isConfigMapApplyRequest($0, namespace: "bravo-zone")
         })
@@ -647,6 +652,7 @@ final class RuneFakeClusterYAMLWorkflowIntegrationTests: XCTestCase {
         try await Task.sleep(nanoseconds: 800_000_000)
 
         XCTAssertNil(harness.viewModel.resourceYAMLDryRunStatus)
+        XCTAssertNil(harness.viewModel.resourceYAMLDryRunSummary)
         XCTAssertFalse(harness.viewModel.isRunningResourceYAMLDryRun)
         XCTAssertTrue(harness.state.resourceYAMLValidationIssues.isEmpty)
         XCTAssertNil(harness.viewModel.pendingWriteAction)

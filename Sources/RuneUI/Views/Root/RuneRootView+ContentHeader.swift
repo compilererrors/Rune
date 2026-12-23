@@ -42,7 +42,7 @@ extension RuneRootView {
                     rbacPane
                 }
             }
-            .background(RuneRootLayoutProbe(kind: .resourceTableSurface, generation: layoutGeneration))
+            .background(layoutProbe(.resourceTableSurface))
         }
         .padding(RuneUILayoutMetrics.paneOuterPadding)
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -50,7 +50,7 @@ extension RuneRootView {
             ZStack(alignment: .trailing) {
                 RuneGlassPaneSurface(role: .content)
                 RuneGlassPaneBorder(role: .content)
-                RuneRootLayoutProbe(kind: .content, generation: layoutGeneration)
+                layoutProbe(.content)
                 paneFocusOutline(isFocused: keyboardPaneFocus == .content)
             }
         }
@@ -95,7 +95,7 @@ extension RuneRootView {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RuneRootLayoutProbe(kind: .header, generation: layoutGeneration))
+        .background(layoutProbe(.header))
     }
 
     var contentHeaderStatusStrip: some View {
@@ -231,7 +231,7 @@ extension RuneRootView {
             minHeight: resourceListControlRowMinimumHeight,
             alignment: .leading
         )
-        .background(RuneRootLayoutProbe(kind: .resourceFamily, generation: layoutGeneration))
+        .background(layoutProbe(.resourceFamily))
         .accessibilityIdentifier("resource-family-control-row")
     }
 
@@ -293,7 +293,7 @@ extension RuneRootView {
                     minHeight: resourceListControlRowMinimumHeight,
                     alignment: .leading
                 )
-                .background(RuneRootLayoutProbe(kind: .resourceFilterRail, generation: layoutGeneration))
+                .background(layoutProbe(.resourceFilterRail))
         } actions: {
             ZStack(alignment: .leading) {
                 Color.clear
@@ -307,9 +307,9 @@ extension RuneRootView {
                     minHeight: resourceListControlRowMinimumHeight,
                     alignment: .leading
                 )
-                .background(RuneRootLayoutProbe(kind: .resourceActionsRail, generation: layoutGeneration))
+                .background(layoutProbe(.resourceActionsRail))
         }
-        .background(RuneRootLayoutProbe(kind: .resourceToolbar, generation: layoutGeneration))
+        .background(layoutProbe(.resourceToolbar))
     }
 
     @ViewBuilder

@@ -292,6 +292,12 @@ public final class RuneAppState: ObservableObject {
     }
     @Published public var selectedHelmRelease: HelmReleaseSummary? {
         didSet {
+            // Clear rollback targets immediately, before the next async read starts.
+            if oldValue?.id != selectedHelmRelease?.id || oldValue?.revision != selectedHelmRelease?.revision {
+                if !helmValues.isEmpty { helmValues = "" }
+                if !helmManifest.isEmpty { helmManifest = "" }
+                if !helmHistory.isEmpty { helmHistory = [] }
+            }
             advanceResourceSelectionRevision(
                 for: .helmRelease,
                 from: oldValue?.id,
@@ -1621,7 +1627,10 @@ public final class RuneAppState: ObservableObject {
     /// text up to 30 times a second and those two about once a session.
     private func storeTerminalTranscript(_ transcript: String, at index: Int) {
         let session = terminalSessionStorage[index]
-        guard session.transcript != transcript else { return }
+        // Preserve the exact bytes emitted by the shell, including a change
+        // between canonically equivalent Unicode representations.
+        guard session.transcript.utf8.count != transcript.utf8.count
+            || !session.transcript.utf8.elementsEqual(transcript.utf8) else { return }
         let updated = session.replacingTranscript(transcript)
         if session.transcript.isEmpty != transcript.isEmpty
             || session.hasTranscriptText != updated.hasTranscriptText {

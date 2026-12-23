@@ -55,7 +55,13 @@ public struct PodResourceShare: Hashable, Sendable {
     }
 
     public var percent: Int {
-        Int(min(Double(used) / Double(allowed) * 100, 9_999).rounded(.down))
+        guard used > 0, allowed > 0 else { return 0 }
+        // Floor exactly at colour thresholds, even for large byte counts.
+        let (scaled, overflow) = used.multipliedReportingOverflow(by: 100)
+        if !overflow { return Int(min(scaled / allowed, 9_999)) }
+        let product = UInt64(used).multipliedFullWidth(by: 100)
+        guard product.high < UInt64(allowed) else { return 9_999 }
+        return Int(min(UInt64(allowed).dividingFullWidth(product).quotient, 9_999))
     }
 }
 
@@ -134,8 +140,9 @@ public struct PodColorRule: Hashable, Sendable {
     /// Only a limit is a ceiling. Using more than was requested is ordinary.
     public func level(of share: PodResourceShare?) -> Level {
         guard let share, share.isOfLimit else { return .normal }
-        if share.percent >= criticalPercent { return .critical }
-        return share.percent >= warningPercent ? .warning : .normal
+        let percent = share.percent
+        if percent >= criticalPercent { return .critical }
+        return percent >= warningPercent ? .warning : .normal
     }
 
     public func memoryLevel(of pod: PodSummary) -> Level {

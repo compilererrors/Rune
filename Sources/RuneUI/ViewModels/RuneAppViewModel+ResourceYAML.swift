@@ -315,6 +315,7 @@ extension RuneAppViewModel {
         if isRunningResourceYAMLDryRun {
             isRunningResourceYAMLDryRun = false
         }
+        if resourceYAMLDryRunSummary != nil { resourceYAMLDryRunSummary = nil }
         if resourceYAMLDryRunStatus != nil {
             resourceYAMLDryRunStatus = nil
         }

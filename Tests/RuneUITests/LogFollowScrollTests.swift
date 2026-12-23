@@ -9,6 +9,15 @@ import XCTest
 /// A long log is drawn by another view than an ordinary one, and both do it.
 @MainActor
 final class LogFollowScrollTests: XCTestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        // Reserve the scroller gutter before measuring the first frame,
+        // matching the setting Rune applies before opening its windows.
+        let defaults = VolatileTestDefaults(self)
+        RuneScrollBars.showAlways()
+        try await defaults.applyScrollerStyle(.legacy)
+    }
+
     private static let ordinary = 300
     private static let long = 5_000
 

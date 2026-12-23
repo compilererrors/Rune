@@ -1068,6 +1068,69 @@ final class KubernetesRESTClient: @unchecked Sendable {
         dryRun: Bool,
         timeout: TimeInterval
     ) async throws -> KubernetesManifestVersionChange? {
+        let (manifest, sanitizedYAML, response) = try await submitYAML(
+            environment: environment, contextName: contextName, defaultNamespace: defaultNamespace,
+            yaml: yaml, dryRun: dryRun, timeout: timeout
+        )
+        let updatesLiveObject = manifest.isLiveObject
+        // A status-only response or a dry run is not an authoritative new version.
+        guard updatesLiveObject, !dryRun,
+              let saved = try? KubernetesManifestIdentity.parse(yaml: response.body, defaultNamespace: defaultNamespace),
+              saved.kind == manifest.kind, saved.name == manifest.name, saved.namespace == manifest.namespace,
+              manifest.uid == nil || manifest.uid == saved.uid,
+              let version = saved.resourceVersion else { return nil }
+        return KubernetesManifestVersionChange(
+            original: manifest, version: version, submitted: sanitizedYAML, saved: response.body
+        )
+    }
+
+    func previewYAML(
+        environment: [String: String], contextName: String, defaultNamespace: String,
+        yaml: String, timeout: TimeInterval
+    ) async throws -> String {
+        let (manifest, _, response) = try await submitYAML(
+            environment: environment, contextName: contextName, defaultNamespace: defaultNamespace,
+            yaml: yaml, dryRun: true, timeout: timeout
+        )
+        return Self.previewSummary(for: manifest, response: response)
+    }
+
+    /// Keep a small, value-safe receipt. The API can return the full object,
+    /// including Secret data or injected credentials, even for dry-run requests.
+    static func previewSummary(for manifest: KubernetesManifestIdentity, response: RESTResponse) -> String {
+        let method = manifest.isLiveObject ? "PUT" : "PATCH"
+        let target = [manifest.namespace, manifest.kind.singularTypeName, manifest.name]
+            .filter { !$0.isEmpty }.joined(separator: "/")
+        var parts = ["\(method) \(target)", "dryRun=All", "HTTP \(response.statusCode)"]
+        if response.hasWarning { parts.append("⚠ HTTP Warning") }
+        if response.body.utf8.count <= 512_000, manifest.kind != .secret,
+           let returned = try? KubernetesManifestIdentity.parse(yaml: response.body, defaultNamespace: manifest.namespace),
+           returned.kind == manifest.kind, returned.namespace == manifest.namespace, returned.name == manifest.name,
+           returned.apiVersion == manifest.apiVersion, manifest.uid == nil || manifest.uid == returned.uid,
+           let result = try? YAMLDecoder().decode(PreviewFields.self, from: response.body) {
+            if let replicas = result.spec?.replicas { parts.append("spec.replicas=\(replicas)") }
+            if let suspended = result.spec?.suspend { parts.append("spec.suspend=\(suspended)") }
+            if let count = result.spec?.ports?.count { parts.append("spec.ports[\(count)]") }
+            if let count = result.data?.count { parts.append("data[\(count)]") }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private struct PreviewFields: Decodable {
+        struct Spec: Decodable {
+            let replicas: Int?
+            let suspend: Bool?
+            let ports: [Port]?
+            struct Port: Decodable {}
+        }
+        let spec: Spec?
+        let data: [String: String]?
+    }
+
+    private func submitYAML(
+        environment: [String: String], contextName: String, defaultNamespace: String,
+        yaml: String, dryRun: Bool, timeout: TimeInterval
+    ) async throws -> (KubernetesManifestIdentity, String, RESTResponse) {
         let sanitizedYAML = try Self.serverSideApplyYAML(from: yaml)
         let manifest = try KubernetesManifestIdentity.parse(
             yaml: sanitizedYAML,
@@ -1108,15 +1171,7 @@ final class KubernetesRESTClient: @unchecked Sendable {
             body: sanitizedYAML,
             timeout: timeout
         )
-        // A status-only response or a dry run is not an authoritative new version.
-        guard updatesLiveObject, !dryRun,
-              let saved = try? KubernetesManifestIdentity.parse(yaml: response.body, defaultNamespace: defaultNamespace),
-              saved.kind == manifest.kind, saved.name == manifest.name, saved.namespace == manifest.namespace,
-              manifest.uid == nil || manifest.uid == saved.uid,
-              let version = saved.resourceVersion else { return nil }
-        return KubernetesManifestVersionChange(
-            original: manifest, version: version, submitted: sanitizedYAML, saved: response.body
-        )
+        return (manifest, sanitizedYAML, response)
     }
 
     static func _testServerSideApplyYAML(from yaml: String) throws -> String {
@@ -2076,7 +2131,8 @@ final class KubernetesRESTClient: @unchecked Sendable {
                     attempt: attempt,
                     started: attemptStarted
                 )
-                return RESTResponse(body: "", contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "")
+                return RESTResponse(body: "", contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "",
+                                    statusCode: http.statusCode, hasWarning: http.value(forHTTPHeaderField: "Warning") != nil)
             }
 
             await recordRequestMetric(
@@ -2091,7 +2147,9 @@ final class KubernetesRESTClient: @unchecked Sendable {
             )
             return RESTResponse(
                 body: responseBody,
-                contentType: http.value(forHTTPHeaderField: "Content-Type") ?? ""
+                contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "",
+                statusCode: http.statusCode,
+                hasWarning: http.value(forHTTPHeaderField: "Warning") != nil
             )
         }
     }
@@ -5013,6 +5071,8 @@ actor KubernetesRESTRequestCoalescer {
 struct RESTResponse: Sendable {
     let body: String
     let contentType: String
+    var statusCode: Int = 200
+    var hasWarning: Bool = false
 }
 
 enum KubernetesRESTErrorMessageFormatter {

@@ -143,8 +143,47 @@ final class RuneDocumentFlowKPITests: XCTestCase {
         let median = samples.sorted()[samples.count / 2] * 1000
         let slowest = (samples.max() ?? 0) * 1000
         print("KPI YAML typing ms median:", String(format: "%.2f", median), "slowest:", String(format: "%.2f", slowest))
-        XCTAssertLessThan(median, 16, "a key in a 3,000-line manifest takes \(median) ms")
+        XCTAssertLessThan(median, 8, "a key in a 3,000-line manifest takes \(median) ms")
         XCTAssertLessThan(slowest, 50, "the slowest key took \(slowest) ms")
+    }
+
+    /// Typing restyles only what changed. What is on screen afterwards must
+    /// be what opening the finished text shows, also when one character
+    /// turns the lines below it into something else.
+    func testTypedYAMLIsStyledLikeAFreshDocument() async throws {
+        let lines = (0..<40).map { "  key-\($0): \($0)" }.joined(separator: "\n")
+        let start = "apiVersion: v1\nkind: ConfigMap\ndata:\n" + lines
+        let model = TextModel(start)
+        let window = try await mount(YAMLHost(model: model))
+        defer { RuneTestWindow.close(window) }
+        let typed = try XCTUnwrap(firstTextView(in: window) { $0.isEditable })
+        window.makeFirstResponder(typed)
+
+        for (text, range) in [
+            (" |", NSRange(location: ("apiVersion: v1\nkind: ConfigMap\ndata:" as NSString).length, length: 0)),
+            ("# ", NSRange(location: 0, length: 0)),
+            ("é: \"🙂\"\n", NSRange(location: 0, length: 0)),
+            ("", NSRange(location: 3, length: 12))
+        ] {
+            typed.insertText(text, replacementRange: range)
+            try await Task.sleep(nanoseconds: 50_000_000)
+            let fresh = try await mount(YAMLHost(model: TextModel(typed.string)))
+            defer { RuneTestWindow.close(fresh) }
+            let opened = try XCTUnwrap(firstTextView(in: fresh) { $0.isEditable })
+            XCTAssertEqual(typed.string, opened.string)
+            XCTAssertGreaterThan(Set(styles(of: opened).compactMap { $0.split(separator: " ", maxSplits: 1).last }).count, 2)
+            XCTAssertEqual(styles(of: typed), styles(of: opened), "after typing \(text.debugDescription)")
+        }
+    }
+
+    private func styles(of textView: NSTextView) -> [String] {
+        guard let storage = textView.textStorage else { return [] }
+        return (0..<storage.length).map { index in
+            let attributes = storage.attributes(at: index, effectiveRange: nil)
+            let color = (attributes[.foregroundColor] as? NSColor)?.description ?? "-"
+            let font = (attributes[.font] as? NSFont)?.fontName ?? "-"
+            return "\(index) \(color) \(font) \(attributes[.underlineStyle] ?? 0)"
+        }
     }
 
     private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) async throws {

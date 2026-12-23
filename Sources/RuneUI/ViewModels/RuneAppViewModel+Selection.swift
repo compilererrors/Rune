@@ -303,6 +303,8 @@ extension RuneAppViewModel {
 
     func selectOperatorResource(_ resource: OperatorResourceSummary?, trackHistory: Bool) {
         prepareNavigationMutation(trackHistory: trackHistory)
+        helmSelectionTask?.cancel()
+        latestHelmDetailsRequestID = UUID()
         state.setSelectedHelmRelease(nil)
         state.setSelectedOperatorResource(resource)
         loadOperatorResourceDetailsForCurrentSelection()

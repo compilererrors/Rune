@@ -139,7 +139,7 @@ public struct RuneLargeTextSurface: View {
                             .padding(.horizontal, horizontalContentInset)
                             .padding(.vertical, verticalContentInset)
                     } else {
-                        sparseContent(viewportWidth: outerProxy.size.width, viewportHeight: viewportHeight)
+                        sparseContent(viewportHeight: viewportHeight)
                     }
                 }
                 .coordinateSpace(name: coordinateSpaceName)
@@ -227,7 +227,7 @@ public struct RuneLargeTextSurface: View {
         return CGFloat(max(3, String(max(1, index.lineCount)).count)) * max(7, fontSize * 0.66)
     }
 
-    private func sparseContent(viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {
+    private func sparseContent(viewportHeight: CGFloat) -> some View {
         let visible = visibleViewport(viewportHeight: viewportHeight)
         let contentHeight = layout(viewportHeight: viewportHeight).contentHeight
         let targetLine = scrollTargetLine.flatMap { line in
@@ -241,7 +241,11 @@ public struct RuneLargeTextSurface: View {
                     value: -proxy.frame(in: .named(coordinateSpaceName)).minY
                 )
             }
-            .frame(width: 1, height: 1)
+            // The scroll view knows its actual viewport, including the space
+            // taken by a visible scroller. A guessed gutter can centre short
+            // lines until the first scroll, shifting the whole document.
+            .containerRelativeFrame(.horizontal)
+            .frame(height: 1)
 
             RuneLargeTextScrollKeeper(
                 keepsEnd: keepsEnd,
@@ -298,7 +302,7 @@ public struct RuneLargeTextSurface: View {
             .padding(.trailing, 12)
         }
         .frame(
-            minWidth: contentWidth(viewportWidth: viewportWidth, scrolls: CGFloat(contentHeight) > viewportHeight),
+            minWidth: contentWidth,
             minHeight: CGFloat(contentHeight),
             alignment: .topLeading
         )
@@ -307,13 +311,11 @@ public struct RuneLargeTextSurface: View {
     /// As wide as the pane or the longest line of the whole text. Left to the
     /// lines in view, a narrow text was centred, and it moved sideways when
     /// other lines came into view.
-    private func contentWidth(viewportWidth: CGFloat, scrolls: Bool) -> CGFloat {
-        let scroller = scrolls && NSScroller.preferredScrollerStyle == .legacy
-            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    private var contentWidth: CGFloat {
         let character = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular).maximumAdvancement.width
         let longest = CGFloat(min(index.longestLineUTF16Length, Self.longestMeasuredLine)) * character
         let number = showsLineNumbers ? lineNumberColumnWidth + 10 : 0
-        return max(1, viewportWidth - scroller, ceil(longest + number + max(0, horizontalContentInset) * 2 + 12))
+        return max(1, ceil(longest + number + max(0, horizontalContentInset) * 2 + 12))
     }
 
     private static let longestMeasuredLine = 20_000
@@ -550,8 +552,8 @@ private struct RuneLargeTextLineRow: View {
             if isActiveSearchLine {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .fill(colors.accent.opacity(0.08))
-            } else if let tint = levelTint {
-                tint
+            } else if let ink = levelInk {
+                ink.opacity(level == .error ? RuneLogLevelTint.errorOpacity : RuneLogLevelTint.warningOpacity)
             }
         }
         .overlay {
@@ -560,12 +562,17 @@ private struct RuneLargeTextLineRow: View {
                     .stroke(colors.accent.opacity(0.86), lineWidth: 1)
             }
         }
+        .overlay(alignment: .leading) {
+            if let ink = levelInk {
+                Rectangle().fill(ink).frame(width: level == .error ? 4 : 2)
+            }
+        }
     }
 
-    private var levelTint: Color? {
+    private var levelInk: Color? {
         switch level {
-        case .error: colors.danger.opacity(RuneLogLevelTint.errorOpacity)
-        case .warning: colors.warning.opacity(RuneLogLevelTint.warningOpacity)
+        case .error: colors.danger
+        case .warning: colors.warning
         case .info, .debug, nil: nil
         }
     }

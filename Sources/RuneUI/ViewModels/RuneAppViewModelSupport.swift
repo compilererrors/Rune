@@ -163,7 +163,7 @@ struct KubeConfigImportRegistrySnapshot: Equatable {
 }
 
 enum PendingNativeCloudCredential: Sendable {
-    case aks(clientSecret: String)
+    case aks(clientSecret: String, cluster: AKSNativeClusterImportRequest)
     case eks(credentials: AWSEKSCredentials)
     case gke(serviceAccountJSON: Data)
 
@@ -192,26 +192,11 @@ struct NavigationCheckpoint: Equatable, Sendable {
     let namespace: String
     let section: RuneSection
     let workloadKind: KubeResourceKind
-    let selectedPodName: String?
-    let selectedDeploymentName: String?
-    let selectedServiceName: String?
-    let selectedEventID: String?
-    let selectedStatefulSetName: String?
-    let selectedDaemonSetName: String?
-    let selectedJobName: String?
-    let selectedCronJobName: String?
-    let selectedReplicaSetName: String?
-    let selectedPersistentVolumeClaimName: String?
-    let selectedPersistentVolumeName: String?
-    let selectedStorageClassName: String?
-    let selectedHorizontalPodAutoscalerName: String?
-    let selectedNetworkPolicyName: String?
-    let selectedEndpointName: String?
-    let selectedIngressName: String?
-    let selectedConfigMapName: String?
-    let selectedSecretName: String?
-    let selectedNodeName: String?
-    let selectedRBACResourceID: String?
+    /// Only the active resource belongs to this destination.
+    let selection: String?
+    let sourceScopeID: String?
+    var isHelmAllNamespaces: Bool? = nil
+    var canPersist = true
 }
 
 /// Which cluster lists Rune loads for the current section and resource kind. Drives parallel work in `loadResourceSnapshot`.

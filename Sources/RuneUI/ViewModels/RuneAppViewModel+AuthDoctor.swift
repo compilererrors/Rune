@@ -7,6 +7,45 @@ import RuneSecurity
 import RuneStore
 
 extension RuneAppViewModel {
+    var clusterHealthIssues: [RuneHealthCheck] {
+        clusterHealthChecks.filter { $0.status == .failed || $0.status == .warning }
+    }
+
+    func invalidateClusterHealth() {
+        clusterHealthTask?.cancel()
+        clusterHealthTask = nil
+        clusterHealthChecks = []
+        clusterHealthScopeID = UUID()
+    }
+
+    @discardableResult
+    func refreshClusterHealth(fallbackContext: KubeContext? = nil) -> Task<[RuneHealthCheck], Never>? {
+        let selection = state.selectedContext
+        guard !isKubeConfigScopeReloadPending, let context = selection ?? fallbackContext, context.name != demoContextName,
+              !state.kubeConfigSources.isEmpty else { return nil }
+        if let clusterHealthTask { return clusterHealthTask }
+        let sources = state.kubeConfigSources
+        let fingerprint = kubeConfigSourceFingerprint(for: sources)
+        let language = RuneLanguage.current
+        let task = Task { @MainActor [weak self, kubeClient, nativeAuthConfigurator] () -> [RuneHealthCheck] in
+            let checks = await ClusterHealthChecks.run(
+                client: kubeClient, sources: sources, context: context,
+                native: nativeAuthConfigurator, language: language
+            )
+            guard !Task.isCancelled, let self else { return [] }
+            self.clusterHealthTask = nil
+            guard self.state.selectedContext == selection, self.state.kubeConfigSources == sources,
+                  self.kubeConfigSourceFingerprint(for: sources) == fingerprint else {
+                self.clusterHealthChecks = []
+                return []
+            }
+            if selection != nil { self.clusterHealthChecks = checks }
+            return checks
+        }
+        clusterHealthTask = task
+        return task
+    }
+
     public func runAuthDoctor() {
         guard !state.isRunningAuthDoctor else { return }
         let runID = UUID()
@@ -112,6 +151,15 @@ extension RuneAppViewModel {
                 return
             }
             record("selected-context", language.text(.authDoctorSelectedContext), .passed, context.name)
+            // Report the independent reads as they complete, without holding
+            // Kubernetes access checks behind an Azure timeout.
+            let health = self.refreshClusterHealth(fallbackContext: context)
+            let healthResults = Task { @MainActor in
+                for check in await health?.value ?? [] {
+                    record(check.id, check.title, check.status, check.message, detail: check.detail)
+                }
+            }
+            defer { healthResults.cancel() }
             if let request = try? self.selectedNativeCredentialRequest(expectedProvider: nil) {
                 do {
                     let status = try await self.nativeAuthConfigurator.status(for: request)
@@ -204,9 +252,11 @@ extension RuneAppViewModel {
                 record("namespace-list", language.text(.authDoctorNamespaceList), .warning, language.text(.authDoctorCannotListNamespaces), detail: error.localizedDescription)
             }
 
+            guard isActiveRun() else { return }
             let namespace = scope.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !namespace.isEmpty else {
                 record("namespace", language.text(.authDoctorActiveNamespace), .failed, language.text(.authDoctorNoNamespaceSelected))
+                await healthResults.value
                 return
             }
             record("namespace", language.text(.authDoctorActiveNamespace), .passed, namespace)
@@ -256,7 +306,7 @@ extension RuneAppViewModel {
             }
 
             do {
-                let pods = try await self.kubeClient.listPods(
+                let pods = try await self.kubeClient.listPodStatuses(
                     from: scope.kubeConfigSources,
                     context: context,
                     namespace: namespace
@@ -293,6 +343,7 @@ extension RuneAppViewModel {
                 recordProjectedFailure(error)
                 record("pod-list", language.text(.authDoctorPodList), .failed, language.text(.authDoctorCannotListPods, ["namespace": namespace]), detail: error.localizedDescription)
             }
+            await healthResults.value
         }
     }
 

@@ -229,6 +229,7 @@ extension RuneAppViewModel {
         store.cacheNamespaces(loadedNamespaces, context: context)
         state.setNamespaces(loadedNamespaces)
 
+        restoreScopeViewIfNeeded(context: context, namespace: effectiveNamespace)
         guard !effectiveNamespace.isEmpty else {
             state.setManualNamespaceMode(
                 true,
@@ -300,6 +301,9 @@ extension RuneAppViewModel {
             reference: now,
             allowDiskCache: !forceNamespaceMetadataRefresh && plan.podStatuses
         )
+        guard snapshotRequestIsCurrent(requestID, context: context, expectedNamespace: effectiveNamespace) else {
+            return .discarded
+        }
         let overviewCooldownKey = Self.overviewCacheKey(contextName: context.name, namespace: effectiveNamespace)
         let bypassOverviewCooldown = bypassOverviewCooldownKeys.remove(overviewCooldownKey) != nil
         let shouldUseWarmOverviewForHeavyRequests = Self.isOverviewCacheFresh(
@@ -326,6 +330,20 @@ extension RuneAppViewModel {
         let preservedRBACRoleBindings = canReuseRBACFallback ? state.rbacRoleBindings : []
         let preservedRBACClusterRoles = canReuseRBACFallback ? state.rbacClusterRoles : []
         let preservedRBACClusterRoleBindings = canReuseRBACFallback ? state.rbacClusterRoleBindings : []
+        // Start the optional read alongside the list. Never make publishing
+        // the rows wait for metrics-server, even on a cold namespace switch.
+        let metricsRead = startPodMetricsRead(
+            needed: allowsBackgroundFollowUpReads && plan.pods && state.selectedSection == .workloads,
+            context: context, namespace: effectiveNamespace, sources: kubeConfigSources
+        )
+        var handedOffMetrics = false
+        defer {
+            if !handedOffMetrics, let metricsRead, latestSnapshotRequestID == requestID {
+                metricsRead.cancel()
+                podMetricsRead = nil
+            }
+        }
+
         async let podResult: Result<[PodSummary], Error> = captureSnapshotRead {
             if plan.pods {
                 return try await kubeClient.listPodStatuses(
@@ -803,13 +821,14 @@ extension RuneAppViewModel {
             )
         }
 
-        if allowsBackgroundFollowUpReads, plan.pods, !loadedPods.isEmpty, !failedFamilies.contains(.pods) {
+        if let metricsRead, !loadedPods.isEmpty, !failedFamilies.contains(.pods) {
+            handedOffMetrics = true
             schedulePodMetricsRefresh(
                 requestID: requestID,
                 context: context,
                 namespace: effectiveNamespace,
                 pods: loadedPods,
-                kubeConfigSources: kubeConfigSources
+                read: metricsRead
             )
         }
 
@@ -960,29 +979,48 @@ extension RuneAppViewModel {
         }
     }
 
+    /// A burst of watch events must not keep cancelling the same slow
+    /// metrics request. Only the newest list may consume its result.
+    private func startPodMetricsRead(
+        needed: Bool, context: KubeContext, namespace: String, sources: [KubeConfigSource]
+    ) -> Task<KubernetesClient.PodMetricsSnapshot?, Never>? {
+        guard needed, let fingerprint = latestSnapshotRequestScope?.sourceFingerprint else {
+            podMetricsRead?.task.cancel()
+            podMetricsRead = nil
+            return nil
+        }
+        if let read = podMetricsRead, read.context == context, read.namespace == namespace,
+           read.sources == sources, read.fingerprint == fingerprint, !read.task.isCancelled,
+           read.started.duration(to: .now) < .seconds(2) {
+            return read.task
+        }
+        podMetricsRead?.task.cancel()
+        let task = Task(priority: .userInitiated) { [kubeClient] in
+            try? await kubeClient.readPodMetrics(from: sources, context: context, namespace: namespace)
+        }
+        podMetricsRead = PodMetricsRead(context: context, namespace: namespace, sources: sources,
+                                        fingerprint: fingerprint, task: task)
+        return task
+    }
+
     private func schedulePodMetricsRefresh(
         requestID: UUID,
         context: KubeContext,
         namespace: String,
         pods: [PodSummary],
-        kubeConfigSources: [KubeConfigSource]
+        read: Task<KubernetesClient.PodMetricsSnapshot?, Never>
     ) {
-        podMetricsRefreshTask = Task(priority: .utility) { [weak self] in
+        podMetricsRefreshTask = Task(priority: .userInitiated) { [weak self] in
             guard let self else { return }
             defer {
                 if self.latestSnapshotRequestID == requestID {
                     self.podMetricsRefreshTask = nil
+                    self.podMetricsRead = nil
                 }
             }
 
-            guard !Task.isCancelled,
-                  let enriched = try? await self.kubeClient.enrichPodsWithMetrics(
-                      from: kubeConfigSources,
-                      context: context,
-                      namespace: namespace,
-                      merging: pods
-                  ),
-                  !Task.isCancelled,
+            let enriched = await Self.mergePodUsage(read, into: pods)
+            guard !Task.isCancelled, let enriched,
                   enriched != pods,
                   self.snapshotRequestIsCurrent(requestID, context: context, expectedNamespace: namespace),
                   self.state.pods == pods else { return }
@@ -990,6 +1028,13 @@ extension RuneAppViewModel {
             self.store.updateCachedPods(enriched, context: context, namespace: namespace)
             self.state.setPodsWithMetrics(enriched)
         }
+    }
+
+    private nonisolated static func mergePodUsage(
+        _ read: Task<KubernetesClient.PodMetricsSnapshot?, Never>, into pods: [PodSummary]
+    ) async -> [PodSummary]? {
+        guard let snapshot = await read.value, !Task.isCancelled else { return nil }
+        return snapshot.merging(pods)
     }
 
     private func loadOverviewSnapshot(
@@ -1163,7 +1208,11 @@ extension RuneAppViewModel {
         return requestID
     }
 
-    func invalidateSnapshotRequest() {
+    func invalidateSnapshotRequest(preservingPodMetrics: Bool = false) {
+        if !preservingPodMetrics {
+            podMetricsRead?.task.cancel()
+            podMetricsRead = nil
+        }
         clusterUsageRefreshTask?.cancel()
         clusterUsageRefreshTask = nil
         podMetricsRefreshTask?.cancel()

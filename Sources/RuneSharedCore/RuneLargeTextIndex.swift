@@ -130,7 +130,7 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         let indexed = Self.buildLineIndex(nsText, cancellationCheck: {})
         self.lineStartUTF16Offsets = indexed.starts
         self.lineContentEndUTF16Offsets = indexed.contentEnds
-        self.longestLineUTF16Length = Self.longestLine(indexed.starts, indexed.contentEnds)
+        self.longestLineUTF16Length = indexed.longest
     }
 
     public init(
@@ -147,7 +147,7 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
         )
         self.lineStartUTF16Offsets = indexed.starts
         self.lineContentEndUTF16Offsets = indexed.contentEnds
-        self.longestLineUTF16Length = Self.longestLine(indexed.starts, indexed.contentEnds)
+        self.longestLineUTF16Length = indexed.longest
         try cancellationCheck()
     }
 
@@ -504,59 +504,65 @@ public struct RuneLargeTextIndex: Equatable, Sendable {
     private static func buildLineIndex(
         _ nsText: NSString,
         cancellationCheck: () throws -> Void
-    ) rethrows -> (starts: [Int], contentEnds: [Int]) {
+    ) rethrows -> (starts: [Int], contentEnds: [Int], longest: Int) {
         try cancellationCheck()
-        guard nsText.length > 0 else { return ([], []) }
+        let length = nsText.length
+        guard length > 0 else { return ([], [], 0) }
 
         var starts: [Int] = []
         var contentEnds: [Int] = []
-        let estimatedLineCount = min(max(1, nsText.length / 80), 50_000)
+        let estimatedLineCount = min(max(1, length / 80), 50_000)
         starts.reserveCapacity(estimatedLineCount)
         contentEnds.reserveCapacity(estimatedLineCount)
 
-        starts.append(0)
-        var location = 0
-        while location < nsText.length {
-            if starts.count.isMultiple(of: 256) {
-                try cancellationCheck()
-            }
-            let lineRange = nsText.lineRange(for: NSRange(location: location, length: 0))
-            let lineEnd = NSMaxRange(lineRange)
-            contentEnds.append(contentEnd(in: nsText, lineRange: lineRange))
-
-            location = lineEnd
-            if location < nsText.length {
-                starts.append(location)
-            } else if lineRange.length > 0, lineEndsWithNewline(nsText, lineRange: lineRange) {
-                starts.append(nsText.length)
-                contentEnds.append(nsText.length)
+        // Keep offsets in the same UTF-16 units as AppKit. A bounded read
+        // also lets a search be cancelled in the middle of a very long line.
+        var buffer = [UInt16](repeating: 0, count: min(length, 16_384))
+        var lineStart = 0
+        var longest = 0
+        var afterCR = false
+        var offset = 0
+        while offset < length {
+            try cancellationCheck()
+            let count = min(buffer.count, length - offset)
+            nsText.getCharacters(&buffer, range: NSRange(location: offset, length: count))
+            let chunkStart = offset
+            let chunkEnd = offset + count
+            while offset < chunkEnd {
+                let unit = buffer[offset - chunkStart]
+                offset += 1
+                if afterCR {
+                    afterCR = false
+                    if unit == 10 {
+                        lineStart += 1
+                        continue
+                    }
+                }
+                let end: Int
+                switch unit {
+                case 10, 13:
+                    end = offset - 1
+                    afterCR = unit == 13
+                case 0x85, 0x2028, 0x2029:
+                    // Keep the existing NSString line-range semantics for
+                    // Unicode separators. Only CR and LF are trimmed.
+                    end = offset
+                default:
+                    continue
+                }
+                starts.append(lineStart)
+                contentEnds.append(end)
+                longest = max(longest, end - lineStart)
+                lineStart = offset
             }
         }
-
+        if lineStart < length || contentEnds.last != length {
+            starts.append(lineStart)
+            contentEnds.append(length)
+            longest = max(longest, length - lineStart)
+        }
         try cancellationCheck()
-
-        return (starts, contentEnds)
-    }
-
-    private static func contentEnd(in nsText: NSString, lineRange: NSRange) -> Int {
-        var end = NSMaxRange(lineRange)
-        guard end > lineRange.location else { return end }
-        let last = nsText.character(at: end - 1)
-        if last == 10 {
-            end -= 1
-            if end > lineRange.location, nsText.character(at: end - 1) == 13 {
-                end -= 1
-            }
-        } else if last == 13 {
-            end -= 1
-        }
-        return end
-    }
-
-    private static func lineEndsWithNewline(_ nsText: NSString, lineRange: NSRange) -> Bool {
-        guard lineRange.length > 0 else { return false }
-        let last = nsText.character(at: NSMaxRange(lineRange) - 1)
-        return last == 10 || last == 13
+        return (starts, contentEnds, longest)
     }
 }
 

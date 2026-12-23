@@ -512,6 +512,12 @@ final class RuneViewModelSelectionRaceTests: XCTestCase {
         store.cacheNamespaces(["scope-b"], context: contextB)
         let viewModel = makeViewModel(state: state, store: store)
 
+        state.isHelmAllNamespaces = false
+        viewModel.setContext(contextA, preferredNamespace: "scope-b", trackHistory: false, triggerReload: false)
+        XCTAssertTrue(state.helmReleases.isEmpty)
+        XCTAssertTrue(state.operatorResources.isEmpty)
+        state.setHelmReleases([release])
+        state.setOperatorResources([operatorResource])
         viewModel.setContext(contextB)
 
         XCTAssertTrue(state.helmReleases.isEmpty)
@@ -1298,6 +1304,58 @@ final class RuneViewModelSelectionRaceTests: XCTestCase {
 
         XCTAssertEqual(state.operatorResources, resources)
         XCTAssertEqual(state.selectedOperatorResource?.id, resources[2].id)
+    }
+
+    @MainActor
+    func testHelmDetailsRejectSuccessAndErrorAfterSamePathConfigReplacement() async throws {
+        let url = try writeSyntheticKubeConfig("apiVersion: v1\nkind: Config\n")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let state = RuneAppState()
+        state.setSources([KubeConfigSource(url: url)])
+        state.selectedContext = KubeContext(name: "synthetic-context")
+        state.selectedSection = .helm
+        state.selectedNamespace = "scope-a"
+        state.setHelmReleases([helmRelease(name: "sample", namespace: "scope-a")])
+        let model = makeViewModel(state: state)
+        let revision = HelmReleaseRevision(revision: 1, updated: "", status: "deployed", chart: "", appVersion: "", description: "")
+        for fail in [false, true] {
+            var requested = false
+            await model.loadHelmDetailsForCurrentSelectionAsync { _, _, _ in
+                requested = true
+                // Change only the file between request creation and completion.
+                try "apiVersion: v1\nkind: Config\n# replacement \(fail)\n".write(to: url, atomically: true, encoding: .utf8)
+                if fail { throw RuneError.invalidInput(message: "stale failure") }
+                return ("old values", "old manifest", [revision])
+            }
+            XCTAssertTrue(requested)
+            XCTAssertTrue(state.helmValues.isEmpty)
+            XCTAssertTrue(state.helmManifest.isEmpty)
+            XCTAssertTrue(state.helmHistory.isEmpty)
+            XCTAssertNil(state.lastError)
+        }
+        await model.loadHelmDetailsForCurrentSelectionAsync { _, _, _ in ("values", "manifest", [revision]) }
+        XCTAssertEqual(state.helmHistory, [revision])
+        XCTAssertEqual(state.helmValues, "values")
+        XCTAssertEqual(state.helmManifest, "manifest")
+    }
+
+    @MainActor
+    func testNarrowingRememberedHelmScopeDropsForeignRollbackTargetsBeforeRefresh() {
+        let state = RuneAppState()
+        let model = makeViewModel(state: state)
+        state.selectedNamespace = "scope-a"
+        state.isHelmAllNamespaces = true
+        state.setHelmReleases([helmRelease(name: "foreign", namespace: "scope-b")])
+        state.setHelmManifest("foreign manifest")
+        state.setHelmHistory([HelmReleaseRevision(revision: 1, updated: "", status: "deployed", chart: "", appVersion: "", description: "")])
+        model.clearSpecializedResourceListsForNamespaceChange()
+        XCTAssertNotNil(state.selectedHelmRelease)
+        model.applyInitialLastAppState(LastAppStateSnapshot(sectionID: RuneSection.helm.rawValue, isHelmAllNamespaces: false))
+        XCTAssertFalse(state.isHelmAllNamespaces)
+        XCTAssertTrue(state.helmReleases.isEmpty)
+        XCTAssertNil(state.selectedHelmRelease)
+        XCTAssertTrue(state.helmManifest.isEmpty)
+        XCTAssertTrue(state.helmHistory.isEmpty)
     }
 
     @MainActor

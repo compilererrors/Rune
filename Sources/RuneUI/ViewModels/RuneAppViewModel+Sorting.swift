@@ -459,12 +459,13 @@ extension RuneAppViewModel {
     }
 
     private func caseInsensitiveComparison(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        let comparison = lhs.localizedStandardCompare(rhs)
-        guard comparison == .orderedSame else { return comparison }
-        return deterministicStringComparison(lhs, rhs)
+        standardComparison(lhs, rhs)
     }
 
     private func standardComparison(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        // Types, namespaces and reasons often repeat across thousands of rows.
+        // Leave every non-identical spelling to the localized comparator.
+        if lhs.utf8.elementsEqual(rhs.utf8) { return .orderedSame }
         let comparison = lhs.localizedStandardCompare(rhs)
         guard comparison == .orderedSame else { return comparison }
         return deterministicStringComparison(lhs, rhs)
@@ -761,24 +762,7 @@ extension RuneAppViewModel {
 
     public static func isUnhealthyGitOpsOperatorResource(_ resource: OperatorResourceSummary) -> Bool {
         guard isGitOpsOperatorResource(resource) else { return false }
-        let text = ([resource.status, resource.message] + resource.printerColumns.flatMap { [$0.title, $0.value] })
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        guard !text.isEmpty else { return false }
-        return text.contains("ready false")
-            || text.contains("ready:false")
-            || text.contains("not ready")
-            || text.contains("failed")
-            || text.contains("error")
-            || text.contains("synced false")
-            || text.contains("sync false")
-            || text.contains("outofsync")
-            || text.contains("out of sync")
-            || text.contains("degraded")
-            || (text.contains("reconcil") && text.contains("failed"))
-            || text.contains("stalled")
-            || text.contains("suspended")
+        return OverviewInsightsProjector.gitOpsNeedsAttention(resource)
     }
 
     private func resourceFavoriteOrder(

@@ -232,13 +232,27 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         merging pods: [PodSummary]
     ) async throws -> [PodSummary] {
         guard !pods.isEmpty else { return pods }
-        let environment = try kubeconfigEnvironment(from: sources)
-        let metrics = try await podMetricsByNameViaREST(
-            environment: environment,
-            context: context,
-            namespace: namespace
+        let metrics = try await readPodMetrics(from: sources, context: context, namespace: namespace)
+        return metrics.merging(pods)
+    }
+
+    package struct PodMetricsSnapshot: Sendable {
+        fileprivate let namespace: String
+        fileprivate let values: [String: PodMetrics]
+
+        package func merging(_ pods: [PodSummary]) -> [PodSummary] {
+            KubernetesClient.mergePodMetrics(pods, values, namespace: namespace)
+        }
+    }
+
+    package func readPodMetrics(
+        from sources: [KubeConfigSource], context: KubeContext, namespace: String
+    ) async throws -> PodMetricsSnapshot {
+        try Task.checkCancellation()
+        let values = try await podMetricsByNameViaREST(
+            environment: kubeconfigEnvironment(from: sources), context: context, namespace: namespace
         )
-        return mergePodNameMetrics(pods, metrics)
+        return PodMetricsSnapshot(namespace: namespace, values: values)
     }
 
     public func watchResourceChanges(
@@ -334,7 +348,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         )
         let pods = try parser.parsePodsListJSONAllNamespaces(from: raw.trimmingCharacters(in: .whitespacesAndNewlines))
         let metrics = (try? await podMetricsByNamespaceAndNameViaREST(environment: env, context: context)) ?? [:]
-        return mergePodNamespacedMetrics(pods, metrics)
+        return Self.mergePodMetrics(pods, metrics, namespace: nil)
     }
 
     public func listDeployments(
@@ -1756,6 +1770,31 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             }
     }
 
+    package struct HelmReleaseDetails: Sendable {
+        package let values: String
+        package let manifest: String
+        package let history: [HelmReleaseRevision]
+    }
+
+    /// All three tabs use a single read of each storage driver. Pin the
+    /// documents to the selected revision, even if a rollout just started.
+    package func releaseDetails(
+        from sources: [KubeConfigSource], context: KubeContext, release: HelmReleaseSummary
+    ) async throws -> HelmReleaseDetails {
+        let releases = try await helmReleases(
+            from: sources, context: context, namespace: release.namespace, releaseName: release.name
+        )
+        guard let selected = releases.first(where: { $0.revision == release.revision }) else {
+            throw RuneError.invalidInput(message: "Helm release \(release.name) revision \(release.revision) was not found.")
+        }
+        try Task.checkCancellation()
+        return HelmReleaseDetails(
+            values: HelmValueYAMLRenderer.render(selected.config),
+            manifest: selected.manifest,
+            history: releases.sorted { $0.revision > $1.revision }.map(\.revisionSummary)
+        )
+    }
+
     public func releaseValues(
         from sources: [KubeConfigSource],
         context: KubeContext,
@@ -1791,8 +1830,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         namespace: String,
         releaseName: String
     ) async throws -> [HelmReleaseRevision] {
-        try await helmReleases(from: sources, context: context, namespace: namespace)
-            .filter { $0.name == releaseName }
+        try await helmReleases(from: sources, context: context, namespace: namespace, releaseName: releaseName)
             .sorted { $0.revision > $1.revision }
             .map(\.revisionSummary)
     }
@@ -2333,32 +2371,30 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         namespace: String,
         yaml: String
     ) async throws -> [YAMLValidationIssue] {
-        let trimmed = yaml.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+        try await checkResourceYAML(from: sources, context: context, namespace: namespace, yaml: yaml).issues
+    }
 
+    package func checkResourceYAML(
+        from sources: [KubeConfigSource], context: KubeContext, namespace: String, yaml: String
+    ) async throws -> (issues: [YAMLValidationIssue], summary: String?) {
+        guard !yaml.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return ([], nil) }
         let env = try kubeconfigEnvironment(from: sources)
         do {
-            try await restClient.applyYAML(
-                environment: env,
-                contextName: context.name,
-                defaultNamespace: namespace,
-                yaml: yaml,
-                dryRun: true,
-                timeout: manifestValidationTimeout
+            let summary = try await restClient.previewYAML(
+                environment: env, contextName: context.name, defaultNamespace: namespace,
+                yaml: yaml, timeout: manifestValidationTimeout
             )
-            return []
+            return ([], summary)
         } catch {
             try rethrowCancellationIfNeeded(error)
             if let issues = Self.validationIssues(from: error, yaml: yaml), !issues.isEmpty {
-                return issues
+                return (issues, nil)
             }
-            return [
-                YAMLValidationIssue(
-                    source: .kubernetes,
-                    severity: .error,
-                    message: Self.normalizeValidationMessage(String(describing: error))
-                )
-            ]
+            return ([YAMLValidationIssue(
+                source: error is URLError ? .transport : .kubernetes,
+                severity: .error,
+                message: Self.normalizeValidationMessage(String(describing: error))
+            )], nil)
         }
     }
 
@@ -2458,8 +2494,15 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
     private func helmReleases(
         from sources: [KubeConfigSource],
         context: KubeContext,
-        namespace: String?
+        namespace: String?,
+        releaseName: String? = nil
     ) async throws -> [DecodedHelmRelease] {
+        // Only a label value can extend this selector, never selector syntax.
+        if let releaseName, releaseName.utf8.count > 63 ||
+            releaseName.range(of: #"\A[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\z"#, options: .regularExpression) == nil {
+            throw RuneError.invalidInput(message: "Invalid Helm release name.")
+        }
+        let selector = releaseName.map { "owner=helm,name=\($0)" } ?? "owner=helm"
         let env = try kubeconfigEnvironment(from: sources)
         var objects: [HelmStorageObject] = []
         var lastError: Error?
@@ -2472,16 +2515,27 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
                     resource: resource,
                     namespace: namespace,
                     timeout: slowNamespacedJSONListTimeout,
-                    options: KubernetesListOptions(labelSelector: "owner=helm")
+                    options: KubernetesListOptions(labelSelector: selector)
                 )
                 objects.append(contentsOf: try HelmStorageObject.parseList(raw, storageResource: resource))
             } catch {
+                try rethrowCancellationIfNeeded(error)
                 lastError = error
             }
         }
 
-        let decoded = objects.compactMap { object in
-            try? object.decodeRelease()
+        var decoded: [DecodedHelmRelease] = []
+        var seen = Set<String>()
+        for object in objects {
+            try Task.checkCancellation()
+            guard namespace == nil || namespace == object.namespace,
+                  object.labels["owner"] == "helm",
+                  releaseName == nil || object.labels["name"] == releaseName,
+                  let release = try? object.decodeRelease(),
+                  release.namespace == object.namespace,
+                  release.name == object.labels["name"],
+                  seen.insert("\(release.namespace)/\(release.name)/\(release.revision)").inserted else { continue }
+            decoded.append(release)
         }
         if decoded.isEmpty, let lastError, objects.isEmpty {
             throw lastError
@@ -2495,8 +2549,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         namespace: String,
         releaseName: String
     ) async throws -> DecodedHelmRelease {
-        let matches = try await helmReleases(from: sources, context: context, namespace: namespace)
-            .filter { $0.name == releaseName }
+        let matches = try await helmReleases(from: sources, context: context, namespace: namespace, releaseName: releaseName)
         guard let latest = matches.max(by: { $0.revision < $1.revision }) else {
             throw RuneError.invalidInput(message: "Helm release \(releaseName) was not found in namespace \(namespace).")
         }
@@ -3097,7 +3150,7 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
     }
 
     private static func mergePodSummariesPreservingMetrics(base: [PodSummary], detail: [PodSummary]) -> [PodSummary] {
-        let detailById = Dictionary(uniqueKeysWithValues: detail.map { ($0.id, $0) })
+        let detailById = Dictionary(detail.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         return base.map { pod in
             guard let d = detailById[pod.id] else { return pod }
             return mergePodSummaryPreservingMetrics(base: pod, detail: d)
@@ -3193,9 +3246,11 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         return (cpu, memory)
     }
 
-    private struct PodMetrics {
-        let cpu: String
-        let memory: String
+    fileprivate struct PodMetrics: Sendable {
+        let namespace: String
+        let uid: String?
+        let cpu: String?
+        let memory: String?
         let containers: [ContainerResourceUse]
     }
 
@@ -3217,25 +3272,29 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
             }
             let namespace = metadata["namespace"] as? String ?? ""
             let containers = item["containers"] as? [[String: Any]] ?? []
-            var cpuMilli = 0
-            var memoryBytes = 0.0
+            guard !containers.isEmpty else { continue }
+            var cpuMilli: Int? = 0
+            var memoryBytes: Double? = 0
             var uses: [ContainerResourceUse] = []
             for container in containers {
-                guard let usage = container["usage"] as? [String: Any] else { continue }
-                let cpu = parseCPUMilli(usage["cpu"] as? String)
-                let memory = parseMemoryBytes(usage["memory"] as? String)
-                cpuMilli += cpu
-                memoryBytes += memory
+                let usage = container["usage"] as? [String: Any]
+                let cpu = (usage?["cpu"] as? String).map { parseCPUMilli($0) }
+                let memory = (usage?["memory"] as? String).map { parseMemoryBytes($0) }
+                // A missing container measurement is not a zero or a complete pod total.
+                if let cpu, let total = cpuMilli { cpuMilli = total + cpu } else { cpuMilli = nil }
+                if let memory, let total = memoryBytes { memoryBytes = total + memory } else { memoryBytes = nil }
                 if let name = container["name"] as? String {
                     uses.append(ContainerResourceUse(
                         name: name,
-                        cpu: .init(used: Int64(cpu)),
-                        memory: .init(used: Int64(KubernetesQuantity.clampedInt(memory)))
+                        cpu: .init(used: cpu.map { Int64($0) }),
+                        memory: .init(used: memory.map { Int64(KubernetesQuantity.clampedInt($0)) })
                     ))
                 }
             }
             let key = namespaced ? "\(namespace)/\(name)" : name
-            result[key] = PodMetrics(cpu: formatCPUMilli(cpuMilli), memory: formatMemoryBytes(memoryBytes), containers: uses)
+            result[key] = PodMetrics(namespace: namespace, uid: metadata["uid"] as? String,
+                                     cpu: cpuMilli.map(formatCPUMilli), memory: memoryBytes.map(formatMemoryBytes),
+                                     containers: uses)
         }
         return result
     }
@@ -3300,49 +3359,16 @@ public final class KubernetesClient: ContextListingService, NamespaceListingServ
         value.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? value
     }
 
-    private func mergePodNameMetrics(
+    private static func mergePodMetrics(
         _ pods: [PodSummary],
-        _ metrics: [String: PodMetrics]
+        _ metrics: [String: PodMetrics],
+        namespace: String?
     ) -> [PodSummary] {
         pods.map { pod in
-            guard let m = metrics[pod.name] else { return pod }
-            return PodSummary(
-                name: pod.name,
-                namespace: pod.namespace,
-                status: pod.status,
-                statusReason: pod.statusReason,
-                uid: pod.uid,
-                readyCondition: pod.readyCondition,
-                totalRestarts: pod.totalRestarts,
-                containerRestarts: pod.containerRestarts,
-                ageDescription: pod.ageDescription,
-                cpuUsage: m.cpu,
-                memoryUsage: m.memory,
-                podIP: pod.podIP,
-                hostIP: pod.hostIP,
-                nodeName: pod.nodeName,
-                qosClass: pod.qosClass,
-                containersReady: pod.containersReady,
-                containerNamesLine: pod.containerNamesLine,
-                initContainerNamesLine: pod.initContainerNamesLine,
-                ephemeralContainerNamesLine: pod.ephemeralContainerNamesLine,
-                labels: pod.labels,
-                containerImagesLine: pod.containerImagesLine,
-                ownerReferencesLine: pod.ownerReferencesLine,
-                defaultContainerName: pod.defaultContainerName,
-                staticPodUID: pod.staticPodUID,
-                containerResources: ContainerResourceUse.merging(pod.containerResources, useFrom: m.containers)
-            )
-        }
-    }
-
-    private func mergePodNamespacedMetrics(
-        _ pods: [PodSummary],
-        _ metrics: [String: PodMetrics]
-    ) -> [PodSummary] {
-        pods.map { pod in
-            let key = "\(pod.namespace)/\(pod.name)"
-            guard let m = metrics[key] else { return pod }
+            let key = namespace == nil ? "\(pod.namespace)/\(pod.name)" : pod.name
+            guard namespace == nil || pod.namespace == namespace,
+                  let m = metrics[key], m.namespace.isEmpty || m.namespace == pod.namespace,
+                  m.uid == nil || pod.uid == nil || m.uid == pod.uid else { return pod }
             return PodSummary(
                 name: pod.name,
                 namespace: pod.namespace,
@@ -3777,12 +3803,7 @@ private struct HelmStorageObject {
             else { return nil }
 
             let labels = (metadata["labels"] as? [String: String]) ?? [:]
-            let payload: String?
-            if storageResource == "secrets" {
-                payload = (item["data"] as? [String: String])?["release"]
-            } else {
-                payload = (item["data"] as? [String: String])?["release"]
-            }
+            let payload = (item["data"] as? [String: String])?["release"]
             guard let payload, !payload.isEmpty else { return nil }
             return HelmStorageObject(
                 name: name,
@@ -3832,6 +3853,10 @@ private struct DecodedHelmRelease {
     let chart: String
     let appVersion: String
     let description: String
+    let firstDeployed: String?
+    let chartType: String?
+    let chartAPIVersion: String?
+    let hookCount: Int?
     let config: Any
     let manifest: String
 
@@ -3854,6 +3879,10 @@ private struct DecodedHelmRelease {
         self.appVersion = metadata["appVersion"] as? String
             ?? metadata["app_version"] as? String
             ?? ""
+        self.firstDeployed = info["first_deployed"] as? String ?? info["firstDeployed"] as? String
+        self.chartType = metadata["type"] as? String
+        self.chartAPIVersion = metadata["apiVersion"] as? String
+        self.hookCount = (raw["hooks"] as? [Any])?.count
         self.description = info["description"] as? String ?? ""
         self.config = raw["config"] ?? [:]
         self.manifest = raw["manifest"] as? String ?? ""
@@ -3867,7 +3896,11 @@ private struct DecodedHelmRelease {
             updated: updated,
             status: status,
             chart: chart,
-            appVersion: appVersion
+            appVersion: appVersion,
+            firstDeployed: firstDeployed,
+            chartType: chartType,
+            chartAPIVersion: chartAPIVersion,
+            hookCount: hookCount
         )
     }
 

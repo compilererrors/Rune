@@ -169,6 +169,71 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         XCTAssertEqual(harness.state.resourceDescribe, "Synthetic pod details")
     }
 
+    func testSwitchFromDeploymentStatusesToPodsLoadsUsageWithoutLiveWatch() async throws {
+        let harness = try await makeHarness()
+        defer { harness.cleanup() }
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .deployment
+        harness.viewModel.isLiveStatusUpdatesEnabled = false
+        try await harness.viewModel.reloadContexts()
+        XCTAssertFalse(harness.state.pods.isEmpty)
+        XCTAssertTrue(harness.state.pods.allSatisfy { $0.cpuUsage == nil })
+        harness.viewModel.setWorkloadKind(.pod)
+        try await waitUntil { harness.state.pods.first?.memoryUsage != nil }
+        XCTAssertEqual(harness.server.requestLines().filter { $0.contains("metrics.k8s.io/v1beta1/namespaces/") }.count, 1)
+    }
+
+    func testSwitchToPodsReloadsMixedUsageWithoutLiveWatch() async throws {
+        let harness = try await makeHarness()
+        defer { harness.cleanup() }
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .deployment
+        harness.viewModel.isLiveStatusUpdatesEnabled = false
+        try await harness.viewModel.reloadContexts()
+        var pods = harness.state.pods
+        let first = try XCTUnwrap(pods.first)
+        pods[0] = PodSummary(name: first.name, namespace: first.namespace, status: first.status, cpuUsage: "1m")
+        harness.state.setPods(pods)
+        harness.viewModel.setWorkloadKind(.pod)
+        try await waitUntil { harness.state.pods.last?.memoryUsage != nil }
+        XCTAssertEqual(harness.server.requestLines().filter { $0.contains("metrics.k8s.io/v1beta1/namespaces/") }.count, 1)
+    }
+
+    func testWatchRefreshReusesInFlightUsageInTheSameNamespace() async throws {
+        let path = "/apis/metrics.k8s.io/v1beta1/namespaces/alpha-zone/pods"
+        let harness = try await makeHarness(fixture: RuneFakeK8sFixture(delayedResponseTargets: [path: 900_000_000]))
+        defer { harness.cleanup() }
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        try await harness.viewModel.reloadContexts()
+        try await waitUntil { harness.server.requestLines().contains { $0.hasPrefix("GET \(path) ") } }
+        let old = try XCTUnwrap(harness.viewModel.podMetricsRefreshTask)
+        harness.viewModel.scheduleRefreshCurrentView(
+            forceNamespaceMetadataRefresh: false, debounced: false, preservingLiveWatch: true
+        )
+        await harness.viewModel.scheduledRefreshTask?.value
+        try await waitUntil { harness.state.pods.first?.cpuUsage != nil }
+        XCTAssertTrue(old.isCancelled)
+        XCTAssertEqual(harness.server.requestLines().filter { $0.hasPrefix("GET \(path) ") }.count, 1)
+    }
+
+    func testPodMetricsStartBeforeThePodListCompletes() async throws {
+        let path = "/api/v1/namespaces/alpha-zone/pods"
+        let metrics = "/apis/metrics.k8s.io/v1beta1/namespaces/alpha-zone/pods"
+        let harness = try await makeHarness(fixture: RuneFakeK8sFixture(delayedResponseTargets: [path: 900_000_000]))
+        defer { harness.cleanup() }
+        harness.state.selectedSection = .workloads
+        harness.state.selectedWorkloadKind = .pod
+        let reload = Task { try await harness.viewModel.reloadContexts() }
+        try await waitUntil { harness.server.requestLines().contains { $0.hasPrefix("GET \(metrics) ") } }
+        XCTAssertTrue(harness.state.pods.isEmpty)
+        try await reload.value
+        await harness.viewModel.podMetricsRefreshTask?.value
+        XCTAssertEqual(harness.state.pods.count, 2)
+        XCTAssertTrue(harness.state.pods.allSatisfy { $0.cpuUsage != nil && $0.memoryUsage != nil })
+        XCTAssertEqual(harness.server.requestLines().filter { $0.hasPrefix("GET \(metrics) ") }.count, 1)
+    }
+
     func testPodRowsFinishWhilePodMetricsAreWaiting() async throws {
         let metricsPath = "/apis/metrics.k8s.io/v1beta1/namespaces/alpha-zone/pods"
         let fixture = RuneFakeK8sFixture(delayedResponseTargets: [metricsPath: 900_000_000])
@@ -1553,6 +1618,49 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
         XCTAssertTrue(requestLines.contains { $0.hasPrefix("POST /apis/batch/v1/namespaces/alpha-zone/jobs ") })
     }
 
+    func testAuthDoctorAndOverviewReportVersionDriftWithWorkingAccess() async throws {
+        var fixture = RuneFakeK8sFixture()
+        fixture.serverVersion = "v1.31.0-fake"
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await harness.viewModel.reloadContexts()
+        harness.server.resetRequestLines()
+        harness.viewModel.runAuthDoctor()
+        try await waitUntil { !harness.state.isRunningAuthDoctor }
+
+        let checks = harness.state.authDoctorChecks
+        let versions = try XCTUnwrap(checks.first { $0.id == "health-versions" })
+        XCTAssertEqual(versions.status, .warning)
+        XCTAssertTrue(versions.message.contains("1.31.0"))
+        XCTAssertTrue(versions.message.contains("1.30.0"))
+        XCTAssertTrue(checks.contains { $0.id == "transport" && $0.status == .passed })
+        XCTAssertTrue(harness.viewModel.overviewUnhealthyItems.contains { $0.id == versions.id })
+        XCTAssertEqual(harness.server.requestLines().filter { $0.hasPrefix("GET /version ") }.count, 1)
+        harness.state.selectedContext = KubeContext(name: "synthetic-other")
+        XCTAssertTrue(harness.viewModel.clusterHealthChecks.isEmpty)
+    }
+
+    func testAuthDoctorAccessProbesProceedDuringSlowHealthReadAndDropStaleResults() async throws {
+        let fixture = RuneFakeK8sFixture(delayedResponseTargets: ["/version": 1_000_000_000])
+        let harness = try await makeHarness(fixture: fixture)
+        defer { harness.cleanup() }
+        try await harness.viewModel.reloadContexts()
+        harness.server.resetRequestLines()
+        let overviewRead = try XCTUnwrap(harness.viewModel.refreshClusterHealth())
+        harness.viewModel.runAuthDoctor()
+        try await waitUntil {
+            harness.state.authDoctorChecks.contains { $0.id == "rbac-pods-list" }
+                && harness.server.requestLines().contains { $0.hasPrefix("GET /version ") }
+        }
+        XCTAssertTrue(harness.viewModel.clusterHealthChecks.isEmpty)
+        XCTAssertEqual(harness.server.requestLines().filter { $0.hasPrefix("GET /version ") }.count, 1)
+        harness.state.selectedContext = KubeContext(name: "synthetic-other")
+        let discarded = await overviewRead.value
+        XCTAssertTrue(discarded.isEmpty)
+        XCTAssertTrue(harness.state.authDoctorChecks.isEmpty)
+        XCTAssertTrue(harness.viewModel.clusterHealthChecks.isEmpty)
+    }
+
     func testAuthDoctorDoesNotReportHelmRollbackAsAuthFailure() async throws {
         let previousHelmDryRun = UserDefaults.standard.persistedTestValue(forKey: RuneSettingsKeys.writeSafetyRequireHelmDryRun)
         UserDefaults.standard.runeWriteSafetyRequireHelmDryRun = true
@@ -1732,6 +1840,7 @@ final class RuneFakeClusterViewModelIntegrationTests: XCTestCase {
 
         let requestLines = harness.server.requestLines()
         XCTAssertFalse(requestLines.isEmpty)
+        XCTAssertFalse(requestLines.contains { $0.contains("metrics.k8s.io/v1beta1/namespaces/") })
         XCTAssertTrue(requestLines.allSatisfy { line in
             line.hasPrefix("GET ")
                 || line.contains("/apis/authorization.k8s.io/v1/selfsubjectaccessreviews")

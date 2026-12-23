@@ -73,7 +73,10 @@ struct AppKitManifestTextView: NSViewRepresentable {
         let scrollView = ManifestTextScrollView(frame: .zero)
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
-        scrollView.autohidesScrollers = true
+        // Keep the clip size independent of the text. With legacy scroll bars
+        // an auto-hide transition inside NSTextView layout retiles the clip,
+        // invalidating SwiftUI's constraints during the same window pass.
+        scrollView.autohidesScrollers = false
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
@@ -920,13 +923,12 @@ private final class PlainManifestTextView: NSTextView {
             : fullRange
         styledViewport = usesViewportAnalysis ? styleRange : nil
         let baseFont = currentBaseFont
-        storage.beginEditing()
-        storage.setAttributes([
+        let baseAttributes: [NSAttributedString.Key: Any] = [
             .font: baseFont,
             .foregroundColor: manifestPalette.foreground,
             .paragraphStyle: Self.yamlParagraphStyle(font: baseFont)
-        ], range: styleRange)
-
+        ]
+        storage.beginEditing()
         if contentStyle == .yaml, storage.length > 0 {
             let highlights = usesViewportAnalysis
                 ? YAMLLanguageService.highlights(in: (source as NSString).substring(with: styleRange), offset: styleRange.location)
@@ -936,13 +938,13 @@ private final class PlainManifestTextView: NSTextView {
             // the visible fragment, so markers match the status line.
             let issues = locatedIssues(deduplicatedIssues(externalValidationIssues), in: storage.string as NSString)
             activeValidationIssues = issues
-            applyYAMLHighlighting(in: storage, fullRange: fullRange, highlights: highlights)
-            applyYAMLDiagnostics(in: storage, issues: issues)
-        } else if contentStyle == .describe, storage.length > 0 {
-            activeValidationIssues = []
-            applyDescribeHighlighting(in: storage, range: styleRange)
+            applyYAMLStyle(in: storage, range: styleRange, base: baseAttributes, highlights: highlights, issues: issues)
         } else {
+            storage.setAttributes(baseAttributes, range: styleRange)
             activeValidationIssues = []
+            if contentStyle == .describe, storage.length > 0 {
+                applyDescribeHighlighting(in: storage, range: styleRange)
+            }
         }
         storage.endEditing()
 
@@ -1612,6 +1614,55 @@ private final class PlainManifestTextView: NSTextView {
         return metrics
     }
 
+    /// Styles `range`, touching only the characters whose attributes differ.
+    /// Setting them anew for every key made AppKit lay out all lines around
+    /// the viewport again to show one changed character.
+    private func applyYAMLStyle(
+        in storage: NSTextStorage,
+        range: NSRange,
+        base: [NSAttributedString.Key: Any],
+        highlights: [YAMLHighlightSpan],
+        issues: [YAMLValidationIssue]
+    ) {
+        let styled = NSMutableAttributedString(string: storage.mutableString.substring(with: range), attributes: base)
+        func local(_ other: NSRange) -> NSRange? {
+            guard other.location >= range.location, NSMaxRange(other) <= NSMaxRange(range) else { return nil }
+            return NSRange(location: other.location - range.location, length: other.length)
+        }
+        for span in highlights {
+            guard let place = local(span.range) else { continue }
+            styled.addAttribute(.foregroundColor, value: manifestPalette.color(for: span.kind), range: place)
+        }
+        var issuesElsewhere: [YAMLValidationIssue] = []
+        for issue in issues {
+            guard let place = issue.range.flatMap({ local($0.nsRange) }) else {
+                issuesElsewhere.append(issue)
+                continue
+            }
+            styled.addAttributes(issue.attributes(palette: manifestPalette), range: place)
+            styled.addAttribute(.toolTip, value: issue.message, range: place)
+        }
+
+        var index = 0
+        while index < styled.length {
+            var wantedRun = CFRange(), currentRun = CFRange()
+            let wanted = CFAttributedStringGetAttributes(styled, index, &wantedRun)
+            let current = CFAttributedStringGetAttributes(storage, range.location + index, &currentRun)
+            let end = min(
+                wantedRun.location + wantedRun.length,
+                currentRun.location + currentRun.length - range.location
+            )
+            if !CFEqual(wanted, current) {
+                storage.setAttributes(
+                    styled.attributes(at: index, effectiveRange: nil),
+                    range: NSRange(location: range.location + index, length: end - index)
+                )
+            }
+            index = end
+        }
+        applyYAMLDiagnostics(in: storage, issues: issuesElsewhere)
+    }
+
     private func applyYAMLHighlighting(in storage: NSTextStorage, fullRange: NSRange, highlights: [YAMLHighlightSpan]) {
         for span in highlights where span.range.location >= fullRange.location && NSMaxRange(span.range) <= NSMaxRange(fullRange) {
             storage.addAttributes(
@@ -1728,11 +1779,12 @@ private final class PlainManifestTextView: NSTextView {
             guard range.location <= NSMaxRange(visible) else { break }
             let glyphIndex = layoutManager.glyphIndexForCharacter(at: range.location)
             let line = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-            let color = level == .error
-                ? manifestPalette.errorUnderline.withAlphaComponent(RuneLogLevelTint.errorOpacity)
-                : manifestPalette.warningUnderline.withAlphaComponent(RuneLogLevelTint.warningOpacity)
-            color.setFill()
+            let ink = level == .error ? manifestPalette.errorUnderline : manifestPalette.warningUnderline
+            let opacity = level == .error ? RuneLogLevelTint.errorOpacity : RuneLogLevelTint.warningOpacity
+            ink.withAlphaComponent(opacity).setFill()
             NSRect(x: bounds.minX, y: origin.y + line.minY, width: width - bounds.minX, height: line.height).fill()
+            ink.setFill()
+            NSRect(x: visibleRect.minX, y: origin.y + line.minY, width: level == .error ? 4 : 2, height: line.height).fill()
         }
     }
 

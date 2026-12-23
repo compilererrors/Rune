@@ -563,6 +563,10 @@ public struct OverviewInsightsProjector: Sendable {
 
     private static func isUnhealthyGitOpsResource(_ resource: OperatorResourceSummary) -> Bool {
         guard isFluxResource(resource) || isArgoResource(resource) else { return false }
+        return gitOpsNeedsAttention(resource)
+    }
+
+    static func gitOpsNeedsAttention(_ resource: OperatorResourceSummary) -> Bool {
         let statusText = combinedStatusText(resource)
         return statusLooksUnhealthy(statusText) || gitOpsStatusLooksDrifted(statusText)
     }
@@ -729,10 +733,29 @@ public struct OverviewInsightsProjector: Sendable {
     }
 
     private static func combinedStatusText(_ resource: OperatorResourceSummary) -> String {
-        ([resource.status, resource.message] + resource.printerColumns.flatMap { [$0.title, $0.value] })
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
+        // A recovered condition may still mention a previous error in its message.
+        // Prefer explicit conditions, retaining independent printer-column signals.
+        func current(_ value: String) -> String {
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            switch text {
+            case "stalled false", "failed false", "error false", "degraded false", "suspended false",
+                 "unhealthy false", "notready false", "not ready false":
+                return ""
+            default: return text
+            }
+        }
+        let status = current(resource.status)
+        let columns = resource.printerColumns.map { current($0.title + " " + $0.value) }
+        switch status {
+        case "ready true", "healthy true", "synced true", "reconciled true", "available true",
+             "established true", "programmed true", "accepted true":
+            let message = resource.message.lowercased()
+            let drift = gitOpsStatusLooksDrifted(message) ? message : ""
+            return ([status, drift] + columns).joined(separator: " ")
+        default:
+            let message = status.isEmpty && !resource.status.isEmpty ? "" : resource.message.lowercased()
+            return ([status, message] + columns).joined(separator: " ")
+        }
     }
 
     private static func statusLooksUnhealthy(_ text: String) -> Bool {
@@ -740,6 +763,12 @@ public struct OverviewInsightsProjector: Sendable {
         if text.contains("ready false")
             || text.contains("ready:false")
             || text.contains("not ready")
+            || text.contains("notready")
+            || text.contains("unhealthy")
+            || text.contains("healthy false")
+            || text.contains("reconciled false")
+            || text.contains("available false")
+            || text.contains("established false")
             || text.contains("programmed false")
             || text.contains("accepted false")
             || text.contains("failed")

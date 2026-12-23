@@ -815,6 +815,356 @@ final class LastAppStatePersistenceTests: XCTestCase {
         XCTAssertFalse(logRequest.contains("sinceSeconds="))
     }
 
+    @MainActor
+    func testContextSwitchRestoresItsOwnNamespaceAndViewWithOverlappingNames() async throws {
+        let first = try XCTUnwrap(RuneFakeK8sFixture().contexts.first)
+        let second = RuneFakeK8sCluster(
+            contextName: "synthetic-second", defaultNamespace: "alpha-zone",
+            namespaces: first.namespaces, nodes: []
+        )
+        try await withRememberedViews(fixture: RuneFakeK8sFixture(contexts: [first, second])) { makeModel, _ in
+            let model = makeModel()
+            model.bootstrapIfNeeded()
+            try await waitUntil { model.state.contexts.count == 2 && !model.state.namespaces.isEmpty && !model.state.isLoading }
+            let contextA = try XCTUnwrap(model.state.contexts.first { $0.name == first.contextName })
+            let contextB = try XCTUnwrap(model.state.contexts.first { $0.name == second.contextName })
+            XCTAssertEqual(model.state.selectedContext, contextA)
+            model.setNamespace("bravo-zone")
+            await model.scheduledRefreshTask?.value
+            model.setSection(.networking)
+            await model.scheduledRefreshTask?.value
+            XCTAssertTrue(model.rememberedViews(for: contextB).isEmpty)
+            model.setContext(contextB)
+            await model.scheduledRefreshTask?.value
+            model.setNamespace("alpha-zone")
+            await model.scheduledRefreshTask?.value
+            model.setSection(.workloads)
+            await model.scheduledRefreshTask?.value
+
+            model.setContext(contextA)
+            await model.scheduledRefreshTask?.value
+            XCTAssertEqual(model.state.selectedNamespace, "bravo-zone")
+            XCTAssertEqual(model.state.selectedSection, .networking)
+            XCTAssertEqual(model.state.selectedWorkloadKind, .service)
+            model.setContext(contextB)
+            await model.scheduledRefreshTask?.value
+            XCTAssertEqual(model.state.selectedNamespace, "alpha-zone")
+            XCTAssertEqual(model.state.selectedSection, .workloads)
+            XCTAssertEqual(model.state.selectedWorkloadKind, .pod)
+
+            model.navigateBack()
+            XCTAssertEqual(model.state.selectedContext, contextA)
+            XCTAssertEqual(model.state.selectedSection, .networking)
+            model.navigateForward()
+            XCTAssertEqual(model.state.selectedContext, contextB)
+            XCTAssertEqual(model.state.selectedSection, .workloads)
+        }
+    }
+
+    @MainActor
+    func testNamespaceViewsSurviveRelaunchAndCanBeForgottenWithoutLosingLastSession() async throws {
+        try await withRememberedViews { makeModel, store in
+            let defaults = UserDefaults.standard
+            let key = RuneSettingsKeys.rememberScopeViews
+            let name: String
+            do {
+                let model = makeModel()
+                model.state.selectedSection = .workloads
+                model.bootstrapIfNeeded()
+                try await waitUntil { model.state.pods.count == 2 && !model.state.isLoading }
+                let pod = try XCTUnwrap(model.state.pods.last)
+                name = pod.name
+                model.selectPod(pod)
+                model.updateSavedWorkspaceInspectorState(.init(podTabID: "yaml", isYAMLInlineEditing: true))
+                model.setNamespace("bravo-zone")
+                await model.scheduledRefreshTask?.value
+                model.setSection(.overview)
+                await model.scheduledRefreshTask?.value
+                model.updateSavedWorkspaceInspectorState(.init(
+                    podTabID: "overview", expandedOverviewPanels: ["incidents"], showsRestartedPods: true
+                ))
+                model.persistLastAppStateNow()
+                let saved = try XCTUnwrap(store.loadLastAppState())
+                XCTAssertEqual(saved.namespace, "bravo-zone")
+                XCTAssertEqual(saved.previousViews?.first?.namespace, "alpha-zone")
+                XCTAssertEqual(saved.previousViews?.first?.resourceName, name)
+                XCTAssertNil(saved.previousViews?.first?.inspectorState?.isYAMLInlineEditing)
+            }
+
+            let model = makeModel()
+            model.bootstrapIfNeeded()
+            try await waitUntil { model.pendingLastAppStateRestore == nil && model.state.selectedNamespace == "bravo-zone" }
+            XCTAssertEqual(model.state.selectedSection, .overview)
+            XCTAssertEqual(model.savedWorkspaceInspectorRestoreRequest?.inspectorState.expandedOverviewPanels, ["incidents"])
+            XCTAssertEqual(model.savedWorkspaceInspectorRestoreRequest?.inspectorState.showsRestartedPods, true)
+            // The latest choice wins even if the previous reload has not started yet.
+            model.setNamespace("alpha-zone")
+            model.setNamespace("bravo-zone")
+            await model.scheduledRefreshTask?.value
+            XCTAssertEqual(model.state.selectedSection, .overview)
+            model.state.resourceSearchQuery = "synthetic-filter"
+            model.setNamespace("alpha-zone")
+            await model.scheduledRefreshTask?.value
+            XCTAssertEqual(model.state.resourceSearchQuery, "")
+            XCTAssertEqual(model.state.selectedSection, .workloads)
+            XCTAssertEqual(model.state.selectedWorkloadKind, .pod)
+            XCTAssertEqual(model.state.selectedPod?.name, name)
+            XCTAssertEqual(model.savedWorkspaceInspectorRestoreRequest?.inspectorState.podTabID, "yaml")
+            XCTAssertNil(model.savedWorkspaceInspectorRestoreRequest?.inspectorState.isYAMLInlineEditing)
+
+            model.setNamespace("bravo-zone")
+            await model.scheduledRefreshTask?.value
+            XCTAssertEqual(model.state.selectedSection, .overview)
+            XCTAssertEqual(model.savedWorkspaceInspectorRestoreRequest?.inspectorState.expandedOverviewPanels, ["incidents"])
+            model.persistLastAppStateNow()
+            defaults.set(false, forKey: key)
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
+            try await waitUntil { model.previousScopeViews.isEmpty }
+            XCTAssertNil(store.loadLastAppState()?.previousViews)
+            XCTAssertEqual(store.loadLastAppState()?.namespace, "bravo-zone")
+            model.setNamespace("alpha-zone")
+            await model.scheduledRefreshTask?.value
+            XCTAssertEqual(model.state.selectedSection, .overview)
+            XCTAssertTrue(model.previousScopeViews.isEmpty)
+        }
+    }
+
+    func testSessionAndPreviousViewsExcludeFallbackEventMessages() throws {
+        for identifier in [nil, "event-uid"] as [String?] {
+            let event = EventSummary(
+                eventIdentifier: identifier, type: "Warning", reason: "Synthetic",
+                objectName: "sample", message: "synthetic-private-message"
+            )
+            var snapshot = LastAppStateSnapshot(
+                sourceScopeID: "test", contextName: "test", namespace: "sample",
+                sectionID: "events", workloadKindID: "event", resourceID: event.id
+            )
+            snapshot.previousViews = [try XCTUnwrap(RememberedScopeView(snapshot))]
+            XCTAssertEqual(snapshot.resourceID, identifier == nil ? nil : event.id)
+            let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+            XCTAssertFalse(json.contains(event.message))
+        }
+    }
+
+    func testSavedNavigationKeepsNearestFiftyAndExcludesEventMessages() throws {
+        let checkpoints = (0..<100).map { index in
+            NavigationCheckpoint(
+                contextName: "synthetic", namespace: "sample", section: index == 49 ? .events : .workloads,
+                workloadKind: .pod, selection: String(index), sourceScopeID: "synthetic"
+            )
+        }
+        let middle = try XCTUnwrap(SavedNavigationHistory(checkpoints: checkpoints, index: 50))
+        XCTAssertEqual(middle.back.count, 25)
+        XCTAssertEqual(middle.forward.count, 25)
+        XCTAssertNil(middle.back.last?.selection)
+        XCTAssertEqual(middle.forward.first?.selection, "51")
+        let end = try XCTUnwrap(SavedNavigationHistory(checkpoints: checkpoints, index: 99))
+        XCTAssertEqual(end.back.count, 50)
+        XCTAssertTrue(end.forward.isEmpty)
+        XCTAssertEqual(end.back.last?.selection, "98")
+    }
+
+    @MainActor
+    func testNavigationSkipsReplacedAndRemovedContexts() async throws {
+        let first = try XCTUnwrap(RuneFakeK8sFixture().contexts.first)
+        let other = RuneFakeK8sCluster(
+            contextName: "synthetic-other", defaultNamespace: "alpha-zone",
+            namespaces: first.namespaces, nodes: []
+        )
+        try await withRememberedViews(fixture: RuneFakeK8sFixture(contexts: [first, other])) { makeModel, _ in
+            let key = RuneSettingsKeys.rememberNavigationHistory
+            let old = UserDefaults.standard.persistedTestValue(forKey: key)
+            defer { restoreDefault(old, key: key) }
+            UserDefaults.standard.set(true, forKey: key)
+            let model = makeModel()
+            model.bootstrapIfNeeded()
+            try await waitUntil { model.state.contexts.count == 2 && !model.state.namespaces.isEmpty && !model.state.isLoading }
+            let source = try XCTUnwrap(model.lastAppStateSourceScopeIdentity(
+                for: model.state.kubeConfigSources, contextName: other.contextName
+            ))
+            let valid = NavigationCheckpoint(
+                contextName: other.contextName, namespace: "alpha-zone", section: .networking,
+                workloadKind: .service, selection: nil, sourceScopeID: source
+            )
+            let replaced = NavigationCheckpoint(
+                contextName: first.contextName, namespace: "alpha-zone", section: .workloads,
+                workloadKind: .pod, selection: nil, sourceScopeID: "superseded-source"
+            )
+            let saved = try XCTUnwrap(SavedNavigationHistory(checkpoints: [valid, replaced, valid], index: 2))
+            model.restoreNavigationHistory(saved)
+            XCTAssertEqual(model.navigationHistory.count, 2)
+            XCTAssertTrue(model.canNavigateBack)
+            UserDefaults.standard.set(false, forKey: key)
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: UserDefaults.standard)
+            XCTAssertEqual(model.navigationHistory.first?.sourceScopeID, source)
+            XCTAssertFalse(try XCTUnwrap(model.navigationHistory.first).canPersist)
+            let section = model.state.selectedSection
+            model.state.setContexts([KubeContext(name: first.contextName)])
+            model.navigateBack()
+            XCTAssertFalse(model.canNavigateBack)
+            XCTAssertFalse(model.canNavigateForward)
+            XCTAssertEqual(model.state.selectedSection, section)
+            XCTAssertEqual(model.state.selectedContext?.name, first.contextName)
+
+            // Several invalid destinations can separate two valid visits.
+            let current = try XCTUnwrap(model.navigationHistory.last)
+            let stale = Array(repeating: [valid, replaced], count: 100).flatMap { $0 }
+            model.navigationHistory = [current] + stale + [current] + stale + [current]
+            model.navigationIndex = stale.count + 1
+            model.navigateBack()
+            XCTAssertEqual(model.navigationIndex, 0)
+            XCTAssertTrue(model.canNavigateForward)
+            model.navigateForward()
+            model.navigateForward()
+            XCTAssertEqual(model.navigationHistory, [current, current, current])
+            XCTAssertEqual(model.navigationIndex, 2)
+            XCTAssertFalse(model.canNavigateForward)
+            model.scheduledRefreshTask?.cancel()
+            model.navigationSelectionRestoreTask?.cancel()
+        }
+    }
+
+    @MainActor
+    func testHelmHistoryRestoresNamespaceModeBeforeReloadingInBothDirections() async throws {
+        try await withRememberedViews { makeModel, _ in
+            let key = RuneSettingsKeys.rememberNavigationHistory
+            let old = UserDefaults.standard.persistedTestValue(forKey: key)
+            defer { restoreDefault(old, key: key) }
+            UserDefaults.standard.set(true, forKey: key)
+            let model = makeModel()
+            model.bootstrapIfNeeded()
+            try await waitUntil { !model.state.namespaces.isEmpty && !model.state.isLoading }
+            let state = model.state
+            state.selectedSection = .helm
+            model.navigationHistory = []
+            model.navigationIndex = -1
+            for all in [true, false, true] {
+                model.applyHelmNamespaceScope(all)
+                let release = HelmReleaseSummary(
+                    name: "sample", namespace: all ? "bravo-zone" : state.selectedNamespace,
+                    revision: 1, updated: "", status: "deployed", chart: "", appVersion: ""
+                )
+                state.setHelmReleases([release])
+                model.recordNavigationCheckpoint()
+            }
+            let saved = try XCTUnwrap(SavedNavigationHistory(checkpoints: model.navigationHistory, index: 1))
+            let data = try JSONEncoder().encode(saved)
+            model.navigationHistory = []
+            model.applyHelmNamespaceScope(false)
+            model.restoreNavigationHistory(try JSONDecoder().decode(SavedNavigationHistory.self, from: data))
+            model.navigateBack()
+            XCTAssertTrue(state.isHelmAllNamespaces)
+            model.navigateForward()
+            XCTAssertFalse(state.isHelmAllNamespaces)
+            model.navigateForward()
+            XCTAssertTrue(state.isHelmAllNamespaces)
+            model.scheduledRefreshTask?.cancel()
+            model.navigationSelectionRestoreTask?.cancel()
+        }
+    }
+
+    @MainActor
+    func testNavigationHistoryCanResumeInBothDirectionsWithoutRememberingScopeViews() async throws {
+        try await withRememberedViews { makeModel, store in
+            let defaults = UserDefaults.standard
+            let key = RuneSettingsKeys.rememberNavigationHistory
+            let old = defaults.persistedTestValue(forKey: key)
+            defer { restoreDefault(old, key: key) }
+            defaults.removeObject(forKey: key)
+            XCTAssertFalse(defaults.runeRememberNavigationHistory)
+            defaults.set(false, forKey: RuneSettingsKeys.rememberScopeViews)
+            defaults.set(true, forKey: key)
+            let podName: String
+            do {
+                let model = makeModel()
+                model.state.selectedSection = .workloads
+                model.bootstrapIfNeeded()
+                try await waitUntil { model.state.pods.count == 2 && !model.state.isLoading }
+                let pod = try XCTUnwrap(model.state.pods.last)
+                podName = pod.name
+                model.selectPod(pod)
+                model.setSection(.networking)
+                await model.scheduledRefreshTask?.value
+                model.setNamespace("bravo-zone")
+                await model.scheduledRefreshTask?.value
+                model.navigateBack()
+                await model.navigationSelectionRestoreTask?.value
+                XCTAssertEqual(model.state.selectedSection, .networking)
+                XCTAssertEqual(model.state.selectedNamespace, "alpha-zone")
+                model.persistLastAppStateNow()
+                let saved = try XCTUnwrap(store.loadLastAppState())
+                XCTAssertEqual(saved.navigation?.back.last?.selection, podName)
+                XCTAssertEqual(saved.navigation?.forward.first?.namespace, "bravo-zone")
+                XCTAssertNil(saved.previousViews)
+            }
+            let model = makeModel()
+            model.bootstrapIfNeeded()
+            try await waitUntil { model.pendingLastAppStateRestore == nil && !model.state.isLoading }
+            XCTAssertTrue(model.canNavigateBack)
+            XCTAssertTrue(model.canNavigateForward)
+            model.navigateForward()
+            await model.navigationSelectionRestoreTask?.value
+            XCTAssertEqual(model.state.selectedNamespace, "bravo-zone")
+            model.navigateBack()
+            await model.navigationSelectionRestoreTask?.value
+            model.navigateBack()
+            await model.navigationSelectionRestoreTask?.value
+            XCTAssertEqual(model.state.selectedNamespace, "alpha-zone")
+            XCTAssertEqual(model.state.selectedPod?.name, podName)
+            model.persistLastAppStateNow()
+            defaults.set(false, forKey: key)
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
+            XCTAssertNil(store.loadLastAppState()?.navigation)
+            XCTAssertTrue(model.canNavigateForward)
+            XCTAssertEqual(store.loadLastAppState()?.namespace, "alpha-zone")
+            defaults.set(true, forKey: key)
+            NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: defaults)
+            model.persistLastAppStateNow()
+            XCTAssertNil(store.loadLastAppState()?.navigation)
+        }
+    }
+
+    @MainActor
+    private func withRememberedViews(
+        fixture: RuneFakeK8sFixture = RuneFakeK8sFixture(),
+        run: @MainActor (@MainActor () -> RuneAppViewModel, JSONLastAppStateStore) async throws -> Void
+    ) async throws {
+        let defaults = UserDefaults.standard
+        let key = RuneSettingsKeys.rememberScopeViews
+        let old = defaults.persistedTestValue(forKey: key)
+        let master = defaults.persistedTestValue(forKey: RuneSettingsKeys.saveLastAppState)
+        defer {
+            restoreDefault(old, key: key)
+            restoreDefault(master, key: RuneSettingsKeys.saveLastAppState)
+        }
+        defaults.removeObject(forKey: key)
+        defaults.runeSaveLastAppState = true
+        XCTAssertTrue(defaults.runeRememberScopeViews)
+        let server = try await RuneFakeK8sRESTServer.start(fixture: fixture)
+        defer { server.stop() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let config = directory.appendingPathComponent("synthetic-config")
+        try server.kubeconfigYAML().write(to: config, atomically: true, encoding: .utf8)
+        let suite = TestDefaultsSuite.name(UUID().uuidString)
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removeTestSuite(named: suite) }
+        let store = JSONLastAppStateStore(url: directory.appendingPathComponent("state.json"))
+        func makeModel() -> RuneAppViewModel {
+            RuneAppViewModel(
+                state: RuneAppState(), bookmarkManager: .inMemory(),
+                kubeConfigDiscoverer: FixedLastStateKubeConfigDiscoverer(urls: [config]),
+                contextPreferences: UserDefaultsContextPreferencesStore(defaults: prefs),
+                savedWorkspaceStore: EmptyLastStateSavedWorkspaceStore(), lastAppStateStore: store,
+                overviewSnapshotPersistence: NoopOverviewSnapshotCacheStore(),
+                namespaceListPersistence: NoopNamespaceListPersistenceStore()
+            )
+        }
+
+        try await run(makeModel, store)
+    }
+
     private func restoreDefault(_ value: Any?, key: String) {
         if let value {
             UserDefaults.standard.set(value, forKey: key)

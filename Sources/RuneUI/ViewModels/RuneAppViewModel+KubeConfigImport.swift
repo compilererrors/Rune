@@ -452,12 +452,14 @@ extension RuneAppViewModel {
         }
 
         switch credential {
-        case let .aks(clientSecret):
-            try await nativeAuthConfigurator.bindAKSServicePrincipal(
-                to: request,
-                clientSecret: clientSecret,
-                displayName: "Azure AKS"
-            )
+        case let .aks(clientSecret, cluster):
+            if let native = nativeAuthConfigurator as? any AKSNativeHealthProviding {
+                try await native.bindImportedAKS(to: request, clientSecret: clientSecret, cluster: cluster)
+            } else {
+                try await nativeAuthConfigurator.bindAKSServicePrincipal(
+                    to: request, clientSecret: clientSecret, displayName: "Azure AKS"
+                )
+            }
         case let .eks(credentials):
             try await nativeAuthConfigurator.bindAWSCredentials(
                 to: request,

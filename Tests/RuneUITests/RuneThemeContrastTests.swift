@@ -1,11 +1,28 @@
 import AppKit
 import RuneCore
+import RuneSharedCore
 import SwiftUI
 import XCTest
 @testable import RuneUI
 
 @MainActor
 final class RuneThemeContrastTests: XCTestCase {
+    func testInspectorTableAndHelmHistoryAgreeOnConditionPolarity() {
+        for status in ["Ready False", "Synced False", "Healthy False", "Unhealthy", "NotReady", "Stalled True", "Init:Error"] {
+            XCTAssertEqual(RuneInspectorStatus(status).tone, .danger, status)
+            XCTAssertEqual(RuneInspectorStatus.tableColor(for: status), .systemRed, status)
+        }
+        for status in ["Pending-upgrade", "Pending-rollback", "Ready Unknown", "Init:0/2"] {
+            XCTAssertEqual(RuneInspectorStatus(status).tone, .warning, status)
+            XCTAssertEqual(RuneInspectorStatus.tableColor(for: status), .systemOrange, status)
+        }
+        for status in ["Deployed", "Ready True", "Synced True", "Healthy True"] {
+            XCTAssertEqual(RuneInspectorStatus(status).tone, .success, status)
+            XCTAssertEqual(RuneInspectorStatus.tableColor(for: status), .systemGreen, status)
+        }
+        XCTAssertEqual(RuneInspectorStatus("Stalled False").tone, .neutral)
+    }
+
     func testCachedNativeInkFollowsAppearanceAndReturnsToTheOriginalColor() throws {
         let source = NSColor(srgbRed: 0.4, green: 0.5, blue: 0.6, alpha: 0.15)
         let ink = RuneThemeContrast.nativeInk(source)
@@ -316,7 +333,14 @@ final class RuneThemeContrastTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(semantic[0].contrast(over: semantic[0].over(surface, opacity: 0.24)), 4.5, "Accent text \(theme.id)", file: file, line: line)
         }
+        let roles = [palette.success, palette.warning, palette.danger, palette.info]
+        XCTAssertEqual(Set(roles.compactMap { RuneThemeColorParser.rgbaHex(NSColor($0)) }).count, 4, theme.id)
+        let appKit = try XCTUnwrap(theme.appKitPalette)
+        XCTAssertEqual(Set([appKit.success, appKit.warning, appKit.danger, appKit.info]).count, 4, theme.id)
         let editor = RuneThemeContrast.RGB(NSColor(palette.editor))
+        let warn = RuneThemeContrast.RGB(NSColor(palette.warning)).over(editor, opacity: RuneLogLevelTint.warningOpacity)
+        let error = RuneThemeContrast.RGB(NSColor(palette.danger)).over(editor, opacity: RuneLogLevelTint.errorOpacity)
+        XCTAssertGreaterThan(max(abs(warn.r - error.r), abs(warn.g - error.g), abs(warn.b - error.b)), 0.045, theme.id)
         let syntax = try XCTUnwrap(theme.syntaxPalette)
         for token in [syntax.key, syntax.string, syntax.number, syntax.boolean, syntax.comment, syntax.directive, syntax.anchor] {
             for background in [editor, semantic[0].over(editor, opacity: 0.24), semantic[2].over(editor, opacity: 0.18)] {

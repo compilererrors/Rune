@@ -105,11 +105,12 @@ struct RelatedEventsRelationshipSection: View {
     }
 
     private func subtitle(for event: EventSummary) -> String {
-        let timestamp = event.lastTimestamp?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if timestamp.isEmpty {
-            return "\(event.type) · \(event.objectName)"
-        }
-        return "\(event.type) · \(event.objectName) · \(timestamp)"
+        // Every event here is about the object the inspector names already.
+        let type = event.type.caseInsensitiveCompare("Normal") == .orderedSame ? "" : event.type
+        return [type, event.lastTimestamp ?? "", event.message]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 }
 

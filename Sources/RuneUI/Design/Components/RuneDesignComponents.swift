@@ -902,13 +902,47 @@ struct RuneInspectorStatus: Equatable, Sendable {
 
     static func tone(for status: String) -> RuneBadgeTone {
         let value = status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let success = ["running", "deployed", "ready", "active", "bound", "available", "succeeded", "completed", "complete", "normal", "healthy", "true"]
-        let warning = ["pending", "warning", "progressing", "pending-install", "pending-upgrade", "pending-rollback", "uninstalling", "terminating", "containercreating", "unknown", "superseded"]
-        let danger = ["failed", "error", "crashloopbackoff", "backoff", "imagepullbackoff", "errimagepull", "evicted", "oomkilled", "lost", "false"]
-        if success.contains(value) { return .success }
-        if warning.contains(value) { return .warning }
-        if danger.contains(value) { return .danger }
-        return .neutral
+        // A condition such as "Ready False" is not a match for "Ready".
+        // Evaluate the condition and its polarity together, never by substring.
+        switch value {
+        case "running", "deployed", "ready", "active", "bound", "available", "succeeded", "completed",
+             "complete", "normal", "healthy", "true", "synced", "reconciled", "established", "programmed",
+             "accepted", "ready true", "healthy true", "synced true", "reconciled true", "available true",
+             "established true", "programmed true", "accepted true":
+            return .success
+        case "pending", "warning", "progressing", "pending-install", "pending-upgrade", "pending-rollback",
+             "uninstalling", "terminating", "containercreating", "unknown", "superseded", "reconciling true",
+             "outofsync", "out of sync", "suspended", "podinitializing", "schedulinggated", "unschedulable",
+             "containerstatusunknown", "nodelost":
+            return .warning
+        case "failed", "error", "crashloopbackoff", "backoff", "imagepullbackoff", "errimagepull", "evicted",
+             "oomkilled", "lost", "false", "unhealthy", "notready", "not ready", "degraded", "uninstalled",
+             "outofsync degraded", "synced degraded", "init:error", "init:crashloopbackoff", "init:oomkilled",
+             "init:imagepullbackoff", "init:errimagepull", "init:createcontainerconfigerror",
+             "stalled true", "failed true", "error true", "degraded true", "createcontainerconfigerror",
+             "createcontainererror", "invalidimagename":
+            return .danger
+        case "stalled false", "failed false", "error false", "degraded false", "reconciling false":
+            return .neutral
+        default:
+            if value.hasSuffix(" false") || value.hasSuffix(":false") { return .danger }
+            if value.hasSuffix(" unknown") { return .warning }
+            if value.hasPrefix("exitcode:") || value.hasPrefix("signal:") { return .danger }
+            if value.hasPrefix("init:exitcode:") || value.hasPrefix("init:signal:") { return .danger }
+            if value.hasPrefix("init:") { return .warning }
+            return .neutral
+        }
+    }
+
+    /// The table resolves these semantic system colours through its active palette.
+    static func tableColor(for status: String) -> NSColor {
+        switch tone(for: status) {
+        case .success: .systemGreen
+        case .warning: .systemOrange
+        case .danger: .systemRed
+        case .accent: .systemBlue
+        case .neutral: .systemGray
+        }
     }
 }
 

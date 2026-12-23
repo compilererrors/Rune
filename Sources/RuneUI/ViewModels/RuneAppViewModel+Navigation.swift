@@ -8,21 +8,46 @@ import RuneStore
 
 extension RuneAppViewModel {
     public func navigateBack() {
-        guard canNavigateBack else { return }
-        invalidateDeferredSelectionRestores()
-        cancelPendingEventSourceNavigation()
-        navigationIndex -= 1
-        applyNavigationCheckpoint(navigationHistory[navigationIndex])
-        updateNavigationAvailability()
+        moveInNavigationHistory(by: -1)
     }
 
     public func navigateForward() {
-        guard canNavigateForward else { return }
+        moveInNavigationHistory(by: 1)
+    }
+
+    private func moveInNavigationHistory(by step: Int) {
+        guard navigationHistory.indices.contains(navigationIndex + step) else { return }
         invalidateDeferredSelectionRestores()
         cancelPendingEventSourceNavigation()
-        navigationIndex += 1
+        defer { updateNavigationAvailability() }
+        // A removed context needs no file access. If the nearest binding
+        // changed, validate the rest in one batch, then prune the gap once.
+        var identities: [String: String]?
+        var target = navigationIndex + step
+        while navigationHistory.indices.contains(target) {
+            let checkpoint = navigationHistory[target]
+            guard let name = checkpoint.contextName else { break }
+            if state.contexts.contains(where: { $0.name == name }) {
+                guard let expected = checkpoint.sourceScopeID else { break }
+                if let identities {
+                    if identities[name] == expected { break }
+                } else {
+                    if lastAppStateSourceScopeIdentity(for: state.kubeConfigSources, contextName: name) == expected { break }
+                    let remaining = step < 0 ? navigationHistory[..<target] : navigationHistory[(target + 1)...]
+                    let names = Set(remaining.compactMap(\.contextName)).intersection(state.contexts.map(\.name))
+                    identities = navigationSourceIdentities(for: names)
+                }
+            }
+            target += step
+        }
+        let gap = (min(target, navigationIndex) + 1)..<max(target, navigationIndex)
+        if !gap.isEmpty {
+            navigationHistory.removeSubrange(gap)
+            if step < 0 { navigationIndex -= gap.count }
+        }
+        guard navigationHistory.indices.contains(navigationIndex + step) else { return }
+        navigationIndex += step
         applyNavigationCheckpoint(navigationHistory[navigationIndex])
-        updateNavigationAvailability()
     }
 
     public func setSection(_ section: RuneSection) {
@@ -37,6 +62,8 @@ extension RuneAppViewModel {
         let previousKind = state.selectedWorkloadKind
         state.selectedSection = section
         if previousSection == .helm, section != .helm {
+            helmSelectionTask?.cancel()
+            latestHelmDetailsRequestID = UUID()
             invalidateHelmReleaseListRequest()
             invalidateOperatorResourceListRequest()
         }
@@ -138,6 +165,7 @@ extension RuneAppViewModel {
         guard kind != .event else { return }
         prepareNavigationMutation(trackHistory: trackHistory)
         cancelPendingLogReload()
+        let enteringPods = kind == .pod && state.selectedWorkloadKind != .pod && state.selectedSection == .workloads
         if kind != state.selectedWorkloadKind {
             clearResourceBulkSelections()
         }
@@ -145,7 +173,8 @@ extension RuneAppViewModel {
         if state.selectedSection == .rbac {
             state.reconcileRBACSelection()
         }
-        let willReload = triggerReload && shouldReloadForWorkloadKind(kind)
+        // A status-only list may carry a mix of old metrics and newly created pods.
+        let willReload = triggerReload && (enteringPods || shouldReloadForWorkloadKind(kind))
         diagnostics.trace("workloadKind", "setWorkloadKind kind=\(kind.rawValue) willReload=\(willReload)")
         if !willReload, isLiveStatusUpdatesEnabled {
             // The list is shown from memory, so no refresh moves the watch:
@@ -301,9 +330,18 @@ extension RuneAppViewModel {
         UserDefaults.standard.runeLayoutDetailPaneVisible = isDetailPaneVisible
     }
 
-    public func setHelmAllNamespaces(_ value: Bool) {
+    func applyHelmNamespaceScope(_ allNamespaces: Bool) {
+        guard state.isHelmAllNamespaces != allNamespaces else { return }
         invalidateHelmReleaseListRequest()
-        state.isHelmAllNamespaces = value
+        if !allNamespaces {
+            // Drop foreign releases and rollback targets even if the next read fails.
+            clearHelmReleaseList()
+        }
+        state.isHelmAllNamespaces = allNamespaces
+    }
+
+    public func setHelmAllNamespaces(_ value: Bool) {
+        applyHelmNamespaceScope(value)
 
         guard state.selectedSection == .helm, let context = state.selectedContext else {
             return
@@ -332,6 +370,9 @@ extension RuneAppViewModel {
         trackHistory: Bool,
         triggerReload: Bool
     ) {
+        if context.name != state.selectedContext?.name || preferredNamespace.map({ $0 != state.selectedNamespace }) == true {
+            rememberLeavingScope()
+        }
         supersedeContextListRequestForNavigation()
         if context.name == demoContextName {
             loadDemoCluster()
@@ -378,11 +419,15 @@ extension RuneAppViewModel {
         } ?? ""
         let savedNamespace = contextPreferences.loadPreferredNamespace(for: context.name)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let remembered = trackHistory && triggerReload && isChangingContext ? rememberedViews(for: context) : []
         let requestedPreferredNamespace: String
         let namespaceCandidates: [String]
         if let preferredNamespace {
             requestedPreferredNamespace = preferredNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
             namespaceCandidates = [requestedPreferredNamespace, savedNamespace]
+        } else if let last = remembered.first {
+            requestedPreferredNamespace = last.namespace
+            namespaceCandidates = [last.namespace, verifiedCarriedNamespace, savedNamespace]
         } else if !verifiedCarriedNamespace.isEmpty {
             requestedPreferredNamespace = verifiedCarriedNamespace
             namespaceCandidates = [verifiedCarriedNamespace, savedNamespace]
@@ -424,8 +469,10 @@ extension RuneAppViewModel {
         }
         if !isChangingContext,
            state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines) != previousNamespace {
+            invalidateNamespaceResourceLists()
             clearResourceBulkSelections()
         }
+        pendingScopeView = remembered.first { $0.namespace == state.selectedNamespace }
         // Apply store-backed lists directly so we avoid flashing an empty table before cached rows appear.
         applyCachedSnapshot(context: context, namespace: state.selectedNamespace)
 
@@ -438,6 +485,13 @@ extension RuneAppViewModel {
         }
     }
 
+    private func invalidateNamespaceResourceLists() {
+        invalidateHelmReleaseListRequest()
+        invalidateOperatorResourceListRequest()
+        latestReplicaSetListRequestID = UUID()
+        clearSpecializedResourceListsForNamespaceChange()
+    }
+
     public func setNamespace(_ namespace: String) {
         setNamespace(namespace, trackHistory: true, triggerReload: true)
     }
@@ -445,16 +499,14 @@ extension RuneAppViewModel {
     func setNamespace(_ namespace: String, trackHistory: Bool, triggerReload: Bool) {
         let trimmed = namespace.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if trimmed != state.selectedNamespace { rememberLeavingScope() }
 
         supersedeContextListRequestForNavigation()
         prepareNavigationMutation(trackHistory: trackHistory)
         diagnostics.log("setNamespace -> \(trimmed)")
         let previousNamespace = state.selectedNamespace.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed != previousNamespace {
-            invalidateHelmReleaseListRequest()
-            invalidateOperatorResourceListRequest()
-            latestReplicaSetListRequestID = UUID()
-            clearSpecializedResourceListsForNamespaceChange()
+            invalidateNamespaceResourceLists()
         }
         if trimmed != previousNamespace, let contextName = state.selectedContext?.name {
             stopAndClearTerminalSessions(contextName: contextName, namespace: previousNamespace)
@@ -476,6 +528,10 @@ extension RuneAppViewModel {
         }
         state.clearResourceDetails()
         if let context = state.selectedContext {
+            if trackHistory, triggerReload, trimmed != previousNamespace {
+                pendingScopeView = rememberedViews(for: context).first { $0.namespace == trimmed }
+                if pendingScopeView != nil { state.resourceSearchQuery = "" }
+            }
             applyCachedSnapshot(context: context, namespace: trimmed)
         }
         if triggerReload {
@@ -520,6 +576,11 @@ extension RuneAppViewModel {
     }
 
     public func openOverviewSignal(_ item: OverviewSignalItem) {
+        if clusterHealthIssues.contains(where: { $0.id == item.id }) {
+            isAuthDoctorSheetPresented = true
+            runAuthDoctor()
+            return
+        }
         if let operatorResourceID = item.operatorResourceID,
            let resource = state.operatorResources.first(where: { $0.id == operatorResourceID }) {
             prepareNavigationMutation(trackHistory: true)
@@ -556,7 +617,10 @@ extension RuneAppViewModel {
     private func shouldReloadForWorkloadKind(_ kind: KubeResourceKind) -> Bool {
         switch (state.selectedSection, kind) {
         case (.workloads, .pod):
-            return state.pods.isEmpty
+            // Overview and Deployments can supply status-only rows.
+            // Those rows do not mean the pod table has fetched usage.
+            return state.pods.isEmpty || (podMetricsRefreshTask == nil &&
+                state.pods.allSatisfy { $0.cpuUsage == nil && $0.memoryUsage == nil })
         case (.workloads, .deployment):
             return state.deployments.isEmpty
         case (.workloads, .statefulSet):
@@ -607,32 +671,76 @@ extension RuneAppViewModel {
     }
 
     private func currentNavigationCheckpoint() -> NavigationCheckpoint {
-        NavigationCheckpoint(
+        let selection: String?
+        switch state.selectedSection {
+        case .events: selection = state.selectedEvent?.id
+        case .rbac: selection = state.selectedRBACResource?.id
+        case .helm:
+            if let release = state.selectedHelmRelease {
+                selection = "release:" + release.id
+            } else {
+                selection = state.selectedOperatorResource.map { "operator:" + $0.id }
+            }
+        case .overview, .terminal: selection = nil
+        default: selection = selectedResourceName()
+        }
+        return NavigationCheckpoint(
             contextName: state.selectedContext?.name,
             namespace: state.selectedNamespace,
             section: state.selectedSection,
             workloadKind: state.selectedWorkloadKind,
-            selectedPodName: state.selectedPod?.name,
-            selectedDeploymentName: state.selectedDeployment?.name,
-            selectedServiceName: state.selectedService?.name,
-            selectedEventID: state.selectedEvent?.id,
-            selectedStatefulSetName: state.selectedStatefulSet?.name,
-            selectedDaemonSetName: state.selectedDaemonSet?.name,
-            selectedJobName: state.selectedJob?.name,
-            selectedCronJobName: state.selectedCronJob?.name,
-            selectedReplicaSetName: state.selectedReplicaSet?.name,
-            selectedPersistentVolumeClaimName: state.selectedPersistentVolumeClaim?.name,
-            selectedPersistentVolumeName: state.selectedPersistentVolume?.name,
-            selectedStorageClassName: state.selectedStorageClass?.name,
-            selectedHorizontalPodAutoscalerName: state.selectedHorizontalPodAutoscaler?.name,
-            selectedNetworkPolicyName: state.selectedNetworkPolicy?.name,
-            selectedEndpointName: state.selectedEndpoint?.name,
-            selectedIngressName: state.selectedIngress?.name,
-            selectedConfigMapName: state.selectedConfigMap?.name,
-            selectedSecretName: state.selectedSecret?.name,
-            selectedNodeName: state.selectedNode?.name,
-            selectedRBACResourceID: state.selectedRBACResource?.id
+            selection: selection,
+            sourceScopeID: lastAppStateSourceScopeIdentity(
+                for: state.kubeConfigSources, contextName: state.selectedContext?.name
+            ),
+            isHelmAllNamespaces: state.selectedSection == .helm ? state.isHelmAllNamespaces : nil,
+            canPersist: UserDefaults.standard.runeRememberNavigationHistory
         )
+    }
+
+    func restoreNavigationHistory(_ saved: SavedNavigationHistory) {
+        guard UserDefaults.standard.runeRememberNavigationHistory, navigationHistory.count <= 1 else { return }
+        let back = saved.back.suffix(SavedNavigationHistory.limit)
+        let forward = saved.forward.prefix(SavedNavigationHistory.limit - back.count)
+        let names = Set((back + forward).map(\.contextName)).intersection(state.contexts.map(\.name))
+        let sources = navigationSourceIdentities(for: names)
+        func checkpoint(_ entry: SavedNavigationHistory.Destination) -> NavigationCheckpoint? {
+            guard sources[entry.contextName] == entry.sourceScopeID, !entry.namespace.isEmpty,
+                  let section = RuneSection(rawValue: entry.sectionID),
+                  let kind = KubeResourceKind(rawValue: entry.workloadKindID) else { return nil }
+            return NavigationCheckpoint(
+                contextName: entry.contextName, namespace: entry.namespace,
+                section: section, workloadKind: kind, selection: entry.selection, sourceScopeID: entry.sourceScopeID,
+                isHelmAllNamespaces: entry.isHelmAllNamespaces
+            )
+        }
+        navigationHistory = back.compactMap(checkpoint)
+        navigationIndex = navigationHistory.count
+        navigationHistory.append(currentNavigationCheckpoint())
+        navigationHistory.append(contentsOf: forward.compactMap(checkpoint))
+        updateNavigationAvailability()
+    }
+
+    func navigationPersistenceChanged(enabled: Bool, keepingLastSession: Bool) {
+        if enabled {
+            updateRestoredScopeCheckpoint()
+            return
+        }
+        // Keep Back and Forward working in memory, but do not save these visits on re-enabling.
+        for index in navigationHistory.indices { navigationHistory[index].canPersist = false }
+        pendingLastAppStateRestore?.navigation = nil
+        lastSavedAppStateSnapshot?.navigation = nil
+        if keepingLastSession, var saved = lastAppStateStore.loadLastAppState(), saved.navigation != nil {
+            saved.navigation = nil
+            lastAppStateStore.saveLastAppState(saved)
+        }
+    }
+
+    func updateRestoredScopeCheckpoint() {
+        guard navigationHistory.indices.contains(navigationIndex),
+              navigationHistory[navigationIndex].contextName == state.selectedContext?.name,
+              navigationHistory[navigationIndex].namespace == state.selectedNamespace else { return }
+        navigationHistory[navigationIndex] = currentNavigationCheckpoint()
     }
 
     func prepareNavigationMutation(trackHistory: Bool) {
@@ -650,6 +758,8 @@ extension RuneAppViewModel {
     func invalidateDeferredSelectionRestores() {
         guard !isRunningDeferredSelectionRestore else { return }
         deferredSelectionRestoreGeneration &+= 1
+        pendingScopeView = nil
+        restoringScopeView = false
         pendingLastAppStateRestore = nil
         pendingLastAppStateRestoreGeneration = nil
         navigationSelectionRestoreTask?.cancel()
@@ -702,6 +812,12 @@ extension RuneAppViewModel {
             return
         }
 
+        if checkpoint.section == .helm, let allNamespaces = checkpoint.isHelmAllNamespaces {
+            applyHelmNamespaceScope(allNamespaces)
+        }
+        if checkpoint.section == .helm, let selection = checkpoint.selection {
+            helmBrowserResourceFamily = selection.hasPrefix("operator:") ? .operatorResources : .helmReleases
+        }
         setSection(checkpoint.section, trackHistory: false, triggerReload: false)
         setWorkloadKind(checkpoint.workloadKind, trackHistory: false, triggerReload: false)
         restoreSelection(from: checkpoint)
@@ -709,18 +825,14 @@ extension RuneAppViewModel {
 
         invalidateDeferredSelectionRestores()
         let restoreGeneration = deferredSelectionRestoreGeneration
+        let refresh = scheduledRefreshTask
         navigationSelectionRestoreTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: 250_000_000)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled,
-                  let self,
-                  self.deferredSelectionRestoreGeneration == restoreGeneration
-            else {
-                return
-            }
+            await refresh?.value
+            guard !Task.isCancelled, let self,
+                  self.deferredSelectionRestoreGeneration == restoreGeneration,
+                  self.state.selectedContext?.name == checkpoint.contextName,
+                  self.state.selectedNamespace == checkpoint.namespace
+            else { return }
             self.isRunningDeferredSelectionRestore = true
             defer {
                 self.isRunningDeferredSelectionRestore = false
@@ -733,63 +845,82 @@ extension RuneAppViewModel {
     }
 
     private func restoreSelection(from checkpoint: NavigationCheckpoint) {
+        guard state.selectedNamespace == checkpoint.namespace else { return }
+        switch checkpoint.section {
+        case .events:
+            if let selection = checkpoint.selection {
+                selectEvent(state.events.first { $0.id == selection }, trackHistory: false)
+            }
+            return
+        case .helm:
+            if let selection = checkpoint.selection,
+               let release = state.helmReleases.first(where: { "release:" + $0.id == selection }) {
+                selectHelmRelease(release, trackHistory: false)
+            } else if let selection = checkpoint.selection,
+                      let resource = state.operatorResources.first(where: { "operator:" + $0.id == selection }) {
+                selectOperatorResource(resource, trackHistory: false)
+            }
+            return
+        case .overview, .terminal: return
+        default: break
+        }
         switch checkpoint.workloadKind {
         case .pod:
-            selectPod(state.pods.first(where: { $0.name == checkpoint.selectedPodName }), trackHistory: false)
+            selectPod(state.pods.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .deployment:
-            selectDeployment(state.deployments.first(where: { $0.name == checkpoint.selectedDeploymentName }), trackHistory: false)
+            selectDeployment(state.deployments.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .service:
-            selectService(state.services.first(where: { $0.name == checkpoint.selectedServiceName }), trackHistory: false)
+            selectService(state.services.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .statefulSet:
-            selectStatefulSet(state.statefulSets.first(where: { $0.name == checkpoint.selectedStatefulSetName }), trackHistory: false)
+            selectStatefulSet(state.statefulSets.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .daemonSet:
-            selectDaemonSet(state.daemonSets.first(where: { $0.name == checkpoint.selectedDaemonSetName }), trackHistory: false)
+            selectDaemonSet(state.daemonSets.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .job:
-            selectJob(state.jobs.first(where: { $0.name == checkpoint.selectedJobName }), trackHistory: false)
+            selectJob(state.jobs.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .cronJob:
-            selectCronJob(state.cronJobs.first(where: { $0.name == checkpoint.selectedCronJobName }), trackHistory: false)
+            selectCronJob(state.cronJobs.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .replicaSet:
-            selectReplicaSet(state.replicaSets.first(where: { $0.name == checkpoint.selectedReplicaSetName }), trackHistory: false)
+            selectReplicaSet(state.replicaSets.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .ingress:
-            selectIngress(state.ingresses.first(where: { $0.name == checkpoint.selectedIngressName }), trackHistory: false)
+            selectIngress(state.ingresses.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .endpoint:
-            selectEndpoint(state.endpoints.first(where: { $0.name == checkpoint.selectedEndpointName }), trackHistory: false)
+            selectEndpoint(state.endpoints.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .configMap:
-            selectConfigMap(state.configMaps.first(where: { $0.name == checkpoint.selectedConfigMapName }), trackHistory: false)
+            selectConfigMap(state.configMaps.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .secret:
-            selectSecret(state.secrets.first(where: { $0.name == checkpoint.selectedSecretName }), trackHistory: false)
+            selectSecret(state.secrets.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .node:
-            selectNode(state.nodes.first(where: { $0.name == checkpoint.selectedNodeName }), trackHistory: false)
+            selectNode(state.nodes.first(where: { $0.name == checkpoint.selection }), trackHistory: false)
         case .persistentVolumeClaim:
             selectPersistentVolumeClaim(
-                state.persistentVolumeClaims.first(where: { $0.name == checkpoint.selectedPersistentVolumeClaimName }),
+                state.persistentVolumeClaims.first(where: { $0.name == checkpoint.selection }),
                 trackHistory: false
             )
         case .persistentVolume:
             selectPersistentVolume(
-                state.persistentVolumes.first(where: { $0.name == checkpoint.selectedPersistentVolumeName }),
+                state.persistentVolumes.first(where: { $0.name == checkpoint.selection }),
                 trackHistory: false
             )
         case .storageClass:
             selectStorageClass(
-                state.storageClasses.first(where: { $0.name == checkpoint.selectedStorageClassName }),
+                state.storageClasses.first(where: { $0.name == checkpoint.selection }),
                 trackHistory: false
             )
         case .horizontalPodAutoscaler:
             selectHorizontalPodAutoscaler(
-                state.horizontalPodAutoscalers.first(where: { $0.name == checkpoint.selectedHorizontalPodAutoscalerName }),
+                state.horizontalPodAutoscalers.first(where: { $0.name == checkpoint.selection }),
                 trackHistory: false
             )
         case .networkPolicy:
             selectNetworkPolicy(
-                state.networkPolicies.first(where: { $0.name == checkpoint.selectedNetworkPolicyName }),
+                state.networkPolicies.first(where: { $0.name == checkpoint.selection }),
                 trackHistory: false
             )
         case .event:
-            selectEvent(state.events.first(where: { $0.id == checkpoint.selectedEventID }), trackHistory: false)
+            selectEvent(state.events.first(where: { $0.id == checkpoint.selection }), trackHistory: false)
         case .serviceAccount, .role, .roleBinding, .clusterRole, .clusterRoleBinding:
             let lists = state.serviceAccounts + state.rbacRoles + state.rbacRoleBindings + state.rbacClusterRoles + state.rbacClusterRoleBindings
-            let match = lists.first(where: { $0.id == checkpoint.selectedRBACResourceID })
+            let match = lists.first(where: { $0.id == checkpoint.selection })
             selectRBACResource(match, trackHistory: false)
         }
     }
@@ -797,5 +928,6 @@ extension RuneAppViewModel {
     private func updateNavigationAvailability() {
         canNavigateBack = navigationIndex > 0
         canNavigateForward = navigationIndex >= 0 && navigationIndex < navigationHistory.count - 1
+        if UserDefaults.standard.runeRememberNavigationHistory { scheduleLastAppStatePersistence() }
     }
 }

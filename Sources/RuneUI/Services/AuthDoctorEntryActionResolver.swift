@@ -45,6 +45,11 @@ public enum AuthDoctorEntryActionResolver {
 
     public static func resolve(check: RuneHealthCheck, hasPodTarget: Bool) -> AuthDoctorEntryResolution? {
         switch check.id {
+        case "health-versions", "health-node-images":
+            return .init(
+                title: text(.nodes), systemImage: "server.rack", help: text(.paletteHelpNodes),
+                destination: .resource(section: .storage, kind: .node)
+            )
         case "pod-list", "rbac-pods-list":
             return .init(
                 title: openPodsTitle,
@@ -382,6 +387,8 @@ public enum AuthDoctorEntryActionResolver {
     public static func documentationURL(for check: RuneHealthCheck) -> URL? {
         let path: String
         switch check.id {
+        case "health-aks-operation", "health-aks-pools", "health-aks-unavailable":
+            path = "https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/availability-performance/cluster-node-virtual-machine-failed-state"
         case "kubeconfig", "kubeconfig-files", "contexts", "selected-context", "context-namespace", "auth-provider-profile":
             path = "https://kubernetes.io/docs/tasks/access-application-cluster/configure-access-multiple-clusters/"
         case let id where execAuthDocumentationCheckIDs.contains(id):

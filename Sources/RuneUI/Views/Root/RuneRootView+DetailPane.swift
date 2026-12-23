@@ -67,7 +67,7 @@ extension RuneRootView {
             ZStack(alignment: .leading) {
                 RuneGlassPaneSurface(role: .inspector)
                 RuneGlassPaneBorder(role: .inspector)
-                RuneRootLayoutProbe(kind: .detail, generation: layoutGeneration)
+                layoutProbe(.detail)
                 RuneInspectorDocumentAnchor()
                 paneFocusOutline(isFocused: keyboardPaneFocus == .detail)
             }
@@ -544,6 +544,24 @@ extension RuneRootView {
             inspectorInfoRow(appString(.helmAppVersion), value: release.appVersion)
             inspectorInfoRow(appString(.revision), value: String(release.revision))
             inspectorInfoRow(appString(.helmUpdated), value: release.updated)
+            if let first = release.firstDeployed, !first.isEmpty {
+                inspectorInfoRow(appString(.helmFirstDeployed), value: first)
+            }
+            if let type = release.chartType, !type.isEmpty {
+                inspectorInfoRow(appString(.resourceType), value: type)
+            }
+            if let api = release.chartAPIVersion, !api.isEmpty {
+                inspectorInfoRow(appString(.helmChartAPIVersion), value: api)
+            }
+            if let count = release.hookCount {
+                inspectorInfoRow(appString(.helmHooks), value: String(count))
+            }
+            if let current = viewModel.state.helmHistory.first(where: { $0.revision == release.revision }) {
+                inspectorInfoRow(appString(.revisions), value: String(viewModel.state.helmHistory.count))
+                if !current.description.isEmpty {
+                    inspectorInfoRow(appString(.inspectorMessage), value: current.description)
+                }
+            }
         }
     }
 

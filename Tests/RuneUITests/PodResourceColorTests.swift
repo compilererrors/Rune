@@ -28,17 +28,11 @@ final class PodResourceColorTests: XCTestCase {
     ]
 
     func testTheCellSaysHowMuchOfTheLimit() {
-        let text = { (pod: PodSummary) in PodResourceText.cell(amount: pod.memoryUsage, share: pod.memoryShare).replacingOccurrences(of: "\u{00A0}", with: " ") }
-        XCTAssertEqual(text(pods[1]), "96Mi   75%")
-        XCTAssertEqual(text(pods[3]), "300Mi", "no limit: the amount alone")
-        // A right-aligned label drops trailing spaces, so the cell keeps that room.
-        XCTAssertEqual(PodResourceText.trailingRoom(amount: "96Mi", share: pods[1].memoryShare, showsShare: true), 1)
-        XCTAssertEqual(PodResourceText.trailingRoom(amount: "300Mi", share: nil, showsShare: true), 7)
-        XCTAssertEqual(PodResourceText.trailingRoom(amount: "300Mi", share: nil, showsShare: false), 0)
-        XCTAssertEqual(PodResourceText.cell(amount: "96Mi", share: pods[1].memoryShare, showsShare: false), "96Mi")
-        XCTAssertEqual(PodResourceText.cell(amount: nil, share: nil), "—")
+        XCTAssertEqual(PodResourceText.percentage(amount: "96Mi", share: pods[1].memoryShare), "75%")
+        XCTAssertEqual(PodResourceText.percentage(amount: "300Mi", share: pods[3].memoryShare), "—")
+        XCTAssertEqual(PodResourceText.percentage(amount: nil, share: pods[1].memoryShare), "—")
         let requested = PodResourceShare(container: "app", used: 96 << 20, allowed: 64 << 20, isOfLimit: false)
-        XCTAssertTrue(PodResourceText.cell(amount: "96Mi", share: requested).hasSuffix("150%*"))
+        XCTAssertEqual(PodResourceText.percentage(amount: "96Mi", share: requested), "150%*")
         XCTAssertEqual(
             PodResourceText.explanation(of: pods[1].memoryShare, amount: ResourceAmountText.memory, language: .english),
             "75% of the limit: 96Mi of 128Mi (app)"

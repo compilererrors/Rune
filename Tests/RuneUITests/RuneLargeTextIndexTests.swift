@@ -14,6 +14,46 @@ final class RuneLargeTextIndexTests: XCTestCase {
         XCTAssertEqual(index.line(number: 4)?.text, "")
     }
 
+    func testChunkBoundariesPreserveFoundationLineRangesAndUTF16Widths() {
+        let prefix = String(repeating: "x", count: 16_383)
+        let samples = [
+            "", "\r", "\n\r\n", "a\r\nb\nc\rd", "a\u{85}b\u{2028}c\u{2029}",
+            "\u{0b}b\u{0c}a\u{0}\n", "A😀\r\nä\u{0301}\n",
+            prefix + "\r\nend", prefix + "😀\n\n", prefix + "\r\r\n", prefix + "\n"
+        ]
+        for text in samples {
+            let string = text as NSString
+            var starts: [Int] = []
+            var ends: [Int] = []
+            var location = 0
+            while location < string.length {
+                let range = string.lineRange(for: NSRange(location: location, length: 0))
+                starts.append(location)
+                location = NSMaxRange(range)
+                var end = location
+                if string.character(at: end - 1) == 10 { end -= 1 }
+                if end > range.location, string.character(at: end - 1) == 13 { end -= 1 }
+                ends.append(end)
+                if location == string.length, end < location {
+                    starts.append(location)
+                    ends.append(location)
+                }
+            }
+            let index = RuneLargeTextIndex(text: text)
+            XCTAssertEqual(index.lineStartUTF16Offsets, starts)
+            XCTAssertEqual(index.lineContentEndUTF16Offsets, ends)
+            XCTAssertEqual(index.longestLineUTF16Length, zip(ends, starts).map { $0 - $1 }.max() ?? 0)
+        }
+    }
+
+    func testIndexCanCancelInsideASingleLongLine() {
+        var checks = 0
+        XCTAssertThrowsError(try RuneLargeTextIndex(text: String(repeating: "x", count: 200_000)) {
+            checks += 1
+            if checks == 6 { throw CancellationError() }
+        })
+    }
+
     func testANSIFormattingAndMixedLineEndingsKeepSearchRangesOnVisibleLines() {
         let raw = "\u{1B}[31merror one\u{1B}[0m\r\nok\rother error\n"
         let result = ResourceLogSearchResult.makeForInspector(text: raw, query: "error")

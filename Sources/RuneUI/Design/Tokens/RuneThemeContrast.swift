@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import RuneSharedCore
 
 /// WCAG relative luminance in linear sRGB, including alpha compositing.
 enum RuneThemeContrast {
@@ -204,10 +205,28 @@ enum RuneThemeContrast {
         }
         let accent = adjusted(RGB(NSColor(source.accent)), backgrounds: surfaces,
                               minimum: textMinimum, tintOpacity: 0.24)
-        let success = semantic(source.success)
-        let warning = semantic(source.warning)
-        let danger = semantic(source.danger)
-        let info = semantic(source.info)
+        // Imported themes can assign the same token to multiple severities.
+        // Compare after contrast correction, including the actual document tint.
+        var success = semantic(source.success)
+        var warning = semantic(source.warning)
+        var danger = semantic(source.danger)
+        var info = semantic(source.info)
+        func distance(_ a: RGB, _ b: RGB) -> Double {
+            max(abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b))
+        }
+        let editor = surfaces[5]
+        let roles = [success, warning, danger, info].map { $0.over(editor) }
+        let collision = roles.indices.contains { i in
+            roles.prefix(i).contains { distance($0, roles[i]) < 0.18 }
+        }
+        if collision || distance(warning.over(editor, opacity: RuneLogLevelTint.warningOpacity),
+                                 danger.over(editor, opacity: RuneLogLevelTint.errorOpacity)) < 0.06 {
+            let dark = scheme == .dark
+            success = semantic(.runeHex(dark ? "#42e399" : "#007443"))
+            warning = semantic(.runeHex(dark ? "#ffdc45" : "#936400"))
+            danger = semantic(.runeHex(dark ? "#ff5077" : "#bd0032"))
+            info = semantic(.runeHex(dark ? "#52caff" : "#005fc5"))
+        }
         let textSurfaces = surfaces + surfaces.flatMap { background in
             [accent.over(background, opacity: 0.24), ink.over(background, opacity: 0.14)]
                 + [success, warning, danger, info].map { $0.over(background, opacity: 0.16) }

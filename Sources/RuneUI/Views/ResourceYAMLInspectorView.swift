@@ -375,6 +375,7 @@ struct ResourceYAMLEditorSheetView: View {
     let canDryRun: Bool
     let isRunningDryRun: Bool
     let dryRunStatus: String?
+    var dryRunSummary: String? = nil
     let onApply: () -> Void
     let onDryRun: () -> Void
     let onReapplySnapshot: () -> Void
@@ -527,6 +528,13 @@ struct ResourceYAMLEditorSheetView: View {
             }
             .layoutPriority(1)
 
+            if let dryRunSummary {
+                Text(verbatim: dryRunSummary)
+                    .runeText(.micro)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("resource-yaml-dry-run-summary")
+            }
             Text(t(.yamlDryRunNote))
                 .runeText(.micro)
                 .foregroundStyle(.runeSecondary)

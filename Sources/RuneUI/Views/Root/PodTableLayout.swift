@@ -13,8 +13,9 @@ enum PodTableLayout {
     static let nameColumnMinimumWidth: CGFloat = 104
     static let nameColumnMaximumWidth: CGFloat = 820
     static let nameColumnResizeHandleWidth: CGFloat = 14
-    static let cpuWidth: CGFloat = 104
-    static let memoryWidth: CGFloat = 112
+    static let cpuWidth: CGFloat = 70
+    static let memoryWidth: CGFloat = 80
+    static let shareWidth: CGFloat = 76
     static let restartsWidth: CGFloat = 100
     static let ageWidth: CGFloat = 74
     static let statusTextWidth: CGFloat = 94

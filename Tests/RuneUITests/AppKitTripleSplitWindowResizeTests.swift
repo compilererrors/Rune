@@ -97,6 +97,41 @@ final class AppKitTripleSplitWindowResizeTests: XCTestCase {
         XCTAssertEqual(split.arrangedSubviews[2].frame.width, 520, accuracy: 1.5)
     }
 
+    func testEveryWindowResizeStepKeepsSidePanesSteadyWhenThereIsRoom() async throws {
+        let model = Model(sidebarWidth: 280, detailWidth: 520)
+        let (window, split) = try await mount(model, width: 1500)
+        defer { RuneTestWindow.close(window) }
+        let panes = split.arrangedSubviews
+        for step in 1...40 {
+            let distance = CGFloat(min(step, 40 - step))
+            window.setContentSize(NSSize(width: 1500 - distance * 10, height: 800 - distance * 4))
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(panes[0].frame.width, 280, accuracy: 1.5)
+            XCTAssertEqual(panes[2].frame.width, 520, accuracy: 1.5)
+            XCTAssertEqual(panes[1].frame.width, split.bounds.width - 800 - 2 * split.dividerThickness, accuracy: 2)
+            XCTAssertEqual(panes[1].frame.height, split.bounds.height, accuracy: 1)
+        }
+        try await settle(window)
+        XCTAssertTrue(model.reportedSidebarWidths.isEmpty)
+        XCTAssertTrue(model.reportedDetailWidths.isEmpty)
+    }
+
+    func testSidebarDragInASmallWindowDoesNotSaveTheClampedInspectorWidth() async throws {
+        let model = Model(sidebarWidth: 280, detailWidth: 520)
+        let (window, split) = try await mount(model, width: RuneWindowLayoutDefaults.minimumWidth)
+        defer { RuneTestWindow.close(window) }
+        XCTAssertLessThan(split.arrangedSubviews[2].frame.width, 520)
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { true }
+        split.setPosition(250, ofDividerAt: 0)
+        AppKitTripleSplitView.Controller.isPrimaryMouseButtonDown = { false }
+        try await settle(window)
+        window.setContentSize(NSSize(width: 1500, height: 800))
+        try await settle(window)
+        XCTAssertEqual(model.sidebarWidth, 250, accuracy: 1.5)
+        XCTAssertEqual(model.detailWidth, 520, accuracy: 1.5)
+        XCTAssertEqual(split.arrangedSubviews[2].frame.width, 520, accuracy: 1.5)
+    }
+
     func testDraggingADividerStillSavesItsWidth() async throws {
         let model = Model(sidebarWidth: 280, detailWidth: 520)
         let (window, split) = try await mount(model, width: 1500)

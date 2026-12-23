@@ -156,7 +156,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
             selectedPod: pod,
             availablePods: [pod],
             canApplyMutations: true,
-            transcriptHeight: 220,
+            viewport: TerminalWorkspaceViewport(),
+            transcriptHeight: { _ in 220 },
             selectedShellPodID: .constant(pod.id),
             terminalInput: .constant(""),
             onStartSession: { _, _ in },
@@ -243,7 +244,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                 selectedPod: pod,
                 availablePods: [pod],
                 canApplyMutations: true,
-                transcriptHeight: 260,
+                viewport: TerminalWorkspaceViewport(),
+                transcriptHeight: { _ in 260 },
                 selectedShellPodID: .constant(pod.id),
                 terminalInput: Binding(
                     get: { terminalInput },
@@ -338,7 +340,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                 selectedPod: pod,
                 availablePods: [pod],
                 canApplyMutations: true,
-                transcriptHeight: 260,
+                viewport: TerminalWorkspaceViewport(),
+                transcriptHeight: { _ in 260 },
                 selectedShellPodID: .constant(pod.id),
                 terminalInput: Binding(
                     get: { terminalInput },
@@ -429,7 +432,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
                 selectedPod: pod,
                 availablePods: [pod],
                 canApplyMutations: true,
-                transcriptHeight: 260,
+                viewport: TerminalWorkspaceViewport(),
+                transcriptHeight: { _ in 260 },
                 selectedShellPodID: .constant(pod.id),
                 terminalInput: .constant(""),
                 onStartSession: { _, _ in },
@@ -2667,7 +2671,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(appKitPodTableSource.contains("override func setBoundsSize(_ newSize: NSSize)"))
         XCTAssertTrue(appKitPodTableSource.contains("override func viewWillStartLiveResize()"))
         XCTAssertTrue(appKitPodTableSource.contains("override func viewDidEndLiveResize()"))
-        XCTAssertTrue(appKitPodTableSource.contains("private var isSendingVisibleWidthChange = false"))
+        XCTAssertTrue(appKitPodTableSource.contains("fileprivate private(set) var isSendingVisibleWidthChange = false"))
+        XCTAssertTrue(appKitPodTableSource.contains("guard !isSendingVisibleWidthChange else { return }"))
         XCTAssertTrue(appKitPodTableSource.contains("private enum RuneAppKitResourceTableHost"))
         XCTAssertEqual(appKitPodTableSource.components(separatedBy: "RuneAppKitResourceTableHost.make(").count - 1, 7)
         XCTAssertEqual(appKitPodTableSource.components(separatedBy: "let scrollView = RuneAppKitResourceListScrollView()").count - 1, 1)
@@ -2710,8 +2715,9 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(layout.contains("min(nameColumnMaximumWidth, max(nameColumnMinimumWidth, pixelAlignedWidth))"))
         XCTAssertTrue(layout.contains("nameColumnDefaultWidth: CGFloat = 260"))
         XCTAssertTrue(layout.contains("nameColumnMinimumWidth: CGFloat = 104"))
-        XCTAssertTrue(layout.contains("cpuWidth: CGFloat = 104"))
-        XCTAssertTrue(layout.contains("memoryWidth: CGFloat = 112"))
+        XCTAssertTrue(layout.contains("cpuWidth: CGFloat = 70"))
+        XCTAssertTrue(layout.contains("memoryWidth: CGFloat = 80"))
+        XCTAssertTrue(layout.contains("shareWidth: CGFloat = 76"))
         XCTAssertTrue(layout.contains("restartsWidth: CGFloat = 100"))
         XCTAssertTrue(layout.contains("ageWidth: CGFloat = 74"))
         XCTAssertTrue(layout.contains("statusTextWidth: CGFloat = 94"))
@@ -3567,7 +3573,8 @@ final class RuneSidebarChromeContractTests: XCTestCase {
         XCTAssertTrue(authDoctorBlock.contains("execCredentialCacheDiagnostic"))
         XCTAssertTrue(authDoctorBlock.contains("AuthDoctorExecAuthCacheProjector.check"))
         XCTAssertTrue(authDoctorBlock.contains("AuthDoctorRBACPreflightTarget.emptyViewTargets"))
-        XCTAssertTrue(authDoctorBlock.contains("listPods"))
+        XCTAssertTrue(authDoctorBlock.contains("listPodStatuses("))
+        XCTAssertFalse(authDoctorBlock.contains("listPods("), "The access probe does not need usage metrics")
         XCTAssertTrue(authDoctorBlock.contains("podLogs"))
         XCTAssertFalse(authDoctorBlock.contains("applyYAML"))
         XCTAssertFalse(authDoctorBlock.contains("delete"))

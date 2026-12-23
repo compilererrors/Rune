@@ -82,6 +82,7 @@ fast_kpi_filters=(
   "ScrollBarsAlwaysShownTests/testDraggingTheScrollBarOfALongLogKPI"
   "ScrollBarsAlwaysShownTests/testClickingInTheScrollBarOfALongLogKPI"
   "ResourceColumnVisibilityTests/testHidingAndShowingColumnsOfALongListKPI"
+  "ResourceColumnVisibilityTests/testContentFitOfFiveThousandPodsKPI"
   "ScrollBarsAlwaysShownTests/testALongShellStaysAtItsNewestLine"
   "ScrollBarsAlwaysShownTests/testARefreshedListNeitherMovesNorFlickers"
   "LogFollowScrollTests/testNoFrameOfAFollowedLogFlickersOrJumps"

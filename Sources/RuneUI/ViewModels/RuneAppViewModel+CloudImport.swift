@@ -243,7 +243,7 @@ extension RuneAppViewModel {
             let importer = nativeCloudClusterImporter
             beginNativeCloudClusterImport(
                 provider: .aks,
-                credential: .aks(clientSecret: clientSecret)
+                credential: .aks(clientSecret: clientSecret, cluster: request)
             ) {
                 try await importer.importAKS(request, clientSecret: clientSecret)
             }
@@ -590,6 +590,7 @@ extension RuneAppViewModel {
                     displayName: "Azure AKS"
                 )
                 profileWasSaved = true
+                self.invalidateChecksAfterCredentialChange(request)
                 self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthVerifyingStatus, ["provider": "Azure"])
                 try await self.reloadContexts()
                 self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthConnectedStatus, ["provider": "Azure"])
@@ -770,12 +771,19 @@ extension RuneAppViewModel {
             defer { self.isConnectingNativeKubernetesAuth = false }
             do {
                 try await self.nativeAuthConfigurator.removeProfile(for: request.bindingID)
+                self.invalidateChecksAfterCredentialChange(request)
                 self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthDisconnectedStatus)
             } catch {
                 self.nativeKubernetesAuthStatus = RuneLanguage.current.text(.nativeAuthDisconnectFailedStatus)
                 self.state.setError(error)
             }
         }
+    }
+
+    private func invalidateChecksAfterCredentialChange(_ request: KubernetesNativeCredentialRequest) {
+        guard state.selectedContext?.name == request.contextName else { return }
+        invalidateClusterHealth()
+        invalidateAuthDoctorRunForScopeChange()
     }
 
     public func clearNativeKubernetesAuthStatus() {

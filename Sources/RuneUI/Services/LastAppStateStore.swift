@@ -1,12 +1,97 @@
 import Foundation
 
+/// A bounded list of destinations. The source identity includes the context
+/// and cluster. Only presentation and selection identifiers belong here.
+struct RememberedScopeView: Codable, Equatable, Sendable {
+    static let limit = 32
+    let sourceScopeID: String
+    let namespace: String
+    let sectionID: String
+    let workloadKindID: String
+    var resourceID: String?
+    let resourceKind: String?
+    let resourceName: String?
+    let resourceNamespace: String?
+    let inspectorState: SavedWorkspaceInspectorState?
+    let isHelmAllNamespaces: Bool?
+    let operatorResourceFocusID: String?
+
+    init?(_ snapshot: LastAppStateSnapshot) {
+        guard let sourceScopeID = snapshot.sourceScopeID, let namespace = snapshot.namespace,
+              let sectionID = snapshot.sectionID, let workloadKindID = snapshot.workloadKindID else { return nil }
+        self.sourceScopeID = sourceScopeID
+        self.namespace = namespace
+        self.sectionID = sectionID
+        self.workloadKindID = workloadKindID
+        resourceID = snapshot.resourceID
+        resourceKind = snapshot.resourceKind
+        resourceName = snapshot.resourceName
+        resourceNamespace = snapshot.resourceNamespace
+        inspectorState = snapshot.inspectorState
+        isHelmAllNamespaces = snapshot.isHelmAllNamespaces
+        operatorResourceFocusID = snapshot.operatorResourceFocusID
+    }
+
+    func snapshot(contextName: String) -> LastAppStateSnapshot {
+        LastAppStateSnapshot(
+            sourceScopeID: sourceScopeID, contextName: contextName, namespace: namespace,
+            sectionID: sectionID, workloadKindID: workloadKindID, resourceID: resourceID,
+            resourceKind: resourceKind, resourceName: resourceName, resourceNamespace: resourceNamespace,
+            isHelmAllNamespaces: isHelmAllNamespaces, operatorResourceFocusID: operatorResourceFocusID,
+            inspectorState: inspectorState
+        )
+    }
+}
+
+/// The current view is supplied by the session itself. Store only its neighbours.
+struct SavedNavigationHistory: Codable, Equatable, Sendable {
+    struct Destination: Codable, Equatable, Sendable {
+        let sourceScopeID: String
+        let contextName: String
+        let namespace: String
+        let sectionID: String
+        let workloadKindID: String
+        let selection: String?
+        let isHelmAllNamespaces: Bool?
+
+        init?(_ checkpoint: NavigationCheckpoint) {
+            guard checkpoint.canPersist, let source = checkpoint.sourceScopeID, let context = checkpoint.contextName,
+                  !checkpoint.namespace.isEmpty else { return nil }
+            sourceScopeID = source
+            contextName = context
+            namespace = checkpoint.namespace
+            sectionID = checkpoint.section.rawValue
+            workloadKindID = checkpoint.workloadKind.rawValue
+            isHelmAllNamespaces = checkpoint.isHelmAllNamespaces
+            // Legacy event IDs may embed a message. Never persist one in history.
+            selection = checkpoint.section == .events || checkpoint.workloadKind == .event
+                ? nil : checkpoint.selection
+        }
+    }
+
+    static let limit = 50
+    let back: [Destination]
+    let forward: [Destination]
+
+    init?(checkpoints: [NavigationCheckpoint], index: Int) {
+        guard checkpoints.indices.contains(index) else { return nil }
+        let remaining = checkpoints.count - index - 1
+        let backCount = min(index, max(Self.limit / 2, Self.limit - remaining))
+        back = checkpoints[..<index].suffix(backCount).compactMap(Destination.init)
+        forward = checkpoints.dropFirst(index + 1).prefix(Self.limit - backCount).compactMap(Destination.init)
+        if back.isEmpty && forward.isEmpty { return nil }
+    }
+}
+
 public struct LastAppStateSnapshot: Codable, Equatable, Sendable {
+    var navigation: SavedNavigationHistory?
+    var previousViews: [RememberedScopeView]?
     public let sourceScopeID: String?
     public let contextName: String?
     public let namespace: String?
     public let sectionID: String?
     public let workloadKindID: String?
-    public let resourceID: String?
+    public fileprivate(set) var resourceID: String?
     public let resourceKind: String?
     public let resourceName: String?
     public let resourceNamespace: String?
@@ -67,7 +152,7 @@ public struct LastAppStateSnapshot: Codable, Equatable, Sendable {
         self.namespace = Self.normalized(namespace)
         self.sectionID = Self.normalized(sectionID)
         self.workloadKindID = Self.normalized(workloadKindID)
-        self.resourceID = Self.normalized(resourceID)
+        self.resourceID = Self.normalized(resourceID).flatMap { $0.hasPrefix("event-fallback|") ? nil : $0 }
         self.resourceKind = Self.normalized(resourceKind)
         self.resourceName = Self.normalized(resourceName)
         self.resourceNamespace = Self.normalized(resourceNamespace)
@@ -141,7 +226,16 @@ public final class JSONLastAppStateStore: LastAppStateStoring {
               let document = try? decoder.decode(Document.self, from: data),
               document.schemaVersion == Self.currentSchemaVersion
         else { return nil }
-        return document.snapshot
+        // Legacy event IDs included the message. Scrub old snapshots on the first read.
+        var snapshot = document.snapshot
+        if snapshot.resourceID?.hasPrefix("event-fallback|") == true { snapshot.resourceID = nil }
+        if let views = snapshot.previousViews {
+            for index in views.indices where views[index].resourceID?.hasPrefix("event-fallback|") == true {
+                snapshot.previousViews?[index].resourceID = nil
+            }
+        }
+        if snapshot != document.snapshot { saveLastAppState(snapshot) }
+        return snapshot
     }
 
     public func saveLastAppState(_ snapshot: LastAppStateSnapshot) {

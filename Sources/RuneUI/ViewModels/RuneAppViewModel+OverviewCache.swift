@@ -583,6 +583,7 @@ extension RuneAppViewModel {
 
     func handleCachesCleared() {
         diagnostics.log("cache clear requested from settings")
+        invalidateClusterHealth()
         overviewPrefetchTask?.cancel()
         invalidateContextOverviewPrefetch()
         scheduledRefreshTask?.cancel()

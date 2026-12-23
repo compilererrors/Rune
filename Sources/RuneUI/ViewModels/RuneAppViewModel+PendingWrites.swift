@@ -27,6 +27,7 @@ extension RuneAppViewModel {
         var message = pendingWriteAction.message(preview: pendingApplyPreview)
         if let pendingWriteDryRunStatus, !pendingWriteDryRunStatus.isEmpty {
             message += "\n\n\(language.text(.writeConfirmServerDryRunHeading))\n\(pendingWriteDryRunStatus)"
+            if let pendingWriteDryRunSummary { message += "\n" + pendingWriteDryRunSummary }
         }
         if let pendingRollbackPlan, !pendingRollbackPlan.isEmpty {
             message += "\n\n\(language.text(.writeConfirmRollbackPlanHeading))\n\(pendingRollbackPlan)"
@@ -220,7 +221,7 @@ extension RuneAppViewModel {
         resourceYAMLDryRunTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let issues = try await self.kubeClient.validateResourceYAML(
+                let (issues, summary) = try await self.kubeClient.checkResourceYAML(
                     from: sources,
                     context: context,
                     namespace: namespace,
@@ -250,6 +251,7 @@ extension RuneAppViewModel {
                         status: RuneLanguage.current.text(.yamlDryRunCouldNotComplete, ["message": firstTransportIssue.message])
                     )
                 } else {
+                    self.resourceYAMLDryRunSummary = summary
                     self.finishResourceYAMLDryRun(
                         requestID,
                         status: RuneLanguage.current.text(.yamlDryRunPassed)
@@ -951,7 +953,7 @@ extension RuneAppViewModel {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let issues = try await self.kubeClient.validateResourceYAML(
+                let (issues, summary) = try await self.kubeClient.checkResourceYAML(
                     from: scope.kubeConfigSources,
                     context: scope.context,
                     namespace: scope.namespace,
@@ -959,7 +961,7 @@ extension RuneAppViewModel {
                 )
                 guard self.pendingWriteAction == action,
                       self.pendingWriteScopeSnapshot?.id == scope.id else { return }
-                let errors = issues.filter { $0.severity == .error }
+                let errors = issues.filter { $0.severity == .error && $0.source != .transport }
                 let transportIssues = issues.filter { $0.source == .transport }
                 if !errors.isEmpty {
                     let localIssues = YAMLLanguageService.analyze(yaml).validationIssues
@@ -976,6 +978,7 @@ extension RuneAppViewModel {
                         ["message": transportIssues.map(\.message).joined(separator: " ")]
                     )
                 } else {
+                    self.pendingWriteDryRunSummary = summary
                     self.pendingWriteDryRunStatus = RuneLanguage.current.text(.writeDryRunPassed)
                 }
             } catch {

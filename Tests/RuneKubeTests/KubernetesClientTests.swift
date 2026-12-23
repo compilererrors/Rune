@@ -1822,6 +1822,36 @@ final class KubernetesClientTests: XCTestCase {
         XCTAssertEqual(forwardMetadata, emptyRegistryMetadata)
     }
 
+    func testDryRunSummarizesOnlySafeFieldsForTheRequestedObject() throws {
+        let deployment = """
+        kind: Deployment
+        apiVersion: apps/v1
+        metadata: {name: sample, namespace: example, resourceVersion: "7"}
+        spec: {replicas: 3}
+        """
+        let identity = try KubernetesManifestIdentity.parse(yaml: deployment, defaultNamespace: "example")
+        let response = RESTResponse(body: deployment, contentType: "application/yaml", statusCode: 201, hasWarning: true)
+        let preview = KubernetesRESTClient.previewSummary(for: identity, response: response)
+        XCTAssertTrue(preview.contains("PUT example/Deployment/sample"))
+        XCTAssertTrue(preview.contains("HTTP 201"))
+        XCTAssertTrue(preview.contains("spec.replicas=3"))
+        XCTAssertTrue(preview.contains("Warning"))
+        let other = deployment.replacingOccurrences(of: "sample", with: "different")
+        let wrong = RESTResponse(body: other, contentType: "application/yaml")
+        XCTAssertFalse(KubernetesRESTClient.previewSummary(for: identity, response: wrong).contains("replicas"))
+        let secret = """
+        kind: Secret
+        apiVersion: v1
+        metadata: {name: sample}
+        data: {example: synthetic}
+        """
+        let secretIdentity = try KubernetesManifestIdentity.parse(yaml: secret, defaultNamespace: "example")
+        let safe = KubernetesRESTClient.previewSummary(
+            for: secretIdentity, response: RESTResponse(body: secret, contentType: "application/yaml")
+        )
+        XCTAssertEqual(safe, "PATCH example/Secret/sample · dryRun=All · HTTP 200")
+    }
+
     func testServerSideApplyYAMLOmitsManagedFieldsFromFetchedManifest() throws {
         let yaml = """
         apiVersion: v1

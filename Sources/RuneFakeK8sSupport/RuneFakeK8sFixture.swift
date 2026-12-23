@@ -17,6 +17,7 @@ public struct RuneFakeK8sFixture: Sendable {
     /// several clusters ("/k8s/clusters/c-sample"). Requests outside it are
     /// answered with 404; the kubeconfig's server URL ends with it.
     public var serverPathPrefix = ""
+    public var serverVersion = "v1.30.0-fake"
     /// Pod name to the log reads of it that are refused with 403, counted
     /// from 1: a log that can be read, then cannot, then can again.
     public var podLogReadsThatFail: [String: Set<Int>] = [:]

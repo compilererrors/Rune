@@ -203,7 +203,15 @@ extension RuneRootView {
             let ordered = checks.filter { $0.status == .failed }
                 + checks.filter { $0.status == .warning }
                 + checks.filter { $0.status == .running || $0.status == .passed }
-            ForEach(ordered) { check in
+            let health = ordered.filter { $0.id.hasPrefix("health-") }
+            if !health.isEmpty {
+                RuneSectionHeader(interfaceLanguage.text(.healthCluster), systemImage: "heart.text.square")
+                ForEach(health) { check in
+                    authDoctorCheckRow(check)
+                }
+                Divider()
+            }
+            ForEach(ordered.filter { !$0.id.hasPrefix("health-") }) { check in
                 authDoctorCheckRow(check)
             }
         }

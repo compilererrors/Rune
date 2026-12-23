@@ -9,6 +9,7 @@ import RuneStore
 extension RuneAppViewModel {
     /// - Parameter debounced: When `false`, reload runs immediately (⌘R, panel refresh). When `true`, waits briefly to coalesce rapid triggers.
     public func refreshCurrentView(debounced: Bool = true) {
+        if !debounced, state.selectedSection == .overview { refreshClusterHealth() }
         scheduleRefreshCurrentView(forceNamespaceMetadataRefresh: false, debounced: debounced)
     }
 
@@ -198,7 +199,7 @@ extension RuneAppViewModel {
                       self.state.selectedContext != nil,
                       !self.state.isLoading,
                       !self.state.isLoadingResourceDetails else { continue }
-                self.refreshCurrentView(debounced: false)
+                self.scheduleRefreshCurrentView(forceNamespaceMetadataRefresh: false, debounced: false)
             }
         }
     }
@@ -247,7 +248,7 @@ extension RuneAppViewModel {
             liveWatchRefreshInFlight = false
             liveWatchRefreshQueued = false
         }
-        invalidateSnapshotRequest()
+        invalidateSnapshotRequest(preservingPodMetrics: preservingLiveWatch)
         invalidateSpecializedListRequestsReplacedByScheduledSnapshot()
         if context.name != demoContextName {
             applyCachedSnapshot(context: context, namespace: state.selectedNamespace)
@@ -301,11 +302,10 @@ extension RuneAppViewModel {
     }
 
     func clearSpecializedResourceListsForContextChange() {
-        latestHelmDetailsRequestID = UUID()
+        clearHelmReleaseList()
         resourceDetailsTask?.cancel()
         resourceDetailsTask = nil
         latestResourceDetailsRequestID = UUID()
-        state.setHelmReleases([], selectFallback: false)
         state.setOperatorResources([], selectFallback: false)
         operatorResourcePage = 0
     }
@@ -318,6 +318,13 @@ extension RuneAppViewModel {
         operatorResourcePage = 0
 
         guard !state.isHelmAllNamespaces else { return }
+        clearHelmReleaseList()
+    }
+
+    func clearHelmReleaseList() {
+        helmSelectionTask?.cancel()
+        helmSelectionTask = nil
+        helmDetailsOwnerKey = nil
         latestHelmDetailsRequestID = UUID()
         state.setHelmReleases([], selectFallback: false)
     }

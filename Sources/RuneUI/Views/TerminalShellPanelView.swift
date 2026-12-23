@@ -25,7 +25,8 @@ struct TerminalShellPanelView: View {
     let selectedPod: PodSummary?
     let availablePods: [PodSummary]
     let canApplyMutations: Bool
-    let transcriptHeight: CGFloat
+    let viewport: TerminalWorkspaceViewport
+    let transcriptHeight: (CGFloat) -> CGFloat
     @Binding var selectedShellPodID: String
     @Binding var terminalInput: String
     let onStartSession: (PodSummary, String?) -> Void
@@ -257,16 +258,18 @@ struct TerminalShellPanelView: View {
                     }
                 )
             } content: {
-            TerminalLiveTranscriptSurface(
-                transcripts: transcripts,
-                sessionID: session?.id,
-                placeholder: showsConnectPrompt ? "" : transcriptPlaceholder,
-                height: transcriptHeight,
-                fontSize: terminalFontSize,
-                onPasteText: pasteIntoPrompt,
-                onInputSequence: onSendControlSequence,
-                onResizeGrid: reportTerminalResize
-            )
+            TerminalTranscriptViewport(viewport: viewport, resolve: transcriptHeight) { height in
+                TerminalLiveTranscriptSurface(
+                    transcripts: transcripts,
+                    sessionID: session?.id,
+                    placeholder: showsConnectPrompt ? "" : transcriptPlaceholder,
+                    height: height,
+                    fontSize: terminalFontSize,
+                    onPasteText: pasteIntoPrompt,
+                    onInputSequence: onSendControlSequence,
+                    onResizeGrid: reportTerminalResize
+                )
+            }
             .overlay {
                 // An empty tab names its pod; the action itself is in the
                 // console's bottom line, so nothing ever covers the text.
@@ -706,11 +709,19 @@ struct TerminalShellPanelView: View {
 
 }
 
-/// The visible tab's transcript. It observes the transcripts itself, so
-/// shell output updates this view and nothing around it: a flush does not
-/// publish the app state, whose every publish redraws the whole window.
+private struct TerminalTranscriptViewport<Content: View>: View {
+    @ObservedObject var viewport: TerminalWorkspaceViewport
+    let resolve: (CGFloat) -> CGFloat
+    let content: (CGFloat) -> Content
+
+    var body: some View {
+        content(resolve(viewport.height))
+    }
+}
+
+/// Only the mounted output surface subscribes to transcript updates.
 struct TerminalLiveTranscriptSurface: View {
-    @ObservedObject var transcripts: TerminalTranscripts
+    let transcripts: TerminalTranscripts
     let sessionID: String?
     /// Shown while the tab has no text.
     let placeholder: String
@@ -721,15 +732,15 @@ struct TerminalLiveTranscriptSurface: View {
     let onResizeGrid: (Int, Int) -> Void
 
     var body: some View {
-        let text = transcripts.text(forSessionID: sessionID)
         TerminalTranscriptSurface(
-            text: text.isEmpty ? placeholder : text,
+            text: placeholder,
             height: height,
             resetID: "terminal:\(sessionID ?? "empty")",
             fontSize: fontSize,
             onPasteText: onPasteText,
             onInputSequence: onInputSequence,
-            onResizeGrid: onResizeGrid
+            onResizeGrid: onResizeGrid,
+            live: TerminalTranscriptSource(transcripts: transcripts, sessionID: sessionID)
         )
     }
 }

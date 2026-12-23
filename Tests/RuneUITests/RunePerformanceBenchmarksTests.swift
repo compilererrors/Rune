@@ -1171,9 +1171,11 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
 
         let started = ContinuousClock.now
         let index = RuneLargeTextIndex(text: text)
+        let indexTime = started.duration(to: .now)
         let viewport = index.viewport(startLine: 55_000, lineLimit: 80)
         let result = index.search(query: "error")
         let elapsed = started.duration(to: .now)
+        RuneBenchmarkRecord.emit("line_index_60k", samplesSeconds: [seconds(indexTime)])
 
         XCTAssertEqual(index.lineCount, 60_000)
         XCTAssertEqual(viewport.lines.first?.text, "ts=54999 level=info component=worker message=synthetic ok")
@@ -6874,6 +6876,7 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
         let selectedPod = pods[10]
         let activeSession = sessions[10]
         let transcripts = TerminalTranscripts(sessions: sessions)
+        let viewport = TerminalWorkspaceViewport()
 
         measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) {
             for _ in 0..<500 {
@@ -6886,7 +6889,8 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
                     selectedPod: selectedPod,
                     availablePods: pods,
                     canApplyMutations: true,
-                    transcriptHeight: 320,
+                    viewport: viewport,
+                    transcriptHeight: { _ in 320 },
                     selectedShellPodID: .constant(selectedPod.id),
                     terminalInput: .constant(""),
                     onStartSession: { _, _ in },
@@ -6922,7 +6926,8 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
                 selectedPod: selectedPod,
                 availablePods: pods,
                 canApplyMutations: true,
-                transcriptHeight: 320,
+                viewport: viewport,
+                transcriptHeight: { _ in 320 },
                 selectedShellPodID: .constant(selectedPod.id),
                 terminalInput: .constant(""),
                 onStartSession: { _, _ in },
@@ -7165,95 +7170,99 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
                 ]
 
                 for (configurationIndex, configuration) in configurations.enumerated() {
-                    let copyAction = { result.copyCallbackCount += 1 }
-                    let refreshAction = { result.refreshCallbackCount += 1 }
-                    let inspectAction = { result.actionCallbackCount += 1 }
-                    let rootView = RuneInspectorScaffold(
-                        title: "synthetic-resource-with-a-long-name",
-                        copyAccessibilityLabel: "Copy synthetic resource name",
-                        bodyScrollBehavior: configuration.behavior,
-                        onCopy: copyAction,
-                        onRefresh: refreshAction,
-                        info: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Ready")
-                                Text("Synthetic namespace")
-                                    .foregroundStyle(.secondary)
-                            }
-                        },
-                        tabs: {
-                            Picker("Inspector", selection: .constant(0)) {
-                                Text("Overview").tag(0)
-                                Text("YAML").tag(1)
-                                Text("Events").tag(2)
-                            }
-                            .pickerStyle(.segmented)
-                        },
-                        actions: {
-                            Button("Inspect", action: inspectAction)
-                            Button("Open YAML", action: inspectAction)
-                        },
-                        content: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                ForEach(0..<16, id: \.self) { index in
-                                    Text("Synthetic inspector row \(index)")
-                                        .lineLimit(1)
+                    // Include teardown in the timed work. A discarded inspector
+                    // should not keep dozens of previous AppKit hierarchies alive.
+                    autoreleasepool {
+                        let copyAction = { result.copyCallbackCount += 1 }
+                        let refreshAction = { result.refreshCallbackCount += 1 }
+                        let inspectAction = { result.actionCallbackCount += 1 }
+                        let rootView = RuneInspectorScaffold(
+                            title: "synthetic-resource-with-a-long-name",
+                            copyAccessibilityLabel: "Copy synthetic resource name",
+                            bodyScrollBehavior: configuration.behavior,
+                            onCopy: copyAction,
+                            onRefresh: refreshAction,
+                            info: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Ready")
+                                    Text("Synthetic namespace")
+                                        .foregroundStyle(.secondary)
+                                }
+                            },
+                            tabs: {
+                                Picker("Inspector", selection: .constant(0)) {
+                                    Text("Overview").tag(0)
+                                    Text("YAML").tag(1)
+                                    Text("Events").tag(2)
+                                }
+                                .pickerStyle(.segmented)
+                            },
+                            actions: {
+                                Button("Inspect", action: inspectAction)
+                                Button("Open YAML", action: inspectAction)
+                            },
+                            content: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    ForEach(0..<16, id: \.self) { index in
+                                        Text("Synthetic inspector row \(index)")
+                                            .lineLimit(1)
+                                    }
                                 }
                             }
+                        )
+                        let controller = NSHostingController(rootView: rootView)
+                        controller.view.frame = NSRect(
+                            x: 0,
+                            y: 0,
+                            width: configuration.width,
+                            height: 420
+                        )
+                        controller.view.layoutSubtreeIfNeeded()
+
+                        copyAction()
+                        refreshAction()
+                        inspectAction()
+
+                        result.mountCount += 1
+                        result.combinationCounts[configurationIndex] += 1
+                        if configuration.width == 320 {
+                            result.width320Count += 1
+                        } else {
+                            result.width520Count += 1
                         }
-                    )
-                    let controller = NSHostingController(rootView: rootView)
-                    controller.view.frame = NSRect(
-                        x: 0,
-                        y: 0,
-                        width: configuration.width,
-                        height: 420
-                    )
-                    controller.view.layoutSubtreeIfNeeded()
+                        if configuration.behavior == .vertical {
+                            result.verticalCount += 1
+                        } else {
+                            result.selfManagedCount += 1
+                        }
+                        if let previousWidth, previousWidth != configuration.width {
+                            result.widthTransitionCount += 1
+                        }
+                        if let previousBehavior, previousBehavior != configuration.behavior {
+                            result.behaviorTransitionCount += 1
+                        }
+                        previousWidth = configuration.width
+                        previousBehavior = configuration.behavior
 
-                    copyAction()
-                    refreshAction()
-                    inspectAction()
-
-                    result.mountCount += 1
-                    result.combinationCounts[configurationIndex] += 1
-                    if configuration.width == 320 {
-                        result.width320Count += 1
-                    } else {
-                        result.width520Count += 1
+                        let scrollCount = scrollViewCount(in: controller.view)
+                        if configuration.behavior == .vertical {
+                            result.verticalScrollViewCount += scrollCount
+                        } else {
+                            result.selfManagedScrollViewCount += scrollCount
+                        }
+                        let frame = controller.view.frame
+                        let fittingSize = controller.view.fittingSize
+                        if abs(frame.width - configuration.width) > 0.5
+                            || frame.height <= 0
+                            || !fittingSize.width.isFinite
+                            || !fittingSize.height.isFinite {
+                            result.invalidLayoutCount += 1
+                        }
+                        result.layoutChecksum &+= Int(frame.width.rounded())
+                        result.layoutChecksum &+= Int(frame.height.rounded())
+                        result.layoutChecksum &+= scrollCount
+                        result.layoutChecksum &+= Int(fittingSize.height.rounded())
                     }
-                    if configuration.behavior == .vertical {
-                        result.verticalCount += 1
-                    } else {
-                        result.selfManagedCount += 1
-                    }
-                    if let previousWidth, previousWidth != configuration.width {
-                        result.widthTransitionCount += 1
-                    }
-                    if let previousBehavior, previousBehavior != configuration.behavior {
-                        result.behaviorTransitionCount += 1
-                    }
-                    previousWidth = configuration.width
-                    previousBehavior = configuration.behavior
-
-                    let scrollCount = scrollViewCount(in: controller.view)
-                    if configuration.behavior == .vertical {
-                        result.verticalScrollViewCount += scrollCount
-                    } else {
-                        result.selfManagedScrollViewCount += scrollCount
-                    }
-                    let frame = controller.view.frame
-                    let fittingSize = controller.view.fittingSize
-                    if abs(frame.width - configuration.width) > 0.5
-                        || frame.height <= 0
-                        || !fittingSize.width.isFinite
-                        || !fittingSize.height.isFinite {
-                        result.invalidLayoutCount += 1
-                    }
-                    result.layoutChecksum &+= Int(frame.width.rounded())
-                    result.layoutChecksum &+= Int(frame.height.rounded())
-                    result.layoutChecksum &+= scrollCount
-                    result.layoutChecksum &+= Int(fittingSize.height.rounded())
                 }
             }
             return result
@@ -7287,9 +7296,13 @@ final class RunePerformanceBenchmarksTests: XCTestCase {
         }
         XCTAssertEqual(measuredResult, expected)
 
-        let elapsedSeconds = minimumElapsedSeconds(repetitions: 3) {
-            measuredResult = workload()
+        let samples = (0..<3).map { _ in
+            let start = ContinuousClock.now
+            autoreleasepool { measuredResult = workload() }
+            return seconds(start.duration(to: .now))
         }
+        RuneBenchmarkRecord.emit("inspector_alternating_layout_64_mounts", samplesSeconds: samples)
+        let elapsedSeconds = samples.min() ?? .infinity
         XCTAssertEqual(measuredResult, expected)
         #if DEBUG
         let maximumLayoutSeconds = 1.10

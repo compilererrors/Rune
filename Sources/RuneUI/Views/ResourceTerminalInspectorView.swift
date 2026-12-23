@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import RuneCore
 
@@ -57,6 +58,22 @@ struct TerminalShellPodSelectionPolicy {
     }
 }
 
+/// Keep the latest space available to the grip, even when the automatic
+/// shell height is capped and no visible control needs a new layout.
+final class TerminalWorkspaceViewport: ObservableObject {
+    let objectWillChange = ObservableObjectPublisher()
+    @MainActor private(set) var height: CGFloat = 0
+
+    @MainActor
+    func update(_ next: CGFloat, shellHeight: (CGFloat) -> CGFloat) {
+        guard next.isFinite, next >= 0, next != height else { return }
+        if shellHeight(height) != shellHeight(next) {
+            objectWillChange.send()
+        }
+        height = next
+    }
+}
+
 struct ResourceTerminalWorkspaceView: View {
     let session: PodTerminalSession?
     let sessions: [PodTerminalSession]
@@ -112,7 +129,10 @@ struct ResourceTerminalWorkspaceView: View {
     /// every saved setting redraws the whole window, and a drag would save
     /// one per mouse event.
     @State private var draggedShellHeight: CGFloat?
-    @State private var availableHeight: CGFloat = 0
+    // Only the transcript observes height changes. Keep the tabs, toolbar
+    // and pod picker mounted without refreshing them on every resize.
+    @State private var viewport = TerminalWorkspaceViewport()
+    private var availableHeight: CGFloat { viewport.height }
     @Environment(\.runeLanguage) private var language
 
     private var isComposingNewShellTab: Bool {
@@ -199,7 +219,8 @@ struct ResourceTerminalWorkspaceView: View {
                     selectedPod: shellPod,
                     availablePods: availablePods,
                     canApplyMutations: canApplyMutations,
-                    transcriptHeight: shellHeight(availableHeight: availableHeight),
+                    viewport: viewport,
+                    transcriptHeight: shellHeight(availableHeight:),
                     selectedShellPodID: $selectedShellPodID,
                     terminalInput: $terminalInput,
                     onStartSession: startShellSession,
@@ -253,7 +274,7 @@ struct ResourceTerminalWorkspaceView: View {
         .background(Color.clear)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-            if abs(height - availableHeight) >= 0.5 { availableHeight = height }
+            viewport.update(height, shellHeight: shellHeight(availableHeight:))
         }
         .onChange(of: scopedActiveSessionID) { _, newValue in
             if newValue != nil {

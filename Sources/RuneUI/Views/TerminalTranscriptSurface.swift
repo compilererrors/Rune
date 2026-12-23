@@ -1,11 +1,45 @@
 import AppKit
+import Combine
 import SwiftUI
 import RuneCore
 import struct RuneSharedCore.RuneLargeTextIndex
 import enum RuneSharedCore.RuneTextGrowth
 import struct RuneSharedUI.RuneLargeTextSurface
 
+@MainActor
+struct TerminalTranscriptSource {
+    let transcripts: TerminalTranscripts
+    let sessionID: String?
+}
+
+/// Holds only weak references to the mounted surface. A tab change or an
+/// unmounted view falls back to rendering a fresh snapshot through SwiftUI.
+@MainActor
+private final class TerminalOutputTarget {
+    weak var coordinator: TerminalTranscriptTextView.Coordinator?
+    weak var scrollView: NSScrollView?
+    var resetID: String?
+
+    func deliver(_ text: String, for id: String) -> Bool {
+        guard id == resetID, let coordinator, let scrollView, scrollView.window != nil,
+              let view = scrollView.documentView as? NSTextView,
+              coordinator.activeSearchHighlightRange == nil,
+              coordinator.passiveSearchHighlightRanges.isEmpty else { return false }
+        TerminalTranscriptTextView.updateOutput(text, in: view, scrollView: scrollView, coordinator: coordinator)
+        return true
+    }
+}
+
+private struct TerminalOutputSnapshot: Equatable {
+    let text: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        RuneTextGrowth.isSame(lhs.text, rhs.text)
+    }
+}
+
 struct TerminalTranscriptSurface: View {
+    private static let smallTextLimit = 250_000
     let text: String
     let height: CGFloat
     let resetID: String
@@ -13,6 +47,9 @@ struct TerminalTranscriptSurface: View {
     var onPasteText: (String) -> Void = { _ in }
     var onInputSequence: (String) -> Void = { _ in }
     var onResizeGrid: (Int, Int) -> Void = { _, _ in }
+    var live: TerminalTranscriptSource? = nil
+    @State private var outputTarget = TerminalOutputTarget()
+    @State private var outputRevision = 0
     @State private var isSearchVisible = false
     @State private var searchQuery = ""
     @State private var searchMatchCase = false
@@ -29,15 +66,41 @@ struct TerminalTranscriptSurface: View {
     @Environment(\.runeThemePalette) private var runeThemePalette
     @Environment(\.runeLanguage) private var language
 
-    private var shouldUseLargeTextSurface: Bool {
-        text.utf8.count > 250_000
+    private var currentText: String {
+        guard let live else { return text }
+        let output = live.transcripts.text(forSessionID: live.sessionID)
+        return output.isEmpty ? text : output
     }
 
-    private var hasTrimmedScrollback: Bool {
-        Self.hasTrimmedScrollback(text)
+    private func outputChanges(snapshot: String, trimmed: Bool) -> AnyPublisher<Void, Never> {
+        guard let live else { return Empty().eraseToAnyPublisher() }
+        // Read the latest text after the write so a burst edits TextKit once.
+        // Consume plain output before SwiftUI schedules a transaction. Search,
+        // renderer and trimmed indicator changes still need a fresh snapshot.
+        let target = outputTarget
+        let id = resetID
+        let sessionID = live.sessionID
+        let placeholder = text
+        let plain = snapshot.utf8.count <= Self.smallTextLimit && searchQuery.isEmpty
+        return live.transcripts.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .filter { [weak transcripts = live.transcripts] in
+                guard let transcripts else { return false }
+                let output = transcripts.text(forSessionID: sessionID)
+                let latest = output.isEmpty ? placeholder : output
+                if plain, latest.utf8.count <= Self.smallTextLimit,
+                   trimmed == Self.hasTrimmedScrollback(latest),
+                   target.deliver(latest, for: id) { return false }
+                return !RuneTextGrowth.isSame(snapshot, latest)
+            }
+            .eraseToAnyPublisher()
     }
 
     var body: some View {
+        let _ = outputRevision
+        let text = currentText
+        let shouldUseLargeTextSurface = text.utf8.count > Self.smallTextLimit
+        let hasTrimmedScrollback = Self.hasTrimmedScrollback(text)
         let activeModel = publishedRenderModel.flatMap { model in
             model.isSearchNavigableSnapshot(
                 for: text,
@@ -92,6 +155,8 @@ struct TerminalTranscriptSurface: View {
                     }
                 } else {
                     TerminalTranscriptTextView(
+                        outputTarget: outputTarget,
+                        resetID: resetID,
                         text: text,
                         fontSize: fontSize,
                         searchIndex: activeSearchIndex,
@@ -173,7 +238,10 @@ struct TerminalTranscriptSurface: View {
             searchNavigationRevision &+= 1
             scheduleSearch(debounceNanoseconds: TerminalTranscriptSearchWork.queryDebounceNanoseconds)
         }
-        .onChange(of: text) { _, _ in
+        .onReceive(outputChanges(snapshot: text, trimmed: hasTrimmedScrollback)) { _ in
+            if !RuneTextGrowth.isSame(text, currentText) { outputRevision &+= 1 }
+        }
+        .onChange(of: TerminalOutputSnapshot(text: text)) { _, _ in
             scheduleSearch(debounceNanoseconds: TerminalTranscriptSearchWork.textDebounceNanoseconds)
         }
         .onAppear {
@@ -199,10 +267,15 @@ struct TerminalTranscriptSurface: View {
 
     private func scheduleSearch(debounceNanoseconds: UInt64) {
         searchTask?.cancel()
-        let requestedText = text
+        let requestedText = currentText
         let requestedQuery = searchQuery
         let requestedMatchCase = searchMatchCase
-        let usesLargeTextSurface = shouldUseLargeTextSurface
+        let usesLargeTextSurface = requestedText.utf8.count > Self.smallTextLimit
+        if !usesLargeTextSurface, requestedQuery.isEmpty {
+            searchLifecycleGeneration &+= 1
+            if publishedRenderModel != nil { publishedRenderModel = nil }
+            return
+        }
         let lifecycleGeneration = searchLifecycleGeneration
         let reusableTextIndex = publishedRenderModel.map { RuneTextGrowth.isSame($0.originalText, requestedText) } == true
             ? publishedRenderModel?.textIndex
@@ -409,7 +482,7 @@ struct TerminalTranscriptRenderModel: Equatable, Sendable {
         let textIndex: RuneLargeTextIndex?
         if !shouldBuildLineIndex {
             textIndex = nil
-        } else if let reusableTextIndex, reusableTextIndex.text == text {
+        } else if let reusableTextIndex, RuneTextGrowth.isSame(reusableTextIndex.text, text) {
             try cancellationCheck()
             textIndex = reusableTextIndex
         } else {
@@ -542,6 +615,8 @@ private enum TerminalTranscriptSearchWork {
 }
 
 private struct TerminalTranscriptTextView: NSViewRepresentable {
+    let outputTarget: TerminalOutputTarget
+    let resetID: String
     @Environment(\.runeThemePalette) private var palette
     let text: String
     let fontSize: CGFloat
@@ -628,14 +703,24 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
         context.coordinator.displayedText = text
         context.coordinator.lineBreakCount = Self.lineBreaks(in: text.utf8)
         scrollView.documentView = textView
-        applyDocumentHeight(to: textView, coordinator: context.coordinator)
+        Self.applyDocumentHeight(to: textView, coordinator: context.coordinator)
+        // The clip view has no final size until the first layout pass.
+        DispatchQueue.main.async { [weak scrollView, weak coordinator = context.coordinator] in
+            guard let scrollView, scrollView.window != nil, let coordinator,
+                  coordinator.activeSearchHighlightRange == nil,
+                  scrollView.contentView.bounds.minY == 0 else { return }
+            scrollView.layoutSubtreeIfNeeded()
+            guard let view = scrollView.documentView as? NSTextView else { return }
+            Self.applyDocumentHeight(to: view, coordinator: coordinator)
+            Self.followEnd(in: scrollView)
+        }
         return scrollView
     }
 
     /// Only the lines on screen are laid out, and AppKit guesses how tall the
     /// rest is: the scroll bar's knob then changed size and place under the
     /// pointer. No line wraps and all are as high, so the height is known.
-    private func applyDocumentHeight(to textView: NSTextView, coordinator: Coordinator) {
+    private static func applyDocumentHeight(to textView: NSTextView, coordinator: Coordinator) {
         guard let layoutManager = textView.layoutManager, let font = textView.font else { return }
         let height = CGFloat(coordinator.lineBreakCount + 1) * layoutManager.defaultLineHeight(for: font)
             + textView.textContainerInset.height * 2
@@ -666,7 +751,7 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
             textView.textColor = textColor
         }
         updateFontIfNeeded(in: textView, coordinator: coordinator)
-        applyDocumentHeight(to: textView, coordinator: coordinator)
+        Self.applyDocumentHeight(to: textView, coordinator: coordinator)
 
         if let container = textView.textContainer {
             let contentSize = NSSize(
@@ -678,21 +763,35 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
             }
         }
 
-        let shouldStickToBottom = isNearBottom(scrollView)
-        let displayed = coordinator.displayedText ?? textView.string
-        if displayed != text {
+        outputTarget.scrollView = scrollView
+        outputTarget.coordinator = coordinator
+        outputTarget.resetID = resetID
+        Self.updateOutput(text, in: textView, scrollView: scrollView, coordinator: coordinator) {
             clearSearchHighlights(in: textView, coordinator: coordinator)
+        } highlight: {
+            applySearchHighlights(in: textView, coordinator: coordinator)
+        }
+    }
+
+    static func updateOutput(
+        _ text: String, in textView: NSTextView, scrollView: NSScrollView, coordinator: Coordinator,
+        clear: () -> Void = {}, highlight: () -> Bool = { false }
+    ) {
+        let displayed = coordinator.displayedText ?? textView.string
+        if !RuneTextGrowth.isSame(displayed, text) {
+            let shouldStickToBottom = isNearBottom(scrollView)
+            clear()
             if let textStorage = textView.textStorage,
                !displayed.isEmpty,
-               text.utf16.count > displayed.utf16.count,
-               text.hasPrefix(displayed) {
+               text.utf8.count > displayed.utf8.count,
+               RuneTextGrowth.starts(text, with: displayed) {
                 // Output appends: add only the new text, styled like the rest.
-                let suffix = String(text.utf16.dropFirst(displayed.utf16.count)) ?? String(text.dropFirst(displayed.count))
+                let suffix = String(decoding: text.utf8.dropFirst(displayed.utf8.count), as: UTF8.self)
                 textStorage.append(
                     NSAttributedString(
                         string: suffix,
                         attributes: [
-                            .font: textView.font ?? terminalFont,
+                            .font: textView.font ?? NSFont.monospacedSystemFont(ofSize: coordinator.lastFontSize ?? 12, weight: .regular),
                             .foregroundColor: coordinator.lastTextColor ?? NSColor.labelColor
                         ]
                     )
@@ -703,21 +802,32 @@ private struct TerminalTranscriptTextView: NSViewRepresentable {
                 coordinator.lineBreakCount = Self.lineBreaks(in: text.utf8)
             }
             coordinator.displayedText = text
-            applyDocumentHeight(to: textView, coordinator: coordinator)
-            let hasActiveSearchMatch = applySearchHighlights(
-                in: textView,
-                coordinator: coordinator
-            )
+            Self.applyDocumentHeight(to: textView, coordinator: coordinator)
+            let hasActiveSearchMatch = highlight()
             if shouldStickToBottom, !hasActiveSearchMatch {
-                let range = NSRange(location: max(0, text.utf16.count - 1), length: 0)
-                textView.scrollRangeToVisible(range)
+                followEnd(in: scrollView)
             }
         } else {
-            _ = applySearchHighlights(in: textView, coordinator: coordinator)
+            _ = highlight()
         }
     }
 
-    private func isNearBottom(_ scrollView: NSScrollView) -> Bool {
+    // Non-contiguous TextKit layout estimates the position of an offscreen
+    // character. Use the same measured document height as the scrollbar.
+    private static func followEnd(in scrollView: NSScrollView) {
+        guard let document = scrollView.documentView else { return }
+        let clip = scrollView.contentView
+        let y = max(0, document.frame.maxY - clip.bounds.height)
+        guard y != clip.bounds.minY else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: y))
+        // Laying out the previously unseen tail can revise TextKit's estimate.
+        if document.frame.maxY != y + clip.bounds.height {
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: max(0, document.frame.maxY - clip.bounds.height)))
+        }
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private static func isNearBottom(_ scrollView: NSScrollView) -> Bool {
         guard let documentView = scrollView.documentView else { return true }
         let clipBounds = scrollView.contentView.bounds
         let maxOffset = max(0, documentView.frame.maxY - clipBounds.height)

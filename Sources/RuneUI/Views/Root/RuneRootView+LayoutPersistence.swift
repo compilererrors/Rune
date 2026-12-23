@@ -47,13 +47,22 @@ extension RuneRootView {
         onLayoutSnapshotChange?(snapshot)
     }
 
+    var tracksLayoutFrames: Bool {
+        onLayoutSnapshotChange != nil || RuneRootLayoutDebug.isEnabled || RuneRootLayoutDebug.liveScenarioEnabled
+    }
+
+    @ViewBuilder
+    func layoutProbe(_ kind: RuneRootLayoutProbeKind) -> some View {
+        if tracksLayoutFrames {
+            RuneRootLayoutProbe(kind: kind, generation: layoutGeneration)
+        }
+    }
+
     func advanceLayoutGeneration() {
         // The generation only feeds the layout probes, which report to tests
         // and to the layout debugger. Advanced for nobody, it ran the whole
         // root body a second time on every section or kind switch.
-        guard onLayoutSnapshotChange != nil
-            || RuneRootLayoutDebug.isEnabled
-            || RuneRootLayoutDebug.liveScenarioEnabled else { return }
+        guard tracksLayoutFrames else { return }
         layoutGeneration += 1
         layoutProbeFrames = [:]
         lastLayoutSnapshot = nil

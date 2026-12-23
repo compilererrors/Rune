@@ -4,6 +4,71 @@ import XCTest
 @testable import RuneSecurity
 
 final class DefaultKubernetesNativeCredentialProviderTests: XCTestCase {
+    func testAKSRotationCannotRestoreRemovedProfileAfterSuspendedRead() async throws {
+        let store = GatedProfileStore()
+        let provider = DefaultKubernetesNativeCredentialProvider(profileStore: store)
+        let request = aksRequest()
+        let rotation = Task {
+            try await provider.bindAKSServicePrincipal(to: request, clientSecret: "synthetic-rotation")
+        }
+        try await store.waitForRead()
+        try await provider.removeProfile(for: request.bindingID)
+        await store.resumeRead()
+        do {
+            try await rotation.value
+            XCTFail("Obsolete rotation completed")
+        } catch is CancellationError {}
+        let writes = await store.writes
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testDisconnectDuringHealthAuthenticationStopsFurtherRequests() async throws {
+        let store = KeychainKubernetesNativeAuthProfileStore(
+            secretStore: LockedMemorySecretStore(), keyPrefix: "synthetic.health"
+        )
+        let client = BlockingFirstAKSHTTPClient()
+        let provider = DefaultKubernetesNativeCredentialProvider(profileStore: store, aksHTTPClient: client)
+        let request = aksRequest()
+        try await provider.bindAKSServicePrincipal(to: request, clientSecret: "synthetic-health")
+        let context = KubernetesNativeAuthContextDescriptor(
+            contextName: request.contextName, clusterName: request.clusterName,
+            userName: "clusterUser_sample_" + request.clusterName, namespace: nil,
+            cluster: .init(name: request.clusterName, server: request.server),
+            exec: request.exec, authProvider: nil, provider: request.provider, bindingID: request.bindingID
+        )
+        let health = Task {
+            try await provider.aksHealth(context: context, subscription: UUID(), host: "synthetic.invalid")
+        }
+        try await client.waitUntilFirstRequestStarts()
+        try await provider.removeProfile(for: request.bindingID)
+        await client.releaseFirstRequest(token: "synthetic-response")
+        do {
+            _ = try await health.value
+            XCTFail("Revoked profile published health")
+        } catch is CancellationError {}
+        let count = await client.requestCount()
+        XCTAssertEqual(count, 1)
+    }
+
+    func testImportedAKSProfileKeepsItsResourceMappingWhenRotatingCredentials() async throws {
+        let store = KeychainKubernetesNativeAuthProfileStore(
+            secretStore: LockedMemorySecretStore(), keyPrefix: "synthetic.native-auth"
+        )
+        let provider = DefaultKubernetesNativeCredentialProvider(profileStore: store)
+        let request = aksRequest()
+        let target = try AKSNativeClusterImportRequest(
+            subscriptionID: "44444444-4444-4444-8444-444444444444",
+            resourceGroup: "synthetic-group", clusterName: "synthetic-cluster",
+            tenantID: "11111111-1111-4111-8111-111111111111", clientID: "33333333-3333-4333-8333-333333333333"
+        )
+        try await provider.bindImportedAKS(to: request, clientSecret: "synthetic-first", cluster: target)
+        try await provider.bindAKSServicePrincipal(to: request, clientSecret: "synthetic-second")
+        let profile = try await store.storedProfile(for: request.bindingID)
+        XCTAssertEqual(profile?.profile.configuration, [
+            "subscriptionID": target.subscriptionID, "resourceGroup": target.resourceGroup, "clusterName": target.clusterName
+        ])
+    }
+
     func testAWSProfileBindingProducesNativeEKSCredentialAndNeverPersistsBearerToken() async throws {
         let secretStore = LockedMemorySecretStore()
         let profileStore = KeychainKubernetesNativeAuthProfileStore(
@@ -512,6 +577,29 @@ final class DefaultKubernetesNativeCredentialProviderTests: XCTestCase {
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+private actor GatedProfileStore: KubernetesNativeAuthProfileStoring {
+    private var gate: CheckedContinuation<Void, Never>?
+    private(set) var writes = 0
+    func profiles() -> [KubernetesNativeAuthProfile] { [] }
+    func save(profile: KubernetesNativeAuthProfile, secret: Data?) { writes += 1 }
+    func removeProfile(for bindingID: String) {}
+    func storedProfile(for bindingID: String) async -> KubernetesNativeAuthStoredProfile? {
+        await withCheckedContinuation { gate = $0 }
+        return nil
+    }
+    func waitForRead() async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while gate == nil {
+            if ContinuousClock.now >= deadline { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+    func resumeRead() {
+        gate?.resume()
+        gate = nil
     }
 }
 

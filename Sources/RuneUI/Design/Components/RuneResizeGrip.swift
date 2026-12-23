@@ -78,9 +78,11 @@ final class RunePanelGrip: NSObject, NSViewToolTipOwner {
         if let tooltip { view.removeToolTip(tooltip) }
         tracking = nil
         tooltip = nil
-        strip.removeFromSuperlayer()
-        guard let rect, !rect.isEmpty else { return }
-        view.wantsLayer = true
+        guard let rect, !rect.isEmpty else {
+            strip.removeFromSuperlayer()
+            return
+        }
+        if !view.wantsLayer { view.wantsLayer = true }
         let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
         tracking = area
         view.addTrackingArea(area)
@@ -93,8 +95,8 @@ final class RunePanelGrip: NSObject, NSViewToolTipOwner {
         let height = min(rect.height, RuneResizeGripMetrics.capsuleWidth)
         handle.frame = CGRect(x: (rect.width - width) / 2, y: (rect.height - height) / 2, width: width, height: height)
         handle.cornerRadius = width / 2
-        strip.addSublayer(handle)
-        view.layer?.addSublayer(strip)
+        if handle.superlayer == nil { strip.addSublayer(handle) }
+        if strip.superlayer !== view.layer { view.layer?.addSublayer(strip) }
         view.effectiveAppearance.performAsCurrentDrawingAppearance { setActive(false) }
         CATransaction.commit()
     }

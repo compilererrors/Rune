@@ -28,7 +28,9 @@ extension RuneRootView {
             helmBrowserTab: helmBrowserTab,
             terminalInspectorTab: terminalInspectorTab,
             isYAMLInlineEditing: yamlManifestIsEditing,
-            showsHistoricalDeploymentReplicaSets: showsHistoricalDeploymentReplicaSets
+            showsHistoricalDeploymentReplicaSets: showsHistoricalDeploymentReplicaSets,
+            expandedOverviewPanels: expandedOverviewInsightPanels,
+            showsRestartedPods: showsRestartedPods
         )
     }
 
@@ -183,7 +185,9 @@ extension RuneRootView {
             helmBrowserTabID: helmBrowserTab.rawValue,
             terminalTabID: terminalInspectorTab.rawValue,
             isYAMLInlineEditing: yamlManifestIsEditing,
-            showsHistoricalDeploymentReplicaSets: showsHistoricalDeploymentReplicaSets
+            showsHistoricalDeploymentReplicaSets: showsHistoricalDeploymentReplicaSets,
+            expandedOverviewPanels: expandedOverviewInsightPanels.map(\.rawValue).sorted(),
+            showsRestartedPods: showsRestartedPods
         )
     }
 
@@ -250,6 +254,12 @@ extension RuneRootView {
         }
         if let isYAMLInlineEditing = inspectorState.isYAMLInlineEditing {
             yamlManifestIsEditing = isYAMLInlineEditing && resolvedManifestInlineEditorImplementation.supportsInlineEditing
+        }
+        if let panels = inspectorState.expandedOverviewPanels {
+            expandedOverviewInsightPanels = Set(panels.compactMap(OverviewInsightPanelID.init(rawValue:)))
+        }
+        if let expanded = inspectorState.showsRestartedPods {
+            showsRestartedPods = expanded
         }
         if let showsHistoricalDeploymentReplicaSets = inspectorState.showsHistoricalDeploymentReplicaSets {
             self.showsHistoricalDeploymentReplicaSets = showsHistoricalDeploymentReplicaSets

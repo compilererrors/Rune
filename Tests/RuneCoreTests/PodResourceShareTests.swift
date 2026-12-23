@@ -32,6 +32,23 @@ final class PodResourceShareTests: XCTestCase {
         XCTAssertNil(pod([memory("a", used: 10, limit: 0)]).memoryShare)
     }
 
+    func testExactThresholdsAndLargeQuantities() {
+        func share(_ used: Int64, _ allowed: Int64) -> PodResourceShare {
+            PodResourceShare(container: "app", used: used, allowed: allowed, isOfLimit: true)
+        }
+        let rule = PodColorRule(warningPercent: 29, criticalPercent: 58)
+        XCTAssertEqual(rule.level(of: share(29, 100)), .warning)
+        XCTAssertEqual(rule.level(of: share(580, 1_000)), .critical)
+        for percent in 0...100 {
+            XCTAssertEqual(share(Int64(percent), 100).percent, percent)
+        }
+        XCTAssertEqual(share(.max - 1, .max).percent, 99)
+        XCTAssertEqual(share(.max, .max).percent, 100)
+        XCTAssertEqual(share(.max, 1).percent, 9_999)
+        XCTAssertEqual(share(0, 0).percent, 0)
+        XCTAssertEqual(share(-1, 100).percent, 0)
+    }
+
     func testLevelsFollowTheRule() {
         func level(_ used: Int64, _ rule: PodColorRule) -> PodColorRule.Level { rule.memoryLevel(of: pod([memory("a", used: used, limit: 1_000)])) }
         XCTAssertEqual([699, 700, 899, 900, 1_200].map { level($0, PodColorRule()) }, [.normal, .warning, .warning, .critical, .critical])

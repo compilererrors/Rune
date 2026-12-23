@@ -441,10 +441,10 @@ struct RuneThemeAppKitPalette {
         self.stroke = stroke
         self.row = row
         self.rowSelected = rowSelected
-        self.success = success ?? accent
-        self.warning = warning ?? accent
-        self.danger = danger ?? accent
-        self.info = info ?? accent
+        self.success = success ?? "#28a66a"
+        self.warning = warning ?? "#e9ab18"
+        self.danger = danger ?? "#ed3454"
+        self.info = info ?? "#3399ed"
         self.selectedAlpha = selectedAlpha
     }
 }

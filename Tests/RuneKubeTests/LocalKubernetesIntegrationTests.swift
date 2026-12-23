@@ -6,6 +6,25 @@ import XCTest
 @testable import RuneKube
 
 final class LocalKubernetesIntegrationTests: XCTestCase {
+    func testMetricsIgnoreReplacedPodsOtherNamespacesAndAbsentMeasurements() async throws {
+        let server = try await LocalKubernetesAPIServer.start()
+        defer { server.stop() }
+        let kubeconfig = try writeKubeconfig(serverURL: "http://127.0.0.1:\(server.port)")
+        defer { try? FileManager.default.removeItem(at: kubeconfig) }
+        let client = KubernetesClient(commandTimeout: 2)
+        let metrics = try await client.readPodMetrics(
+            from: [KubeConfigSource(url: kubeconfig)], context: KubeContext(name: "local-fixture"), namespace: "default"
+        )
+        let pods = metrics.merging([
+            PodSummary(name: "api-0", namespace: "other", status: "Running"),
+            PodSummary(name: "partial", namespace: "default", status: "Running", uid: "replacement"),
+            PodSummary(name: "partial", namespace: "default", status: "Running", uid: "original"),
+            PodSummary(name: "empty", namespace: "default", status: "Running")
+        ])
+        XCTAssertEqual(pods.map(\.cpuUsage), [nil, nil, "11m", nil])
+        XCTAssertTrue(pods.allSatisfy { $0.memoryUsage == nil })
+    }
+
     func testNativeRESTClientReadsPodsMetricsAndLogsFromLocalFixture() async throws {
         let server = try await LocalKubernetesAPIServer.start()
         defer { server.stop() }
@@ -295,7 +314,8 @@ final class LocalKubernetesIntegrationTests: XCTestCase {
     }
 
     func testNativeHelmReleaseReaderDecodesV3StorageWithoutHelmBinary() async throws {
-        let server = try await LocalKubernetesAPIServer.start()
+        let targets = RequestTargets()
+        let server = try await LocalKubernetesAPIServer.start(onRequest: { targets.record($0) })
         defer { server.stop() }
         let kubeconfig = try writeKubeconfig(serverURL: "http://127.0.0.1:\(server.port)")
         defer { try? FileManager.default.removeItem(at: kubeconfig) }
@@ -343,6 +363,25 @@ final class LocalKubernetesIntegrationTests: XCTestCase {
             releaseName: "orbit"
         )
         XCTAssertEqual(history.map(\.revision), [3])
+
+        let before = targets.all.count
+        let details = try await client.releaseDetails(from: sources, context: context, release: XCTUnwrap(releases.first))
+        XCTAssertEqual(details.history, history)
+        XCTAssertEqual(details.manifest, manifest)
+        XCTAssertEqual(details.values, values)
+        let reads = Array(targets.all.dropFirst(before))
+        XCTAssertEqual(reads.count, 2)
+        for path in reads {
+            let query = URLComponents(string: path)?.queryItems
+            XCTAssertEqual(query?.first { $0.name == "labelSelector" }?.value, "owner=helm,name=orbit")
+        }
+        let stale = HelmReleaseSummary(name: "orbit", namespace: "default", revision: 1, updated: "",
+                                       status: "", chart: "", appVersion: "")
+        do {
+            _ = try await client.releaseDetails(from: sources, context: context, release: stale)
+            XCTFail("An unavailable revision must not silently open the latest manifest")
+        } catch RuneError.invalidInput { }
+
     }
 
     func testNativeRESTClientUsesKubeconfigExecTokenAuth() async throws {
@@ -2020,6 +2059,13 @@ private final class PortForwardSessionRecorder: @unchecked Sendable {
 }
 
 
+private final class RequestTargets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var targets: [String] = []
+    func record(_ target: String) { lock.withLock { targets.append(target) } }
+    var all: [String] { lock.withLock { targets } }
+}
+
 private final class LocalKubernetesAPIServer: @unchecked Sendable {
     let port: UInt16
     private let listener: NWListener
@@ -2032,7 +2078,8 @@ private final class LocalKubernetesAPIServer: @unchecked Sendable {
 
     static func start(
         tlsIdentity: SecIdentity? = nil,
-        requireClientCertificate: Bool = false
+        requireClientCertificate: Bool = false,
+        onRequest: (@Sendable (String) -> Void)? = nil
     ) async throws -> LocalKubernetesAPIServer {
         let listener: NWListener
         if let tlsIdentity {
@@ -2069,6 +2116,7 @@ private final class LocalKubernetesAPIServer: @unchecked Sendable {
                 }
                 let parts = requestLine.split(separator: " ")
                 let target = parts.count > 1 ? String(parts[1]) : "/"
+                onRequest?(target)
                 let (status, contentType, body) = response(for: target)
                 let reason = status == 200 ? "OK" : "Not Found"
                 let header = [
@@ -2158,7 +2206,11 @@ private final class LocalKubernetesAPIServer: @unchecked Sendable {
     """
 
     private static let podMetricsJSON = """
-    {"items":[{"metadata":{"name":"api-0","namespace":"default"},"containers":[{"usage":{"cpu":"42m","memory":"64Mi"}}]}]}
+    {"items":[
+      {"metadata":{"name":"api-0","namespace":"default"},"containers":[{"usage":{"cpu":"42m","memory":"64Mi"}}]},
+      {"metadata":{"name":"partial","namespace":"default","uid":"original"},"containers":[{"usage":{"cpu":"11m"}}]},
+      {"metadata":{"name":"empty","namespace":"default"},"containers":[]}
+    ]}
     """
 
     private static let helmReleasePayload = "SDRzSUFBQUFBQUFDLzFXUHNXN0RJQkNHWHdYZGJGdUdwQjVZTTNkck8xU1dvcXM1dTZqMmdRQkhpaUsvZThGTnEzUTdmbjYrKzdnQjQwS2d3WVVQbTZEYWo5SGpVREpESTY1elNTOFVvblVNK2xDQjVkR0J2c0dNTVowTitkbGR5ZVMyYWxWWHQ4ZGFkUyt5MVZKcXFkN3owNWd3clhHbjNhdFZIdU1RckU4N0VsNzlGTkNRR056aVowb0VXd1hESjRaVXRpeVUwR0RDTWorcTFqK05CeldRaldvT09VSHYzLzdDWS9QVWRMQVZwT1BSVG9VVHNva2Q4T1JXemp0VS90S0NFNVdiaE5PL053dXlIU25tVnFiYU8xV0xpK3o1eTdMUjRyUkRuOUgzL0d1cWV4YWlxR3F4bS9ZTTJ6ZG1tYy95WndFQUFBPT0="

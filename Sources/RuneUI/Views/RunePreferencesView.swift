@@ -502,7 +502,6 @@ public struct RunePreferencesView: View {
     @AppStorage(RuneSettingsKeys.hideManagedFieldsByDefault) private var hideManagedFieldsByDefault = true
     @AppStorage(RuneSettingsKeys.simpleMode) private var simpleMode = false
     @AppStorage(RuneSettingsKeys.showHoverTooltips) private var showHoverTooltips = true
-    @AppStorage(RuneSettingsKeys.podShowsLimitShare) private var podShowsLimitShare = true
     @AppStorage(RuneSettingsKeys.podColorEnabled) private var podColorEnabled = false
     @AppStorage(RuneSettingsKeys.podColorBasis) private var podColorBasisRaw = PodColorRule.Basis.memory.rawValue
     @AppStorage(RuneSettingsKeys.podColorScope) private var podColorScopeRaw = PodColorRule.Scope.value.rawValue
@@ -519,6 +518,8 @@ public struct RunePreferencesView: View {
     @AppStorage(RuneSettingsKeys.terminalCommandHistoryLimit) private var terminalCommandHistoryLimit =
         RuneSettingsKeys.terminalCommandHistoryLimitDefault
     @AppStorage(RuneSettingsKeys.saveLastAppState) private var saveLastAppState = true
+    @AppStorage(RuneSettingsKeys.rememberScopeViews) private var rememberScopeViews = true
+    @AppStorage(RuneSettingsKeys.rememberNavigationHistory) private var rememberNavigationHistory = false
     private let inklineRecommendation = ExportOpenerRecommendation(appName: "Inkline", kind: .plainText)
     private let quikZipRecommendation = ExportOpenerRecommendation(appName: "QuikZip", kind: .archive)
     @AppStorage(RuneSettingsKeys.sessionLogCacheEntryLimit) private var sessionLogCacheEntryLimit =
@@ -586,6 +587,18 @@ public struct RunePreferencesView: View {
                     help: settingsString(.settingsSaveLastAppStateHelp),
                     isOn: $saveLastAppState
                 )
+                settingsToggleRow(
+                    settingsString(.settingsRememberScopeViews),
+                    help: settingsString(.settingsRememberScopeViewsHelp),
+                    isOn: $rememberScopeViews
+                )
+                .disabled(!saveLastAppState)
+                settingsToggleRow(
+                    settingsString(.settingsRememberNavigationHistory),
+                    help: settingsString(.settingsRememberNavigationHistoryHelp),
+                    isOn: $rememberNavigationHistory
+                )
+                .disabled(!saveLastAppState)
             }
 
             settingsSection(settingsString(.settingsCache)) {
@@ -740,12 +753,6 @@ public struct RunePreferencesView: View {
 
     private var podColorSettings: some View {
         settingsSection(settingsString(.settingsPodColors)) {
-            settingsToggleRow(
-                settingsString(.settingsPodShowsLimitShare),
-                help: settingsString(.settingsPodShowsLimitShareHelp),
-                isOn: $podShowsLimitShare
-            )
-
             settingsToggleRow(
                 settingsString(.settingsPodColorEnabled),
                 help: settingsString(.settingsPodColorEnabledHelp),

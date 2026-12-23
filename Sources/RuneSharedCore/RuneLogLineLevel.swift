@@ -14,8 +14,8 @@ public enum RuneLogLineLevel: Int, CaseIterable, Comparable, Hashable, Sendable 
 /// How strongly a log line is tinted for its level, on every log surface.
 /// Errors and warnings are tinted; info and debug lines stay plain.
 public enum RuneLogLevelTint {
-    public static let errorOpacity = 0.13
-    public static let warningOpacity = 0.11
+    public static let errorOpacity = 0.16
+    public static let warningOpacity = 0.12
 }
 
 /// Which lines a level filter keeps: one flag per level, and one for lines
@@ -49,7 +49,7 @@ public struct RuneLogLevelSet: OptionSet, Hashable, Sendable {
 
 /// Finds the level a log line reports from its first 512 characters,
 /// skipping ANSI colour codes. A value after a `level`, `lvl` or `severity`
-/// key wins; otherwise the most severe level word does (`ERROR`, `warn`,
+/// key wins, followed by a level prefix, then the most severe word (`ERROR`, `warn`,
 /// `[W]`, `E/tag`). klog's `E1214 10:00:00` prefix is read as well.
 public enum RuneLogLevelClassifier {
     public static let inspectedUTF16Length = 512
@@ -85,7 +85,9 @@ public enum RuneLogLevelClassifier {
             return klog
         }
 
+        var prefix: Severity?
         var best: Severity?
+        var hasWord = false
         var tokenStart: Int?
         var previousTokenIsLevelKey = false
 
@@ -97,6 +99,16 @@ public enum RuneLogLevelClassifier {
                 return .some(severity.level)
             }
             previousTokenIsLevelKey = isLevelKey(characters, start: start, end: end)
+            // A level tag such as "[WARN] retry failed" describes the line.
+            // Keep scanning for structured fields, which have higher priority.
+            if let severity, prefix == nil {
+                let bracketed = start > 0 && characters[start - 1] == 0x5B
+                    && end < count && characters[end] == 0x5D
+                let uppercase = characters[start] >= 0x41 && characters[start] <= 0x5A
+                    && characters[start..<end].allSatisfy { $0 >= 0x41 && $0 <= 0x5A }
+                if !hasWord || bracketed || (uppercase && best == nil) { prefix = severity }
+            }
+            if characters[start] >= 0x41 { hasWord = true }
             if let severity, best.map({ severity.rawValue < $0.rawValue }) ?? true {
                 best = severity
             }
@@ -116,7 +128,7 @@ public enum RuneLogLevelClassifier {
             }
             location += 1
         }
-        return best?.level
+        return (prefix ?? best)?.level
     }
 
     /// Severity words as Quill ranks them, most severe first.

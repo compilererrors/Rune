@@ -188,6 +188,7 @@ extension AppKitTripleSplitView {
         private var detailVisible = true
         private var isUpdatingHostedContent = false
         private var lastAcceptedUserResize: Date?
+        private var previousPaneWidths: (sidebar: CGFloat, detail: CGFloat)?
         static var isPrimaryMouseButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 == 1 }
         private var hostedContentUpdateReset: DispatchWorkItem?
 
@@ -203,6 +204,11 @@ extension AppKitTripleSplitView {
             configureVerticalSizing(sidebarController.view)
             configureVerticalSizing(contentController.view)
             configureVerticalSizing(detailController.view)
+            // Let the centre absorb changes in window width, keeping both
+            // side panes at the same native priority for divider dragging.
+            contentItem.holdingPriority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultLow.rawValue - 1)
+            sidebarItem.holdingPriority = .defaultLow
+            detailItem.holdingPriority = .defaultLow
             addSplitViewItem(sidebarItem)
             addSplitViewItem(contentItem)
             addSplitViewItem(detailItem)
@@ -300,6 +306,10 @@ extension AppKitTripleSplitView {
         }
 
         override func splitViewDidResizeSubviews(_ notification: Notification) {
+            let previous = previousPaneWidths
+            let sidebar = sidebarController.view.frame.width
+            let detail = detailController.view.frame.width
+            previousPaneWidths = (sidebar, detail)
             defer { positionGrips() }
             guard !pendingRestore else { return }
             guard !isUpdatingHostedContent || isUserDraggingDivider else { return }
@@ -308,10 +318,14 @@ extension AppKitTripleSplitView {
             // the window, and taking those frames would rewrite what is saved.
             guard Self.isPrimaryMouseButtonDown(), view.window?.inLiveResize != true else { return }
 
-            // A hidden pane has no width of its own; it keeps the one it had.
+            // An unchanged pane may be squeezed below its saved width. A
+            // drag of the other divider must not make that squeeze permanent.
+            let movedSidebar = sidebarVisible && previous?.sidebar != sidebar
+            let movedDetail = detailVisible && previous?.detail != detail
+            guard movedSidebar || movedDetail else { return }
             let acceptedUserResize = widthState.noteUserResize(
-                actualSidebarWidth: sidebarVisible ? sidebarController.view.frame.width : widthState.desiredSidebarWidth,
-                actualDetailWidth: detailVisible ? detailController.view.frame.width : widthState.desiredDetailWidth,
+                actualSidebarWidth: movedSidebar ? sidebar : widthState.desiredSidebarWidth,
+                actualDetailWidth: movedDetail ? detail : widthState.desiredDetailWidth,
                 containerWidth: splitView.bounds.width
             )
             guard acceptedUserResize else { return }
@@ -361,13 +375,6 @@ extension AppKitTripleSplitView {
             let sidebar = targetSidebarWidth(for: availableWidth)
             // A hidden sidebar takes no room, so the inspector may use it.
             let detail = targetDetailWidth(for: availableWidth, sidebarWidth: sidebarVisible ? sidebar : 0)
-            if sidebarVisible {
-                sidebarItem.preferredThicknessFraction = sidebar / totalWidth
-            }
-            if detailVisible {
-                detailItem.preferredThicknessFraction = detail / totalWidth
-            }
-
             let actualSidebar = sidebarController.view.frame.width
             let actualDetail = detailController.view.frame.width
 
@@ -380,13 +387,12 @@ extension AppKitTripleSplitView {
 
             guard !pendingRestore else { return }
             pendingRestore = true
-            if sidebarVisible {
+            if sidebarNeedsResize {
                 splitView.setPosition(sidebar, ofDividerAt: 0)
             }
-            if detailVisible {
+            if detailNeedsResize {
                 splitView.setPosition(totalWidth - dividerThickness - detail, ofDividerAt: 1)
             }
-            splitView.adjustSubviews()
 
             DispatchQueue.main.async { [weak self] in
                 self?.pendingRestore = false

@@ -3041,6 +3041,7 @@ final class RuneAppStateTests: XCTestCase {
                 && state.authDoctorChecks.contains { $0.id == "selected-context" }
         }
 
+        XCTAssertFalse(viewModel.clusterHealthChecks.isEmpty)
         let sourcesBeforeChange = state.kubeConfigSources
         try (initialConfig + "\n# synthetic revision\n")
             .write(to: kubeconfig, atomically: true, encoding: .utf8)
@@ -3050,6 +3051,7 @@ final class RuneAppStateTests: XCTestCase {
 
         XCTAssertTrue(changed)
         XCTAssertEqual(state.kubeConfigSources, sourcesBeforeChange)
+        XCTAssertTrue(viewModel.clusterHealthChecks.isEmpty)
         XCTAssertTrue(
             state.authDoctorChecks.isEmpty,
             "Diagnostics from the previous kubeconfig bytes must not remain visible or exportable."
@@ -5454,6 +5456,25 @@ final class RuneAppStateTests: XCTestCase {
         XCTAssertTrue(unhealthy.contains { $0.title == "api-tls" && $0.badge == "Cert" && $0.detail == "Certificate expires 2026-06-20" && $0.severity == .warning && $0.operatorResourceID != nil })
         XCTAssertTrue(unhealthy.contains { $0.title == "old-tls" && $0.badge == "Cert" && $0.detail == "Certificate expired 2026-06-01" && $0.severity == .critical && $0.operatorResourceID != nil })
         XCTAssertTrue(unhealthy.contains { $0.title == "edge" && $0.badge == "Gateway" && $0.detail == "Listener failed to attach" && $0.severity == .critical && $0.operatorResourceID != nil })
+    }
+
+    @MainActor
+    func testGitOpsFocusAndOverviewAgreeOnExplicitOperatorConditions() {
+        for (status, issue) in [("Healthy False", true), ("Ready False", true), ("Stalled True", true),
+                                ("Available False", true), ("Reconciled False", true), ("Established False", true),
+                                ("NotReady", true), ("Unhealthy", true),
+                                ("Unhealthy False", false), ("NotReady False", false),
+                                ("Stalled False", false), ("Ready True", false)] {
+            let item = OperatorResourceSummary(
+                family: "Flux", kind: "HelmReleases", apiPath: "/synthetic",
+                name: "sample", namespace: "test", status: status, message: issue ? "" : "Earlier attempt failed"
+            )
+            let projector = OverviewInsightsProjector(
+                pods: [], deployments: [], services: [], events: [], operatorResources: [item]
+            )
+            XCTAssertEqual(!projector.unhealthyItems().isEmpty, issue, status)
+            XCTAssertEqual(RuneAppViewModel.isUnhealthyGitOpsOperatorResource(item), issue, status)
+        }
     }
 
     @MainActor

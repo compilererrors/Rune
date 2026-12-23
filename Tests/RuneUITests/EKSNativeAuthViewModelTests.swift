@@ -253,8 +253,13 @@ final class EKSNativeAuthViewModelTests: XCTestCase {
             nativeAuthConfigurator: configurator
         )
 
+        state.setContexts([KubeContext(name: request.contextName)])
+        viewModel.clusterHealthChecks = [
+            RuneHealthCheck(id: "sample", title: "Test", status: .passed, message: "Synthetic")
+        ]
         viewModel.disconnectNativeAuth(request: request, expectedProvider: .awsEKS)
 
+        XCTAssertEqual(viewModel.clusterHealthChecks.count, 1)
         XCTAssertFalse(viewModel.isConnectingNativeKubernetesAuth)
         let retainedGCPCall = await configurator.recordedGCPCall()
         let rejectedRemovedBindingIDs = await configurator.recordedRemovedBindingIDs()
@@ -275,6 +280,7 @@ final class EKSNativeAuthViewModelTests: XCTestCase {
         let removedGCPCall = await configurator.recordedGCPCall()
         let acceptedRemovedBindingIDs = await configurator.recordedRemovedBindingIDs()
         XCTAssertNil(removedGCPCall)
+        XCTAssertTrue(viewModel.clusterHealthChecks.isEmpty)
         XCTAssertEqual(acceptedRemovedBindingIDs, [request.bindingID])
         XCTAssertEqual(viewModel.nativeKubernetesAuthStatus, "Native authentication disconnected.")
     }

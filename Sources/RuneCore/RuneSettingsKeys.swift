@@ -26,6 +26,8 @@ public enum RuneSettingsKeys {
     public static let logsShowInsights = "rune.settings.logs.showInsights"
     public static let logsTintLevels = "rune.settings.logs.tintLevels"
     public static let podShowsLimitShare = "rune.settings.pods.showsLimitShare"
+    public static let podShowsCPUShare = "rune.settings.pods.showsCPUShare"
+    public static let podShowsMemoryShare = "rune.settings.pods.showsMemoryShare"
     public static let podColorEnabled = "rune.settings.pods.colorEnabled"
     public static let podColorBasis = "rune.settings.pods.colorBasis"
     public static let podColorScope = "rune.settings.pods.colorScope"
@@ -118,6 +120,8 @@ public enum RuneSettingsKeys {
     /// terminal workspace restoration keep that choice when the setting is generalized.
     public static let saveLastAppState = "rune.settings.terminal.persistWorkspaceState"
     public static let persistTerminalWorkspaceState = saveLastAppState
+    public static let rememberScopeViews = "rune.settings.session.rememberScopeViews"
+    public static let rememberNavigationHistory = "rune.settings.session.rememberNavigationHistory"
     public static let sessionLogCacheEntryLimit = "rune.settings.performance.sessionLogCacheEntryLimit"
     public static let sessionLogCacheEntryLimitDefault = 128
     public static let sessionLogCacheEntryLimitMinimum = 16
@@ -233,6 +237,8 @@ public enum RuneSettingsKeys {
             appearanceRecentThemes: [appearanceThemeDefault],
             terminalScrollbackLineLimit: terminalScrollbackLineLimitDefault,
             saveLastAppState: true,
+            rememberScopeViews: true,
+            rememberNavigationHistory: false,
             sessionLogCacheEntryLimit: sessionLogCacheEntryLimitDefault,
             resourceYAMLUndoSnapshotLimit: resourceYAMLUndoSnapshotLimitDefault,
             writeSafetyRequireApplyDryRun: true,
@@ -391,6 +397,14 @@ public extension UserDefaults {
     var runeSaveLastAppState: Bool {
         get { (object(forKey: RuneSettingsKeys.saveLastAppState) as? Bool) ?? true }
         set { set(newValue, forKey: RuneSettingsKeys.saveLastAppState) }
+    }
+
+    var runeRememberNavigationHistory: Bool {
+        runeSaveLastAppState && bool(forKey: RuneSettingsKeys.rememberNavigationHistory)
+    }
+
+    var runeRememberScopeViews: Bool {
+        runeSaveLastAppState && (object(forKey: RuneSettingsKeys.rememberScopeViews) as? Bool ?? true)
     }
 
     var runePersistTerminalWorkspaceState: Bool {

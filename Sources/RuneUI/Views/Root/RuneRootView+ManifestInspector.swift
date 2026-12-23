@@ -222,6 +222,7 @@ extension RuneRootView {
             canDryRun: viewModel.canDryRunSelectedResourceYAML,
             isRunningDryRun: viewModel.isRunningResourceYAMLDryRun,
             dryRunStatus: viewModel.resourceYAMLDryRunStatus,
+            dryRunSummary: viewModel.resourceYAMLDryRunSummary,
             onApply: { viewModel.requestApplySelectedResourceYAML() },
             onDryRun: { viewModel.requestDryRunSelectedResourceYAML() },
             onReapplySnapshot: { viewModel.requestReapplyResourceYAMLBaseline() },

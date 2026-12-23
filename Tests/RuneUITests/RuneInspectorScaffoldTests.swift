@@ -96,6 +96,37 @@ final class RuneInspectorScaffoldTests: XCTestCase {
     }
 
     @MainActor
+    func testInspectorLiveResizeKPI() throws {
+        for behavior in [RuneInspectorBodyScrollBehavior.vertical, .selfManaged] {
+            var snapshot: RuneInspectorScaffoldLayoutSnapshot?
+            let host = NSHostingView(rootView: scaffold(
+                scrollBehavior: behavior, onLayoutSnapshotChange: { snapshot = $0 },
+                content: { Text("Synthetic content") }
+            ))
+            host.frame = NSRect(x: 0, y: 0, width: 320, height: 584)
+            settle(host, until: { snapshot != nil })
+            let initial = try XCTUnwrap(snapshot?[.body])
+            var samples = [Double]()
+            for index in 0..<41 {
+                let start = ContinuousClock.now
+                let wide = index.isMultiple(of: 2)
+                host.setFrameSize(NSSize(width: wide ? 560 : 320, height: wide ? 680 : 584))
+                host.layoutSubtreeIfNeeded()
+                samples.append(seconds(start.duration(to: .now)))
+            }
+            settle(host, until: { (snapshot?[.body]?.width ?? 0) > initial.width })
+            let body = try XCTUnwrap(snapshot?[.body])
+            XCTAssertGreaterThan(body.width, initial.width)
+            XCTAssertGreaterThan(body.height, initial.height)
+            XCTAssertLessThanOrEqual(try XCTUnwrap(snapshot?[.actions]).maxY, body.minY + 0.5)
+            XCTAssertEqual(body.maxY, 680, accuracy: 1)
+            let mode = behavior == .vertical ? "vertical" : "self_managed"
+            RuneBenchmarkRecord.emit("inspector_resize_" + mode, samplesSeconds: samples)
+            XCTAssertLessThan(samples.sorted()[38], 1.0 / 60, "Layout should fit a 60 Hz frame")
+        }
+    }
+
+    @MainActor
     func testCompactInspectorInitialLayoutBenchmarkKPI() {
         let started = ContinuousClock.now
         for _ in 0..<20 {

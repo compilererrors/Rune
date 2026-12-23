@@ -82,7 +82,7 @@ struct RuneInspectorScaffold<Info: View, Tabs: View, Actions: View, Body: View>:
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RuneInspectorScaffoldMetrics.sectionSpacing) {
+        RuneInspectorColumn {
             identityHeader
                 .accessibilityIdentifier("rune.inspector.identity")
                 .runeInspectorScaffoldLayoutProbe(.identity, enabled: onLayoutSnapshotChange != nil)
@@ -109,7 +109,7 @@ struct RuneInspectorScaffold<Info: View, Tabs: View, Actions: View, Body: View>:
                 .runeInspectorScaffoldLayoutProbe(.actions, enabled: onLayoutSnapshotChange != nil)
             }
 
-            bodyContainer
+            VStack(alignment: .leading, spacing: 0) { bodyContainer }
                 .accessibilityIdentifier("rune.inspector.body")
                 .runeInspectorScaffoldLayoutProbe(.body, enabled: onLayoutSnapshotChange != nil)
         }
@@ -195,6 +195,39 @@ struct RuneInspectorScaffold<Info: View, Tabs: View, Actions: View, Body: View>:
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .layoutPriority(1)
         }
+    }
+}
+
+/// Only the body stretches vertically. Measure the controls at their actual
+/// width, avoiding repeated minimum and maximum height probes of AppKit views.
+private struct RuneInspectorColumn: Layout {
+    private let gap = RuneInspectorScaffoldMetrics.sectionSpacing
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // The pane supplies the width. During an unconstrained fitting probe
+        // use its compact width instead of expanding every document and control.
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+            ?? RuneInspectorScaffoldMetrics.supportedMinimumWidth
+        if let height = proposal.height, height.isFinite {
+            return CGSize(width: width, height: height)
+        }
+        let row = ProposedViewSize(width: width, height: nil)
+        let height = subviews.reduce(CGFloat.zero) { $0 + $1.sizeThatFits(row).height }
+        return CGSize(width: width, height: height + CGFloat(max(0, subviews.count - 1)) * gap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let row = ProposedViewSize(width: bounds.width, height: nil)
+        var y = bounds.minY
+        for child in subviews.dropLast() {
+            let height = child.sizeThatFits(row).height
+            child.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: row)
+            y += height + gap
+        }
+        subviews.last?.place(
+            at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: max(0, bounds.maxY - y))
+        )
     }
 }
 

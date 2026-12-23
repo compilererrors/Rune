@@ -612,6 +612,10 @@ private struct RuneFakeK8sRouter {
                 ))
             }
 
+            if pathParts == ["version"] {
+                return .json(status: 200, object: ["gitVersion": fixture.serverVersion])
+            }
+
             if pathParts == ["api", "v1", "nodes"] {
                 return .json(status: 200, object: listObject(
                     apiVersion: "v1",

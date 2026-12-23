@@ -115,7 +115,7 @@ public final class URLSessionAKSClusterHTTPClient: AKSClusterHTTPClient, @unchec
     }
 
     public func send(_ request: AKSClusterHTTPRequest) async throws -> AKSClusterHTTPResponse {
-        guard request.method == "POST",
+        guard request.method == "POST" || (request.method == "GET" && request.body.isEmpty),
               request.url.scheme?.lowercased() == "https",
               request.url.host?.lowercased() == AKSNativeClusterImporter.resourceManagerHost,
               request.url.port == nil || request.url.port == 443,
@@ -127,7 +127,7 @@ public final class URLSessionAKSClusterHTTPClient: AKSClusterHTTPClient, @unchec
 
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
-        urlRequest.httpBody = request.body
+        if request.method == "POST" { urlRequest.httpBody = request.body }
         urlRequest.timeoutInterval = request.timeout
         for (name, value) in request.headers {
             urlRequest.setValue(value, forHTTPHeaderField: name)
@@ -574,7 +574,7 @@ private struct AKSImportedKubeloginArguments {
     }
 }
 
-private enum AKSNativeClusterValidation {
+enum AKSNativeClusterValidation {
     static func uuid(_ raw: String, field: String) throws -> String {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let uuid = UUID(uuidString: value) else {
@@ -704,6 +704,32 @@ public enum AKSNativeClusterImportError: Error, LocalizedError, Sendable, Equata
             return "Microsoft AKS returned a kubeconfig for a different tenant."
         case .incompatibleKubeConfig:
             return "Microsoft AKS returned a kubeconfig that is not compatible with native authentication."
+        }
+    }
+}
+
+extension AKSNativeClusterImporter {
+    func health(
+        tenantID: String, credentials: AKSServicePrincipalCredentials,
+        target: AKSHealthTarget, host: String,
+        checkBinding: @Sendable () async throws -> Void = { try Task.checkCancellation() }
+    ) async throws -> AKSClusterHealth {
+        try await checkBinding()
+        guard let id = target.subscription else { throw AKSHealthError.unmatched }
+        let cluster = try AKSNativeClusterImportRequest(
+            subscriptionID: id.uuidString, resourceGroup: target.group, clusterName: target.name,
+            tenantID: tenantID, clientID: credentials.clientID
+        )
+        let token = try await armAccessToken(request: cluster, credentials: credentials)
+        return try await AKSClusterHealthReader.fetch(host: host) { latest in
+            try await checkBinding()
+            let response = try await httpClient.send(AKSClusterHTTPRequest(
+                url: try target.url(latest: latest), method: "GET",
+                headers: ["Accept": "application/json", "Authorization": "Bearer \(token)"],
+                timeout: 12
+            ))
+            guard response.statusCode == 200 else { throw AKSHealthError.unavailable }
+            return response.body
         }
     }
 }

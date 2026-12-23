@@ -293,6 +293,16 @@ public actor DefaultKubernetesNativeCredentialProvider: KubernetesNativeCredenti
         clientSecret: String,
         displayName: String = "Azure AKS"
     ) async throws {
+        let generation = bindingGenerations[request.bindingID, default: 0]
+        let configuration = try await profileStore.storedProfile(for: request.bindingID)?.profile.configuration ?? [:]
+        try checkBinding(request.bindingID, generation: generation)
+        try await bindAKS(to: request, clientSecret: clientSecret, displayName: displayName, configuration: configuration)
+    }
+
+    private func bindAKS(
+        to request: KubernetesNativeCredentialRequest, clientSecret: String,
+        displayName: String, configuration: [String: String]
+    ) async throws {
         guard request.provider == .azureKubelogin,
               let exec = request.exec,
               let descriptor = try AKSKubeloginServicePrincipalDescriptor.parseIfSupported(
@@ -308,7 +318,8 @@ public actor DefaultKubernetesNativeCredentialProvider: KubernetesNativeCredenti
         let profile = KubernetesNativeAuthProfile(
             bindingID: request.bindingID,
             provider: .azureKubelogin,
-            displayName: displayName
+            displayName: displayName,
+            configuration: configuration
         )
         resetTransientState(for: request.bindingID)
         try await profileStore.save(profile: profile, secret: try JSONEncoder().encode(credentials))
@@ -335,6 +346,11 @@ public actor DefaultKubernetesNativeCredentialProvider: KubernetesNativeCredenti
     public func removeProfile(for bindingID: String) async throws {
         resetTransientState(for: bindingID)
         try await profileStore.removeProfile(for: bindingID)
+    }
+
+    private func checkBinding(_ bindingID: String, generation: UInt64) throws {
+        try Task.checkCancellation()
+        guard bindingGenerations[bindingID, default: 0] == generation else { throw CancellationError() }
     }
 
     private func resetTransientState(for bindingID: String) {
@@ -528,5 +544,38 @@ public actor DefaultKubernetesNativeCredentialProvider: KubernetesNativeCredenti
         entries.reduce(into: [:]) { result, entry in
             result[entry.name] = entry.value
         }
+    }
+}
+
+extension DefaultKubernetesNativeCredentialProvider: AKSNativeHealthProviding {
+    package func bindImportedAKS(
+        to request: KubernetesNativeCredentialRequest, clientSecret: String, cluster: AKSNativeClusterImportRequest
+    ) async throws {
+        try await bindAKS(to: request, clientSecret: clientSecret, displayName: "Azure AKS", configuration: [
+            "subscriptionID": cluster.subscriptionID, "resourceGroup": cluster.resourceGroup, "clusterName": cluster.clusterName
+        ])
+    }
+
+    package func aksHealth(
+        context: KubernetesNativeAuthContextDescriptor, subscription: UUID?, host: String
+    ) async throws -> AKSClusterHealth? {
+        guard let request = context.credentialRequest, request.provider == .azureKubelogin else { return nil }
+        let generation = bindingGenerations[request.bindingID, default: 0]
+        let profile = try await profileStore.storedProfile(for: request.bindingID)
+        try checkBinding(request.bindingID, generation: generation)
+        guard let stored = profile else { return nil }
+        guard stored.profile.provider == .azureKubelogin, let secret = stored.secret,
+              let exec = request.exec,
+              let descriptor = try AKSKubeloginServicePrincipalDescriptor.parseIfSupported(
+                  command: exec.command, arguments: exec.arguments
+              ), descriptor.environment == .publicCloud,
+              let credentials = try? JSONDecoder().decode(AKSServicePrincipalCredentials.self, from: secret),
+              credentials.clientID == descriptor.clientID else { throw AKSHealthError.unavailable }
+        let target = try AKSHealthTarget(context: context, subscription: subscription, configuration: stored.profile.configuration)
+        let health = try await AKSNativeClusterImporter(tokenHTTPClient: aksHTTPClient).health(
+            tenantID: descriptor.tenantID, credentials: credentials, target: target, host: host
+        ) { try await self.checkBinding(request.bindingID, generation: generation) }
+        try checkBinding(request.bindingID, generation: generation)
+        return health
     }
 }

@@ -11,6 +11,8 @@ public struct SavedWorkspaceInspectorState: Codable, Equatable, Sendable {
     public let terminalTabID: String?
     public let isYAMLInlineEditing: Bool?
     public let showsHistoricalDeploymentReplicaSets: Bool?
+    public let expandedOverviewPanels: [String]?
+    public let showsRestartedPods: Bool?
 
     public init(
         podTabID: String? = nil,
@@ -21,7 +23,9 @@ public struct SavedWorkspaceInspectorState: Codable, Equatable, Sendable {
         helmBrowserTabID: String? = nil,
         terminalTabID: String? = nil,
         isYAMLInlineEditing: Bool? = nil,
-        showsHistoricalDeploymentReplicaSets: Bool? = nil
+        showsHistoricalDeploymentReplicaSets: Bool? = nil,
+        expandedOverviewPanels: [String]? = nil,
+        showsRestartedPods: Bool? = nil
     ) {
         self.podTabID = podTabID?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.serviceTabID = serviceTabID?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
@@ -32,6 +36,8 @@ public struct SavedWorkspaceInspectorState: Codable, Equatable, Sendable {
         self.terminalTabID = terminalTabID?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         self.isYAMLInlineEditing = isYAMLInlineEditing
         self.showsHistoricalDeploymentReplicaSets = showsHistoricalDeploymentReplicaSets
+        self.expandedOverviewPanels = expandedOverviewPanels
+        self.showsRestartedPods = showsRestartedPods
     }
 }
 

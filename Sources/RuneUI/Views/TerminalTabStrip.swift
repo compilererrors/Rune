@@ -377,13 +377,14 @@ struct TerminalTabStrip<Content: View>: View {
     @Environment(\.runeDocumentFrameEmbedded) private var isEmbedded
 
     var body: some View {
+        let tabs = content()
         HStack(spacing: 0) {
             // The strip reads its own width once per resize (it is one fixed-
             // height bar, not a list row) so tabs can share it exactly.
             GeometryReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     RuneEqualWidthTabsLayout(availableWidth: proxy.size.width) {
-                        content()
+                        tabs
                     }
                 }
             }

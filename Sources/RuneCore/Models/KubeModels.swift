@@ -825,6 +825,10 @@ public struct HelmReleaseSummary: Identifiable, Hashable, Codable, Sendable {
     public let status: String
     public let chart: String
     public let appVersion: String
+    public let firstDeployed: String?
+    public let chartType: String?
+    public let chartAPIVersion: String?
+    public let hookCount: Int?
 
     public init(
         name: String,
@@ -833,8 +837,16 @@ public struct HelmReleaseSummary: Identifiable, Hashable, Codable, Sendable {
         updated: String,
         status: String,
         chart: String,
-        appVersion: String
+        appVersion: String,
+        firstDeployed: String? = nil,
+        chartType: String? = nil,
+        chartAPIVersion: String? = nil,
+        hookCount: Int? = nil
     ) {
+        self.firstDeployed = firstDeployed
+        self.chartType = chartType
+        self.chartAPIVersion = chartAPIVersion
+        self.hookCount = hookCount
         self.name = name
         self.namespace = namespace
         self.revision = revision

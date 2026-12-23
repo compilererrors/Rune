@@ -18,8 +18,14 @@ final class VolatileTestDefaults {
         original = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
         originalScrollerStyle = NSScroller.preferredScrollerStyle
         testCase.addTeardownBlock { @MainActor [self] in
-            replaceArgumentDomain(original)
-            try await applyScrollerStyle(originalScrollerStyle)
+            let current = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            let changedScrollBars = (current[Self.scrollBarsKey] as? String) != (original[Self.scrollBarsKey] as? String)
+            defer { replaceArgumentDomain(original) }
+            if changedScrollBars {
+                // AppKit resolves Automatic from the last input device. Restore
+                // the observed style explicitly before removing the override.
+                try await setScrollBars(originalScrollerStyle == .legacy ? "Always" : "WhenScrolling")
+            }
         }
     }
 

@@ -139,7 +139,23 @@ public struct RuneRootView: View {
         _yamlManifestIsEditing = State(initialValue: initialYAMLInlineEditing)
     }
 
-    public var body: some View {
+    @ViewBuilder
+    private var workspaceWithLayoutReporting: some View {
+        if tracksLayoutFrames {
+            workspace
+                .onPreferenceChange(RuneRootLayoutFramePreferenceKey.self) { frames in
+                    layoutProbeFrames = frames.compactMapValues { frame in
+                        guard frame.generation == layoutGeneration else { return nil }
+                        return frame.rect
+                    }
+                    emitLayoutSnapshotIfNeeded()
+                }
+        } else {
+            workspace
+        }
+    }
+
+    private var workspace: some View {
         ZStack(alignment: .topLeading) {
             background
             WindowChromeConfigurator(
@@ -153,19 +169,16 @@ public struct RuneRootView: View {
                 .frame(width: 0, height: 0)
             keyboardNavigationBridge
 
-            GeometryReader { geometry in
-                let resolvedTopInset = RuneUILayoutMetrics.resolvedWindowContentTopInset(
-                    measuredInset: workspaceWindowReference.measuredTopInset
-                )
-                let viewportHeight = max(0, geometry.size.height - resolvedTopInset)
-
-                if shouldMountWorkspaceChrome {
-                    configuredMainSplitContainer
-                        .frame(width: geometry.size.width, height: viewportHeight, alignment: .topLeading)
-                        .offset(y: resolvedTopInset)
-                        .clipped()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
+            if shouldMountWorkspaceChrome {
+                // Let layout pass the usable size to the existing split view.
+                // Reading the window size in a GeometryReader rebuilt the
+                // toolbar and all three hosted pane roots on every drag step.
+                configuredMainSplitContainer
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
+                    .padding(.top, RuneUILayoutMetrics.resolvedWindowContentTopInset(
+                        measuredInset: workspaceWindowReference.measuredTopInset
+                    ))
             }
 
             if shouldShowLaunchExperience {
@@ -174,6 +187,10 @@ public struct RuneRootView: View {
             }
         }
         .coordinateSpace(name: RuneRootLayoutDebug.coordinateSpaceName)
+    }
+
+    public var body: some View {
+        workspaceWithLayoutReporting
         .onAppear {
             handleRootAppear()
         }
@@ -213,16 +230,6 @@ public struct RuneRootView: View {
                     onCancel: viewModel.cancelKubeConfigContextRemoval
                 )
             }
-        }
-        .onPreferenceChange(RuneRootLayoutFramePreferenceKey.self) { frames in
-            guard onLayoutSnapshotChange != nil
-                || RuneRootLayoutDebug.isEnabled
-                || RuneRootLayoutDebug.liveScenarioEnabled else { return }
-            layoutProbeFrames = frames.compactMapValues { frame in
-                guard frame.generation == layoutGeneration else { return nil }
-                return frame.rect
-            }
-            emitLayoutSnapshotIfNeeded()
         }
         .onChange(of: viewModel.state.selectedSection) { _, section in
             advanceLayoutGeneration()
@@ -283,9 +290,6 @@ public struct RuneRootView: View {
             if shouldSkip, keyboardPaneFocus == .sidebarContexts {
                 keyboardPaneFocus = .sidebarSections
             }
-        }
-        .onPreferenceChange(RuneRootPaneWidthPreferenceKey.self) { paneWidths in
-            persistPaneWidthsIfNeeded(paneWidths)
         }
         .animation(.easeInOut(duration: 0.2), value: viewModel.isProductionContext)
         .animation(.easeOut(duration: 0.16), value: shouldShowLaunchExperience)

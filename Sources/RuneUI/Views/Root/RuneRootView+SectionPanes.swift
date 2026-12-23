@@ -165,6 +165,13 @@ extension RuneRootView {
                     manualNamespaceBanner
                     if !simpleMode {
                         authDoctorPanel
+                    } else if !viewModel.clusterHealthIssues.isEmpty {
+                        VStack(alignment: .leading, spacing: RuneSpacing.xs) {
+                            ForEach(viewModel.clusterHealthIssues) { check in
+                                authDoctorCheckRow(check)
+                            }
+                        }
+                        .runePanelCard()
                     }
 
                     RuneBalancedOverviewGrid(
@@ -230,6 +237,9 @@ extension RuneRootView {
             .id(Self.overviewTopAnchor)
         }
         .id("overview")
+        .task(id: viewModel.isKubeConfigScopeReloadPending ? nil : viewModel.clusterHealthScopeID) {
+            viewModel.refreshClusterHealth()
+        }
         .scrollContentBackground(.hidden)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: viewModel.state.selectedContext?.name) { _, _ in

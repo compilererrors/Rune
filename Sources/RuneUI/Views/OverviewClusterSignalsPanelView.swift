@@ -1,7 +1,7 @@
 import SwiftUI
 import RuneCore
 
-enum OverviewInsightPanelID: Hashable {
+enum OverviewInsightPanelID: String, Hashable {
     case unhealthy
     case gitOps
     case incidents

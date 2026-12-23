@@ -88,6 +88,8 @@ struct RuneInspectorStateSyncIdentity: Equatable {
     let terminalInspectorTab: TerminalInspectorTab
     let isYAMLInlineEditing: Bool
     let showsHistoricalDeploymentReplicaSets: Bool
+    let expandedOverviewPanels: Set<OverviewInsightPanelID>
+    let showsRestartedPods: Bool
 }
 
 struct RuneHelmSelectionSyncModifier: ViewModifier {

@@ -34,7 +34,12 @@ final class ResourceLogLineToolsTests: XCTestCase {
     func testALevelKeyWinsOverWordsInTheMessage() {
         XCTAssertEqual(RuneLogLevelClassifier.level(of: #"level=info msg="retrying after error""#), .info)
         XCTAssertEqual(RuneLogLevelClassifier.level(of: #"{"msg":"error budget ok","severity":"DEBUG"}"#), .debug)
-        XCTAssertEqual(RuneLogLevelClassifier.level(of: "warn: connection failed"), .error, "without a key the most severe word wins")
+        XCTAssertEqual(RuneLogLevelClassifier.level(of: "warn: connection failed"), .warning)
+        XCTAssertEqual(RuneLogLevelClassifier.level(of: "2026-01-01T10:00:00Z WARN retry after error"), .warning)
+        XCTAssertEqual(RuneLogLevelClassifier.level(of: "[WARN] request failed"), .warning)
+        XCTAssertEqual(RuneLogLevelClassifier.level(of: "ERROR [WARN] retry"), .error)
+        XCTAssertEqual(RuneLogLevelClassifier.level(of: "WARN level=error msg=retry"), .error)
+        XCTAssertEqual(RuneLogLevelClassifier.level(of: "request warning then error"), .error)
     }
 
     func testOnlyTheFirst512CharactersAreRead() {
@@ -425,6 +430,7 @@ final class ResourceLogLineToolsTests: XCTestCase {
         let budget = 1.5
         #endif
         for (name, seconds) in [("show", shownSeconds), ("hide", hiddenSeconds), ("regex", regexSeconds), ("levels", levelSeconds)] {
+            RuneBenchmarkRecord.emit("log_filter_50mb_\(name)", samplesSeconds: [seconds])
             XCTAssertLessThan(seconds, budget, "KPI: filtering a 50 MB log (\(name)) should stay off-main-thread fast")
         }
     }

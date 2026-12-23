@@ -12,6 +12,7 @@ extension RuneRootView {
         case .navigationSplitView:
             if !viewModel.isSidebarVisible || !viewModel.isDetailPaneVisible {
                 compactPanelSplitContainer
+                    .onPreferenceChange(RuneRootPaneWidthPreferenceKey.self) { persistPaneWidthsIfNeeded($0) }
             } else {
                 NavigationSplitView {
                     sidebar
@@ -49,6 +50,7 @@ extension RuneRootView {
                         )
                 }
                 .navigationSplitViewStyle(.balanced)
+                .onPreferenceChange(RuneRootPaneWidthPreferenceKey.self) { persistPaneWidthsIfNeeded($0) }
             }
         case .appKitSplitView:
             AppKitTripleSplitView(

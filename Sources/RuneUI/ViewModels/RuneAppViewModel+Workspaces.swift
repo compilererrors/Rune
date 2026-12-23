@@ -183,7 +183,7 @@ extension RuneAppViewModel {
             self.includePreviousLogs = includePreviousLogs
         }
         if let isHelmAllNamespaces = snapshot.isHelmAllNamespaces {
-            state.isHelmAllNamespaces = isHelmAllNamespaces
+            applyHelmNamespaceScope(isHelmAllNamespaces)
         }
         if let raw = snapshot.podSortColumnID,
            let value = PodListSortColumn(rawValue: raw) {
@@ -239,6 +239,7 @@ extension RuneAppViewModel {
             operatorResourceFocus = value
         }
         if let inspectorState = snapshot.inspectorState {
+            currentSavedWorkspaceInspectorState = inspectorState
             savedWorkspaceInspectorRestoreRequest = SavedWorkspaceInspectorRestoreRequest(
                 inspectorState: inspectorState
             )
@@ -267,7 +268,9 @@ extension RuneAppViewModel {
                 helmBrowserTabID: $0.helmBrowserTabID,
                 terminalTabID: $0.terminalTabID,
                 isYAMLInlineEditing: nil,
-                showsHistoricalDeploymentReplicaSets: $0.showsHistoricalDeploymentReplicaSets
+                showsHistoricalDeploymentReplicaSets: $0.showsHistoricalDeploymentReplicaSets,
+                expandedOverviewPanels: $0.expandedOverviewPanels,
+                showsRestartedPods: $0.showsRestartedPods
             )
         }
         let logContainer: String?
@@ -278,7 +281,7 @@ extension RuneAppViewModel {
         } else {
             logContainer = nil
         }
-        return LastAppStateSnapshot(
+        var snapshot = LastAppStateSnapshot(
             sourceScopeID: lastAppStateSourceScopeIdentity(
                 for: state.kubeConfigSources,
                 contextName: state.selectedContext?.name
@@ -312,6 +315,68 @@ extension RuneAppViewModel {
             operatorResourceFocusID: operatorResourceFocus.rawValue,
             inspectorState: inspectorState
         )
+        if UserDefaults.standard.runeRememberNavigationHistory, snapshot.sourceScopeID != nil {
+            snapshot.navigation = SavedNavigationHistory(checkpoints: navigationHistory, index: navigationIndex)
+        }
+        if UserDefaults.standard.runeRememberScopeViews {
+            let previous = previousScopeViews.filter {
+                $0.sourceScopeID != snapshot.sourceScopeID || $0.namespace != snapshot.namespace
+            }
+            snapshot.previousViews = previous.isEmpty ? nil : previous
+        }
+        return snapshot
+    }
+
+    // Capture before the outgoing selection is cleared, including changes
+    // made within the normal 120 ms save debounce.
+    func rememberLeavingScope() {
+        guard UserDefaults.standard.runeRememberScopeViews, pendingScopeView == nil,
+              pendingLastAppStateRestore == nil, state.selectedContext != nil,
+              !state.selectedNamespace.isEmpty,
+              let view = RememberedScopeView(currentLastAppStateSnapshot) else { return }
+        previousScopeViews.removeAll { $0.sourceScopeID == view.sourceScopeID && $0.namespace == view.namespace }
+        previousScopeViews.insert(view, at: 0)
+        if previousScopeViews.count > RememberedScopeView.limit { previousScopeViews.removeLast() }
+    }
+
+    func rememberedViews(for context: KubeContext) -> [RememberedScopeView] {
+        guard UserDefaults.standard.runeRememberScopeViews, !previousScopeViews.isEmpty,
+              let scope = lastAppStateSourceScopeIdentity(for: state.kubeConfigSources, contextName: context.name)
+        else { return [] }
+        return previousScopeViews.filter { $0.sourceScopeID == scope }
+    }
+
+    // The live namespace resolution can choose a fallback if a namespace
+    // disappeared. Never open another namespace's inspector in that case.
+    func restoreScopeViewIfNeeded(context: KubeContext, namespace: String) {
+        guard let view = pendingScopeView else { return }
+        pendingScopeView = nil
+        guard UserDefaults.standard.runeRememberScopeViews, view.namespace == namespace,
+              state.selectedContext == context, state.selectedNamespace == namespace,
+              RuneSection(rawValue: view.sectionID) != nil,
+              KubeResourceKind(rawValue: view.workloadKindID) != nil else {
+            scheduleLastAppStatePersistence()
+            return
+        }
+        let snapshot = view.snapshot(contextName: context.name)
+        guard lastAppStateSourceScopeMatches(snapshot) else { return }
+        restoringScopeView = true
+        pendingLastAppStateRestore = snapshot
+        pendingLastAppStateRestoreGeneration = deferredSelectionRestoreGeneration
+        applyInitialLastAppState(snapshot)
+    }
+
+    func clearRememberedScopeViews(keepingLastSession: Bool) {
+        guard !previousScopeViews.isEmpty || pendingScopeView != nil || restoringScopeView else { return }
+        previousScopeViews.removeAll()
+        pendingScopeView = nil
+        if restoringScopeView { discardPendingLastAppStateRestore() }
+        pendingLastAppStateRestore?.previousViews = nil
+        lastSavedAppStateSnapshot?.previousViews = nil
+        if keepingLastSession, var saved = lastAppStateStore.loadLastAppState(), saved.previousViews != nil {
+            saved.previousViews = nil
+            lastAppStateStore.saveLastAppState(saved)
+        }
     }
 
     func scheduleLastAppStatePersistence() {
@@ -338,6 +403,7 @@ extension RuneAppViewModel {
     /// Writes the state only when it differs from what was last written:
     /// most settings writes that schedule a save change nothing in it.
     func saveLastAppStateIfChanged() {
+        guard pendingScopeView == nil else { return }
         let snapshot = currentLastAppStateSnapshot
         guard snapshot != lastSavedAppStateSnapshot else { return }
         lastAppStateStore.saveLastAppState(snapshot)
@@ -348,7 +414,7 @@ extension RuneAppViewModel {
         lastAppStatePersistTask?.cancel()
         lastAppStatePersistTask = nil
         guard UserDefaults.standard.runeSaveLastAppState,
-              pendingLastAppStateRestore == nil
+              pendingScopeView == nil, pendingLastAppStateRestore == nil
         else { return }
         let snapshot = currentLastAppStateSnapshot
         lastAppStateStore.saveLastAppState(snapshot)
@@ -423,6 +489,7 @@ extension RuneAppViewModel {
     }
 
     private func discardPendingLastAppStateRestore() {
+        restoringScopeView = false
         pendingLastAppStateRestore = nil
         pendingLastAppStateRestoreGeneration = nil
     }
@@ -655,6 +722,8 @@ extension RuneAppViewModel {
     private func finishPendingLastAppStateRestore() {
         guard let snapshot = pendingLastAppStateRestore else { return }
         let restoreGeneration = pendingLastAppStateRestoreGeneration
+        let updateHistory = restoringScopeView
+        restoringScopeView = false
         pendingLastAppStateRestore = nil
         pendingLastAppStateRestoreGeneration = nil
 
@@ -662,6 +731,7 @@ extension RuneAppViewModel {
            lastAppStateCanRestoreInCurrentClusterScope(snapshot),
            let contextName = snapshot.contextName,
            state.selectedContext?.name == contextName,
+           snapshot.namespace == nil || snapshot.namespace == state.selectedNamespace,
            let resourceName = snapshot.resourceName {
             let workspace = SavedWorkspaceSnapshot(
                 name: "Last app state",
@@ -710,6 +780,15 @@ extension RuneAppViewModel {
             }
         }
 
+        if updateHistory {
+            updateRestoredScopeCheckpoint()
+        } else if let history = snapshot.navigation,
+                  restoreGeneration == deferredSelectionRestoreGeneration,
+                  snapshot.contextName == state.selectedContext?.name,
+                  snapshot.namespace == state.selectedNamespace,
+                  lastAppStateCanRestoreInCurrentClusterScope(snapshot) {
+            restoreNavigationHistory(history)
+        }
         scheduleLastAppStatePersistence()
     }
 

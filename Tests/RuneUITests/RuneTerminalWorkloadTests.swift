@@ -173,24 +173,190 @@ final class RuneTerminalWorkloadTests: XCTestCase {
         XCTAssertLessThan(median, 65, "switching tabs takes \(Int(median)) ms")
     }
 
+    func testShellViewportTracksTheGripLimitWithoutRedrawingACappedShell() {
+        let viewport = TerminalWorkspaceViewport()
+        var updates = 0
+        let observation = viewport.objectWillChange.sink { updates += 1 }
+        defer { observation.cancel() }
+        for height: CGFloat in [800, 801, 820, 880, 810] {
+            viewport.update(height) { min(430, max(220, $0 - 236)) }
+        }
+        XCTAssertEqual(updates, 1)
+        XCTAssertEqual(viewport.height, 810)
+        viewport.update(650) { min(430, max(220, $0 - 236)) }
+        XCTAssertEqual(updates, 2)
+        viewport.update(.infinity) { $0 }
+        XCTAssertEqual(viewport.height, 650)
+        XCTAssertEqual(updates, 2)
+    }
+
+    func testCompactWindowChangesOnlyTheMountedTranscriptHeight() async throws {
+        let start = NSSize(width: 1236, height: 900)
+        let harness = try await makeHarness(sessionCount: 2, transcriptLines: 200, windowSize: start)
+        let window = harness.window
+        defer { RuneTestWindow.close(window) }
+        let transcript = try XCTUnwrap(shellTranscriptTextView(in: window))
+        let scroll = try XCTUnwrap(transcript.enclosingScrollView)
+        let height = scroll.bounds.height
+        window.setContentSize(NSSize(width: start.width, height: RuneWindowLayoutDefaults.minimumHeight))
+        try await settle(seconds: 0.4)
+        XCTAssertLessThan(scroll.bounds.height, height)
+        window.setContentSize(start)
+        try await settle(seconds: 0.4)
+        XCTAssertTrue(shellTranscriptTextView(in: window) === transcript)
+        XCTAssertEqual(scroll.bounds.height, height, accuracy: 1)
+    }
+
     /// Resizing the whole window with the Terminal section and logs shown.
     func testWindowLiveResizeKPI() async throws {
-        let harness = try await makeHarness(sessionCount: 3, transcriptLines: 2_000, windowSize: NSSize(width: 1500, height: 900))
+        let start = NSSize(width: 1500, height: 900)
+        let harness = try await makeHarness(sessionCount: 3, transcriptLines: 2_000, windowSize: start)
         defer { RuneTestWindow.close(harness.window) }
-        var samples: [Double] = []
-        for step in 0..<40 {
-            let width = 1500 - CGFloat(step < 20 ? step : 40 - step) * 12
-            let started = ContinuousClock.now
-            harness.window.setContentSize(NSSize(width: width, height: 900))
-            harness.window.contentView?.layoutSubtreeIfNeeded()
-            harness.window.displayIfNeeded()
-            samples.append(RuneBenchmarkRecord.seconds(started.duration(to: .now)))
-            try await Task.sleep(nanoseconds: 16_000_000)
+        let samples = try await resizeWindow(harness.window, name: "window_live_resize_step", from: start,
+                                             to: NSSize(width: 1260, height: 900), steps: 40)
+        XCTAssertLessThan(samples.sorted()[samples.count / 2], 0.050)
+    }
+
+    func testWindowResizeAcrossSectionsKPI() async throws {
+        try await resizeSections(compact: false)
+    }
+
+    func testCompactWindowResizeAcrossSectionsKPI() async throws {
+        try await resizeSections(compact: true)
+    }
+
+    private func resizeSections(compact: Bool) async throws {
+        let start = compact ? NSSize(width: 1236, height: 768) : NSSize(width: 1500, height: 900)
+        let end = compact
+            ? NSSize(width: RuneWindowLayoutDefaults.minimumWidth, height: RuneWindowLayoutDefaults.minimumHeight)
+            : NSSize(width: 1308, height: 772)
+        let prefix = compact ? "window_compact_resize_" : "window_resize_"
+        let harness = try await makeHarness(sessionCount: 2, transcriptLines: 2_000, podCount: 100, windowSize: start)
+        let window = harness.window
+        defer { RuneTestWindow.close(window) }
+        let root = try XCTUnwrap(window.contentView)
+        for section in RuneSection.allCases {
+            harness.viewModel.state.selectedSection = section
+            try await waitUntilQuiet(harness)
+            let split = try XCTUnwrap(findSplitView(in: root))
+            let initial = split.arrangedSubviews.map(\.frame.width)
+            let samples = try await resizeWindow(window, name: prefix + section.rawValue, from: start, to: end)
+            try await settle(seconds: 0.25)
+            XCTAssertTrue(findSplitView(in: root) === split, "Keep the split view mounted in \(section)")
+            XCTAssertEqual(split.arrangedSubviews.count, initial.count)
+            for (pane, width) in zip(split.arrangedSubviews, initial) {
+                XCTAssertEqual(pane.frame.width, width, accuracy: 1.5, "\(section) lost its pane width")
+            }
+            XCTAssertLessThan(samples.sorted()[Int(Double(samples.count - 1) * 0.95)], 0.050, "\(section) stalls while resizing")
         }
-        RuneBenchmarkRecord.emit("window_live_resize_step", samplesSeconds: samples)
-        let median = samples.sorted()[samples.count / 2] * 1000
-        print("KPI window resize step ms median:", Int(median), "max:", Int((samples.max() ?? 0) * 1000))
-        XCTAssertLessThan(median, 50, "a window resize step takes \(Int(median)) ms")
+    }
+
+    func testWorkloadCellsTrackColumnsDuringViewportResize() async throws {
+        let start = NSSize(width: 1800, height: 900)
+        let harness = try await makeHarness(sessionCount: 2, transcriptLines: 100, podCount: 100, windowSize: start)
+        let window = harness.window
+        defer { RuneTestWindow.close(window) }
+        harness.viewModel.state.selectedSection = .workloads
+        try await waitUntilQuiet(harness)
+        let root = try XCTUnwrap(window.contentView)
+        let split = try XCTUnwrap(findSplitView(in: root))
+        let table = try XCTUnwrap(scrollViews(in: split.arrangedSubviews[1])
+            .compactMap { $0.documentView as? NSTableView }
+            .first { $0.numberOfRows == 100 && !$0.visibleRect.isEmpty })
+        let header = try XCTUnwrap(table.headerView)
+        let initialSize = root.bounds.size
+        let original = table.frame.width
+        var narrowest = original
+        for width in [1500, 1236, 980, 1350, initialSize.width] {
+            window.setContentSize(NSSize(width: width, height: initialSize.height))
+            root.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            narrowest = min(narrowest, table.frame.width)
+            XCTAssertEqual(header.frame.width, table.frame.width, accuracy: 1)
+            var checked = 0
+            let row = table.rows(in: table.visibleRect).location
+            for column in 0..<table.numberOfColumns where !table.tableColumns[column].isHidden {
+                let expected = table.frameOfCell(atColumn: column, row: row)
+                guard expected.intersects(table.visibleRect) else { continue }
+                let cell = try XCTUnwrap(table.view(atColumn: column, row: row, makeIfNecessary: false))
+                let actual = cell.convert(cell.bounds, to: table)
+                XCTAssertEqual(actual.minX, expected.minX, accuracy: 1)
+                XCTAssertEqual(actual.width, expected.width, accuracy: 1)
+                checked += 1
+            }
+            XCTAssertGreaterThan(checked, 1)
+        }
+        XCTAssertLessThan(narrowest, original)
+        try await settle(seconds: 0.25)
+        XCTAssertEqual(table.frame.width, original, accuracy: 1)
+    }
+
+    func testCompactHelmReleaseTableResizeKPI() async throws {
+        let start = NSSize(width: 1236, height: 768)
+        let harness = try await makeHarness(sessionCount: 2, transcriptLines: 2_000, windowSize: start)
+        defer { RuneTestWindow.close(harness.window) }
+        let state = harness.viewModel.state
+        state.selectedSection = .helm
+        let releases = (0..<200).map {
+            HelmReleaseSummary(name: "sample-release-\($0)", namespace: "team-alpha", revision: 1,
+                               updated: "2026-01-01 00:00:00", status: "deployed",
+                               chart: "sample-chart-1.0.0", appVersion: "1.0.0")
+        }
+        state.setHelmReleases(releases)
+        try await waitUntilQuiet(harness)
+        let root = try XCTUnwrap(harness.window.contentView)
+        let split = try XCTUnwrap(findSplitView(in: root))
+        let table = try XCTUnwrap(scrollViews(in: split.arrangedSubviews[1])
+            .compactMap { $0.documentView as? NSTableView }
+            .first { $0.numberOfRows == releases.count && !$0.visibleRect.isEmpty })
+        let end = NSSize(width: RuneWindowLayoutDefaults.minimumWidth, height: RuneWindowLayoutDefaults.minimumHeight)
+        let samples = try await resizeWindow(harness.window, name: "window_compact_resize_helm_populated", from: start, to: end)
+        XCTAssertTrue(table.window === harness.window)
+        XCTAssertEqual(table.numberOfRows, releases.count)
+        XCTAssertLessThan(samples.sorted()[Int(Double(samples.count - 1) * 0.95)], 0.050)
+    }
+
+    /// Keep window-server waits visible alongside the work on the main thread.
+    /// Each series reaches both endpoints and contains no unchanged first frame.
+    private func resizeWindow(_ window: NSWindow, name: String, from start: NSSize, to end: NSSize,
+                              steps: Int = 32) async throws -> [Double] {
+        let root = try XCTUnwrap(window.contentView)
+        var samples = [Double]()
+        var cpu = [Double]()
+        var peak = 0.0
+        var peakDescription = ""
+        for step in 1...steps {
+            let fraction = CGFloat(min(step, steps - step)) / CGFloat(steps / 2)
+            let size = NSSize(width: start.width + (end.width - start.width) * fraction,
+                              height: start.height + (end.height - start.height) * fraction)
+            let threadStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            let began = ContinuousClock.now
+            window.setContentSize(size)
+            let resized = ContinuousClock.now
+            root.layoutSubtreeIfNeeded()
+            let laidOut = ContinuousClock.now
+            window.displayIfNeeded()
+            let done = ContinuousClock.now
+            let used = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - threadStart) / 1e9
+            let elapsed = RuneBenchmarkRecord.seconds(began.duration(to: done))
+            samples.append(elapsed)
+            cpu.append(used)
+            if elapsed > peak {
+                peak = elapsed
+                let phases = [began.duration(to: resized), resized.duration(to: laidOut), laidOut.duration(to: done)]
+                let ms = phases.map { RuneBenchmarkRecord.seconds($0) * 1000 }
+                peakDescription = "step \(step) \(size) resize/layout/display ms \(ms) thread ms \(used * 1000)"
+            }
+            XCTAssertEqual(root.bounds.width, size.width, accuracy: 1)
+            XCTAssertEqual(root.bounds.height, size.height, accuracy: 1)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        RuneBenchmarkRecord.emit(name, samplesSeconds: samples)
+        RuneBenchmarkRecord.emit(name + "_main_thread", samplesSeconds: cpu)
+        let missed = samples.filter { $0 > 1.0 / 60 }.count
+        print("RESIZE \(name) over 16.67 ms \(missed)/\(steps) peak \(peak * 1000) ms \(peakDescription)")
+        XCTAssertLessThan(samples.filter { $0 >= 0.100 }.count, 2, "Repeated 100 ms stalls in \(name)")
+        return samples
     }
 
     /// Memory for ten shell tabs with 5,000-line transcripts and a long log.
@@ -551,7 +717,9 @@ final class RuneTerminalWorkloadTests: XCTestCase {
             var publishes = 0
             let observation = harness.viewModel.objectWillChange.sink { publishes += 1 }
             let flushes = 30
+            let clip = try XCTUnwrap(transcript.enclosingScrollView?.contentView)
             var samples: [Double] = []
+            var commits: [Double] = []
             for step in 0..<flushes {
                 let marker = "flush-marker-\(step)"
                 harness.viewModel.enqueueTerminalSessionOutput(id: "shell-0", text: "\(marker)\r\n$ ")
@@ -563,17 +731,21 @@ final class RuneTerminalWorkloadTests: XCTestCase {
                 }
                 harness.window.displayIfNeeded()
                 samples.append(Self.mainThreadCPUSeconds() - cpuStart)
+                CATransaction.flush()
+                commits.append(Self.mainThreadCPUSeconds() - cpuStart)
+                XCTAssertEqual(clip.bounds.maxY, transcript.frame.maxY, accuracy: 1, "Follow the printing shell")
                 XCTAssertTrue(transcript.string.contains(marker), "flush \(step) reached the screen")
                 try await Task.sleep(nanoseconds: 40_000_000)
             }
             observation.cancel()
             RuneTestWindow.close(harness.window)
+            RuneBenchmarkRecord.emit("terminal_output_commit_window_up_\(podCount)_pods", samplesSeconds: commits)
             RuneBenchmarkRecord.emit("terminal_output_flush_window_up_\(podCount)_pods", samplesSeconds: samples)
             let median = samples.sorted()[samples.count / 2] * 1000
             print("KPI shell output flush with the window up, \(podCount) pods: median", String(format: "%.2f", median), "ms main-thread CPU,", publishes, "view model publishes for", flushes, "flushes")
             XCTAssertEqual(publishes, 0, "\(podCount) pods: \(publishes) view model publishes for \(flushes) flushes")
-            // About 2 ms in debug at a load of 10 to 18; 17 to 20 ms when each
-            // flush published the app state and ran the root view.
+            // Keep the original flush budget. Report through the Core Animation
+            // commit separately so deferred drawing work is visible too.
             #if DEBUG
             let limit = 8.0
             #else
@@ -662,7 +834,7 @@ final class RuneTerminalWorkloadTests: XCTestCase {
 
         let host = NSHostingController(rootView: RuneRootView(
             viewModel: viewModel,
-            onLayoutSnapshotChange: { _ in },
+            onLayoutSnapshotChange: nil,
             debugDisableBootstrap: true,
             debugDisableLayoutPersistence: !persists
         ))

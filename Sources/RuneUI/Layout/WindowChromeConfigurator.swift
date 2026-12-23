@@ -24,9 +24,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             reportGeometryChange()
         }
 
+        private var geometryReportPending = false
+
         private func reportGeometryChange() {
+            guard !geometryReportPending else { return }
+            geometryReportPending = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                self.geometryReportPending = false
                 self.onGeometryChange?(self)
             }
         }

@@ -79,6 +79,40 @@ final class AKSNativeClusterImporterTests: XCTestCase {
         XCTAssertEqual(clusterRequestCount, 1)
     }
 
+    func testHealthReadsOnlyTheBoundResourceAndKeepsFailureWhenLatestIsForbidden() async throws {
+        let context = try XCTUnwrap(KubeConfigNativeAuthAnalyzer().analyze(raw: generatedKubeConfig()).contexts.first)
+        let request = try request()
+        let target = try AKSHealthTarget(context: context, subscription: nil, configuration: [
+            "resourceGroup": request.resourceGroup, "clusterName": request.clusterName, "subscriptionID": request.subscriptionID
+        ])
+        let tokenHTTP = RecordingAKSNativeTokenHTTPClient { _ in Self.tokenResponse() }
+        let clusterHTTP = RecordingAKSClusterHTTPClient { [subscriptionID] request in
+            XCTAssertEqual(request.method, "GET")
+            XCTAssertEqual(request.url.host, "management.azure.com")
+            XCTAssertTrue(request.body.isEmpty)
+            XCTAssertEqual(request.headers["Authorization"], "Bearer synthetic-arm-token")
+            let path = "/subscriptions/\(subscriptionID)/resourceGroups/synthetic-group/providers/Microsoft.ContainerService/managedClusters/synthetic-cluster"
+            if request.url.path == path + "/operations/latest" {
+                return AKSClusterHTTPResponse(statusCode: 403, body: Data())
+            }
+            XCTAssertEqual(request.url.path, path)
+            return AKSClusterHTTPResponse(statusCode: 200, body: Data(#"""
+                {"properties":{"fqdn":"synthetic-api.example.invalid","provisioningState":"Failed",
+                 "powerState":{"code":"Running"},"status":{"provisioningError":{"code":"QuotaExceeded"}}}}
+                """#.utf8))
+        }
+        let health = try await AKSNativeClusterImporter(httpClient: clusterHTTP, tokenHTTPClient: tokenHTTP).health(
+            tenantID: request.tenantID, credentials: try .init(clientID: clientID, clientSecret: "synthetic-only"),
+            target: target, host: "synthetic-api.example.invalid"
+        )
+        XCTAssertEqual(health.state, "Failed")
+        XCTAssertEqual(health.power, "Running")
+        XCTAssertEqual(health.failure?.code, "QuotaExceeded")
+        XCTAssertEqual(health.failure?.mentionsTags, false)
+        let count = await clusterHTTP.requestCount()
+        XCTAssertEqual(count, 2)
+    }
+
     func testRequestValidationFailsBeforeCredentialsOrNetwork() async throws {
         XCTAssertThrowsError(try AKSNativeClusterImportRequest(
             subscriptionID: "not-a-subscription",
